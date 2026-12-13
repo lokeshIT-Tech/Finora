@@ -3,6 +3,7 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
+import * as SE from '../sipengine.js';
 import { inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
 
@@ -77,7 +78,7 @@ function spend() {
 }
 function upcoming() {
   const end = new Date(C.today()); end.setDate(end.getDate() + 30); const lim = end.toISOString().slice(0, 10), t0 = C.today(), items = [];
-  for (const r of S.all('Recurring').filter(r => r.active)) { const d = C.dueDates(r)[0] || C.nextDue(r); if (d && d <= lim) items.push({ d, t: r.description, v: (r.type === 'Income' ? '+' : '') + inr(r.amount), cls: r.type === 'Income' ? 'pos' : '', tag: r.category === 'Investment' && r.asset_id ? 'SIP' : '' }); }
+  for (const r of S.all('Recurring').filter(r => r.active)) { const d = r.category === 'Investment' && r.asset_id ? SE.nextSip(r) : C.dueDates(r)[0] || C.nextDue(r); if (d && d <= lim) items.push({ d, t: r.description, v: (r.type === 'Income' ? '+' : '') + inr(r.amount), cls: r.type === 'Income' ? 'pos' : '', tag: r.category === 'Investment' && r.asset_id ? 'SIP' : '' }); }
   for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) { const T = C.loanTerms(l);
     if (T?.next && T.next <= lim && !S.all('Recurring').some(r => r.active && r.category === 'EMI & Loans' && (r.description || '').includes(l.name))) items.push({ d: T.next, t: `EMI · ${l.name}`, v: inr(l.emi || T.emi), tag: 'EMI' });
     if (l.type === 'Credit Card' && l.due_date >= t0 && l.due_date <= lim) items.push({ d: l.due_date, t: `Card due · ${l.name}`, v: inr(l.min_due || l.outstanding), tag: 'Card' }); }

@@ -17,7 +17,7 @@ export function pushNow() {
   if (P.reminder('recurring')) for (const r of S.all('Recurring').filter(r => r.active)) { const nx = C.nextDue(r); if (nx) up.push({ k: `rec:${r.id}|${nx}`, t: `${r.description} is due`, d: `${r.type === 'Income' ? 'Expected' : 'Pay'} ${inr(r.amount)} · ${niceDate(nx)}`, h: '#/money/recurring', date: nx }); }
   if (P.reminder('maturity')) for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= C.today()) up.push({ k: `mat:${a.id}|${a.maturity_date}`, t: `${a.name} matures today`, d: 'Renew it or record the payout', h: '#/wealth', date: a.maturity_date });
   if (P.reminder('sip')) { const lead = Math.min(7, Math.max(1, Number(S.setting('sip_remind_days')) || 1));
-    for (const r of S.all('Recurring').filter(r => SE.isInvest(r) && r.active && r.active !== 'FALSE')) { const nx = C.nextDue(r); if (!nx) continue; const d = new Date(nx + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - lead);
+    for (const r of S.all('Recurring').filter(r => SE.isInvest(r) && r.active && r.active !== 'FALSE')) { const nx = SE.nextSip(r); if (!nx) continue; const d = new Date(nx + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - lead);
       up.push({ k: `sipr:${r.id}|${nx}`, t: `SIP ${lead === 1 ? 'tomorrow' : 'on ' + niceDate(nx)}: ${r.description.replace(/^SIP · /, '')}`, d: `${inr(r.amount)} will be invested. Keep the money in the account.`, h: '#/wealth?tab=allocation&view=sip', date: d.toISOString().slice(0, 10) }); } }
   if (P.reminder('emi')) for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) { const T = C.loanTerms(l); if (T?.next) up.push({ k: `emi:${l.id}|${T.next}`, t: `EMI due today: ${l.name}`, d: inr(l.emi || T.emi), h: `#/wealth/loan/${l.id}`, date: T.next }); }
   PUSH.deliver(now, up);
@@ -101,7 +101,7 @@ export function notifications() {
   }
   if (P.reminder('sip')) {
     const lead = Math.min(7, Math.max(1, Number(S.setting('sip_remind_days')) || 1)), when = d => d === inDays(1) ? 'tomorrow' : d === t0 ? 'today' : `on ${niceDate(d)}`;
-    const soon = S.all('Recurring').filter(r => SE.isInvest(r) && r.active && r.active !== 'FALSE').map(r => ({ r, nx: C.nextDue(r) })).filter(x => x.nx && x.nx >= t0 && x.nx <= inDays(lead));
+    const soon = S.all('Recurring').filter(r => SE.isInvest(r) && r.active && r.active !== 'FALSE').map(r => ({ r, nx: SE.nextSip(r) })).filter(x => x.nx && x.nx >= t0 && x.nx <= inDays(lead));
     for (const x of soon) out.push({ i: 'repeat', t: `SIP ${when(x.nx)}: ${x.r.description.replace(/^SIP · /, '')}`, d: `${inr(x.r.amount)}${x.r.account_id ? ` from ${S.get('Accounts', x.r.account_id)?.name || ''}` : ''}. Keep the money in the account.`, h: '#/wealth?tab=allocation&view=sip' });
   }
   for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) {

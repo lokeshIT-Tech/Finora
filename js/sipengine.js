@@ -23,6 +23,8 @@ const on = v => !(v === false || v === 'FALSE' || v === 'false');
 export const isInvest = r => r.category === 'Investment' && r.asset_id && S.get('Assets', r.asset_id);
 /** Can we look up this holding's price for a date? Funds always; listed shares when signed in with Google. */
 export const canPrice = a => !!a && (isFund(a) || (!!a.ticker && /:/.test(a.ticker) && PX.sourceOf(a.ticker) !== 'CG' && !!S.getBackend()?.closes));
+/** The next date this SIP will really invest (dates already paid by hand are skipped). */
+export function nextSip(r) { const today = C.today(); for (const d of C.occurrences(r)) { if (r.end_date && d > r.end_date) return null; if (d >= today && d > (r.last_generated || '') && !paidByHand(r, d)) return d; } return null; }
 /** Recurring investments that place their own orders. */
 export const isAuto = r => on(r.active) && !!isInvest(r) && canPrice(S.get('Assets', r.asset_id));
 export const planOf = r => { const m = String(r.tags || '').match(/sip:(\S+)/); return m ? S.get('SipPlan', m[1]) : null; };
@@ -144,7 +146,7 @@ function manualInvestments() {
   return out;
 }
 /** This SIP period was already paid with "Record payment"? Then the automatic instalment is skipped (no double debit). */
-function paidByHand(r, date) {
+export function paidByHand(r, date) {
   const p = planOf(r); if (!p) return false;
   const [from, to] = periodOf(r, date);
   return S.all('Transactions').some(t => !t.recurring_id && t.date >= from && t.date <= to && t.type === 'Expense' && sipTx(t, p));
