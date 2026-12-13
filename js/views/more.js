@@ -76,7 +76,7 @@ function rulesSheet() {
 }
 
 export function render(root, ctx) {
-  const subs = { import: async (r) => (await import('./importer.js')).render(r), activity: renderActivity, goals: goals.render, essentials: essentials.render, calculators: calculators.render, planner: (r, ctx) => { replaceRoute('#/more/goals?view=planner'); return goals.render(r, { ...ctx, query: new URLSearchParams('view=planner') }); }, settings: M.renderSettings, help: M.renderHelp };
+  const subs = { import: async (r) => (await import('./importer.js')).render(r), activity: renderActivity, goals: goals.render, essentials: essentials.render, calculators: calculators.render, planner: (r, ctx) => { replaceRoute('#/more/goals?view=planner'); return goals.render(r, { ...ctx, query: new URLSearchParams('view=planner') }); }, settings: M.renderSettings, help: async (r, c) => (await import('./help.js')).render(r, c) };
   if (subs[ctx.sub]) return subs[ctx.sub](root, ctx);
   M.renderMorePage(root, ctx.app);
 }

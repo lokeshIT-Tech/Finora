@@ -1,109 +1,194 @@
-// SIPs and other recurring investments, posted the way the fund house does it.
-//  • A SIP is a Recurring entry (category Investment) linked to a holding. SIP-plan rows with a linked holding and a
-//    SIP date create and keep that Recurring entry in step (tag sip:<planId>), so SIPs show under Recurring payments too.
-//  • When an instalment is due and the holding is a fund with an AMFI code, it is posted on its own once the NAV is out:
-//    the NAV of the SIP date, or the next business day's when that date is a weekend or holiday; units =
-//    (amount − stamp duty 0.005%) ÷ NAV. It adds a buy trade, the cash entry and updates the holding.
-//  • Other holdings (stocks, ETFs, gold…) still wait in "Review & generate", and are added at the last price.
+// Orders, SIPs and recurring investments, filled the way your broker or fund house does it.
+//
+//  An order is a buy or sell on a date. It fills at the price OF THAT DATE:
+//   • Funds (AMFI code): the NAV for that date. AMFI publishes it the same evening. If that day had no NAV (weekend,
+//     holiday), the next NAV AMFI publishes is used. Until then the order shows as "Processing".
+//   • Shares / ETFs on any exchange Google Finance covers: that day's closing price, or the next trading day's.
+//   • You can always type the NAV / price yourself, and the order fills right away.
+//  Filled orders become Trades and update the holding: units, average price, invested, P&L.
+//  Statutory charges (stamp duty, STT, exchange, SEBI, GST, DP) are added from charges.js.
+//
+//  SIPs: a SIP-plan row with a holding and a schedule keeps one Recurring entry (tag sip:<planId>) in step. On each
+//  SIP date an order is placed by itself (money leaves the account that day) and fills when the NAV is out.
+//  An investment you record yourself for a fund (Record payment, Add expense → Investment) becomes an order too.
 import * as S from './store.js';
 import * as C from './calc.js';
 import * as PX from './prices.js';
 import * as CH from './charges.js';
 
 const codeOf = a => a && PX.sourceOf(a.ticker) === 'AMFI' ? String(a.ticker).split(':')[1] : '';
+export const isFund = a => !!codeOf(a);
+const r2 = x => Math.round(x * 100) / 100;
+const on = v => !(v === false || v === 'FALSE' || v === 'false');
 export const isInvest = r => r.category === 'Investment' && r.asset_id && S.get('Assets', r.asset_id);
-/** True for recurring entries that post themselves (fund SIPs). */
-export const isAuto = r => r.active !== false && r.active !== 'FALSE' && !!codeOf(isInvest(r) ? S.get('Assets', r.asset_id) : null);
+/** Can we look up this holding's price for a date? Funds always; listed shares when signed in with Google. */
+export const canPrice = a => !!a && (isFund(a) || (!!a.ticker && /:/.test(a.ticker) && PX.sourceOf(a.ticker) !== 'CG' && !!S.getBackend()?.closes));
+/** Recurring investments that place their own orders. */
+export const isAuto = r => on(r.active) && !!isInvest(r) && canPrice(S.get('Assets', r.asset_id));
 export const planOf = r => { const m = String(r.tags || '').match(/sip:(\S+)/); return m ? S.get('SipPlan', m[1]) : null; };
+const isSipLike = o => /^(rec:|sip)/.test(o.source || '');
 
-/** Add one instalment to a holding: buy trade + cash entry + holding update. `px` is { nav, date } or a price number. */
-export function postInvestment(r, date, amount, px, { recurring = true, tx: given = null } = {}) {
-  const a = S.get('Assets', r.asset_id); if (!a || !(amount > 0)) return null;
-  const price = typeof px === 'object' && px ? px.nav : Number(px) || 0, navDate = typeof px === 'object' && px ? px.date : '';
-  const ch = CH.charges(a, 'buy', amount), mf = ch.kind === 'mf';
-  const cost = mf || given ? amount : amount + ch.total;            // stamp duty comes out of a fund purchase; share charges are on top
-  const units = price ? (mf ? CH.mfUnits(amount, price, ch.total) : Math.round(amount / price * 1e4) / 1e4) : 0;
-  const tx = given || (r.account_id ? S.add('Transactions', { date, type: 'Expense', category: 'Investment', description: r.description || `SIP · ${a.name}`, amount: cost, account_id: r.account_id,
-    source: recurring ? 'Recurring' : 'One-off', recurring_id: recurring ? r.id || '' : '', tags: [r.tags, `asset:${a.id}`].filter(Boolean).join(' ') }) : null);
-  const u0 = Number(a.units) || 0, inv = (Number(a.invested) || 0) + cost, cur = Number(a.current_value) || 0;
-  const patch = units ? { units: Math.round((u0 + units) * 1e4) / 1e4, invested: Math.round(inv * 100) / 100, avg_price: inv / (u0 + units) } : { invested: Math.round(inv * 100) / 100 };
-  if (units) { const last = navDate && navDate >= (a.price_at || '') ? price : Number(a.last_price) || price; patch.current_value = Math.round((u0 + units) * last * 100) / 100;
-    if (navDate && navDate >= (a.price_at || '')) Object.assign(patch, { last_price: price, price_at: navDate }); }
-  else patch.current_value = cur + amount;
-  if (a.status === 'closed') patch.status = 'active';
-  S.update('Assets', a.id, patch);
-  if (units) S.add('Trades', { asset_id: a.id, date, kind: 'buy', units, price: cost / units, amount: cost, account_id: r.account_id || '', note: recurring || given ? 'SIP' : '', tx_id: tx?.id || '', charges: ch.total || '', nav_date: navDate });
-  return { units, nav: price, navDate, charges: ch.total, cost };
+// ── Prices on a date ─────────────────────────────────────────────────
+const istHour = () => { const n = new Date(); return new Date(n.getTime() + (330 + n.getTimezoneOffset()) * 60e3).getHours(); };
+/** { price, date } an order on `date` gets, or null while it isn't published yet. */
+export async function priceOn(a, date) {
+  if (isFund(a)) { const r = await PX.navOn(codeOf(a), date); return r ? { price: r.nav, date: r.date } : null; }
+  const b = S.getBackend();
+  if (a?.ticker && b?.closes && /:/.test(a.ticker)) {
+    const r = (await b.closes(a.ticker, date)).find(x => x.date >= date);
+    // today's close counts only after the market has closed (Indian exchanges: 3:30 pm IST)
+    if (r && !(r.date === C.today() && /^(NSE|BOM|BSE)$/i.test(PX.sourceOf(a.ticker)) && istHour() < 16)) return { price: r.close, date: r.date };
+  }
+  return null;
 }
 
+// ── Orders ───────────────────────────────────────────────────────────
+export const pending = assetId => S.all('Orders').filter(o => !assetId || o.asset_id === assetId).sort((x, y) => x.date.localeCompare(y.date));
+/** Units you can still sell: held units minus pending sells. */
+export const unitsFree = a => Math.max(0, (Number(a.units) || 0) - pending(a.id).filter(o => o.kind === 'sell').reduce((s, o) => s + (Number(o.units) || 0), 0));
+
+/** Work a trade out: funds are bought by amount (stamp duty comes out of it); everything else by units × price. */
+export function quote(a, kind, { amount, units, price, charges }) {
+  const fund = isFund(a) || CH.kindOf(a) === 'mf', own = charges !== '' && charges != null && isFinite(Number(charges));
+  const chg = (side, v) => { const c = CH.charges(a, side, v); return own ? { ...c, total: Number(charges) } : c; };
+  if (kind === 'buy' && fund) {
+    const amt = Number(amount) || 0, ch = chg('buy', amt);
+    return { units: price > 0 && amt > 0 ? CH.mfUnits(amt, price, ch.total) : 0, gross: amt, charges: ch.total, items: ch.items, cost: amt };
+  }
+  const u = Number(units) || 0, gross = r2(u * (Number(price) || 0)), ch = chg(kind, gross);
+  return kind === 'buy' ? { units: u, gross, charges: ch.total, items: ch.items, cost: r2(gross + ch.total) }
+    : { units: u, gross, charges: ch.total, items: ch.items, net: r2(gross - ch.total) };
+}
+
+/** Place a buy or sell. With a price it fills now; without one it waits as Processing. */
+export function place(o) {
+  const a = S.get('Assets', o.asset_id); if (!a) return null;
+  if (Number(o.price) > 0) return { filled: true, trade: fill(o, { price: Number(o.price), date: o.date }) };
+  let tx_id = o.tx_id || '';
+  // A fund purchase takes the money on the order date (the bank debit), even before units are allotted.
+  if (o.kind === 'buy' && isFund(a) && Number(o.amount) > 0 && o.account_id && !tx_id)
+    tx_id = cash(o, a, -Number(o.amount), o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
+  const order = S.add('Orders', { asset_id: a.id, kind: o.kind, date: o.date, amount: o.amount || '', units: o.units || '', account_id: o.account_id || '', tx_id, note: o.note || '', source: o.source || '' });
+  return { filled: false, order };
+}
+
+/** Fill an order at px = { price, date }: adds the Trade and the cash entry, and updates the holding. */
+export function fill(o, px) {
+  const a = S.get('Assets', o.asset_id); if (!a) return null;
+  const q = quote(a, o.kind, { amount: o.amount, units: o.units, price: px.price, charges: o.charges });
+  const units0 = Number(a.units) || 0, inv = Number(a.invested) || 0, avg = units0 ? inv / units0 : 0, fx = Number(o.fx) || 1;
+  const newer = px.date >= (a.price_at || ''), mark = newer ? { last_price: px.price, price_at: px.date } : {};
+  let tx_id = o.tx_id || '', t;
+  if (o.kind === 'buy') {
+    if (!(q.units > 0)) return null;
+    if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
+    const nu = units0 + q.units, ni = inv + q.cost * fx;
+    S.update('Assets', a.id, { units: Math.round(nu * 1e4) / 1e4, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
+      ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
+    t = { units: q.units, price: q.cost / q.units, amount: q.cost };
+  } else {
+    const su = Math.min(q.units, units0); if (!(su > 0)) return null;
+    const net = q.net * su / q.units, gain = net * fx - su * avg, nu = units0 - su;
+    if (o.account_id) tx_id = cash(o, a, net * fx, `Sell · ${a.name}`);
+    S.update('Assets', a.id, { units: Math.round(nu * 1e4) / 1e4, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
+      current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)), realized_gain: r2((Number(a.realized_gain) || 0) + gain), status: nu > 0.0001 ? 'active' : 'closed', ...mark });
+    t = { units: su, price: net / su, amount: r2(net), cost: r2(su * avg), gain: r2(gain) };
+  }
+  const trade = S.add('Trades', { asset_id: a.id, date: o.date, kind: o.kind, account_id: o.account_id || '', note: o.note || (isSipLike(o) ? 'SIP' : ''),
+    tx_id, fx_rate: fx !== 1 ? fx : '', charges: q.charges || '', nav_date: px.date, ...t });
+  if (o.id && S.get('Orders', o.id)) S.remove('Orders', o.id);
+  return trade;
+}
+function cash(o, a, signed, desc) {
+  return S.add('Transactions', { date: o.date, type: signed < 0 ? 'Expense' : 'Income', category: signed < 0 ? 'Investment' : 'Investment Income', description: desc, amount: r2(Math.abs(signed)),
+    account_id: o.account_id, source: o.recurring_id ? 'Recurring' : 'One-off', recurring_id: o.recurring_id || '', tags: [o.tags, `asset:${a.id}`, 'order'].filter(Boolean).join(' ') }).id;
+}
+/** Cancel a pending order; its bank debit is removed too. */
+export function cancel(id) { const o = S.get('Orders', id); if (!o) return; if (o.tx_id && S.get('Transactions', o.tx_id)) S.remove('Transactions', o.tx_id); S.remove('Orders', id); }
+/** Fill a pending order now with a NAV / price you typed. */
+export const fillManual = (id, price) => { const o = S.get('Orders', id); return o && Number(price) > 0 ? fill(o, { price: Number(price), date: o.date }) : null; };
+
+// ── Running it all ───────────────────────────────────────────────────
 let running = null;
-/** Post every fund SIP instalment whose NAV is out. Returns { posted, waiting: [{r, date}] }. */
-export function postDueSips() {
+/** Place due SIP orders, turn fund investments recorded by hand into orders, and fill every order whose price is out. */
+export function run() {
   if (running) return running;
   running = (async () => {
-    let posted = 0; const waiting = [];
+    let placed = 0, filled = 0;
     for (const r of S.all('Recurring').filter(isAuto)) {
-      const a = S.get('Assets', r.asset_id), code = codeOf(a);
-      for (const date of C.dueDates(r)) {
-        let nav = null; try { nav = await PX.navOn(code, date); } catch { }
-        if (!nav) { waiting.push({ r, date }); break; }          // keep order: later ones wait too
-        postInvestment(S.get('Recurring', r.id) || r, date, Number(r.amount) || 0, nav);
-        S.update('Recurring', r.id, { last_generated: date }); posted++;
-      }
+      const dates = C.dueDates(r); if (!dates.length) continue;
+      for (const date of dates) if (!paidByHand(r, date)) { place({ asset_id: r.asset_id, kind: 'buy', date, amount: Number(r.amount) || 0, account_id: r.account_id, source: `rec:${r.id}`, recurring_id: r.id, tags: r.tags, label: r.description }); placed++; }
+      S.update('Recurring', r.id, { last_generated: dates[dates.length - 1] });
     }
-    return { posted, waiting };
+    for (const t of manualInvestments()) { place({ asset_id: t.asset, kind: 'buy', date: t.date, amount: Number(t.amount), account_id: t.account_id, tx_id: t.id, source: /\bsip:/.test(t.tags || '') ? 'sip' : 'manual' }); placed++; }
+    const seen = {};
+    for (const o of pending()) {
+      const a = S.get('Assets', o.asset_id); if (!a) { S.remove('Orders', o.id); continue; }
+      const k = a.id + '|' + o.date;
+      if (!(k in seen)) { try { seen[k] = await priceOn(a, o.date); } catch { seen[k] = null; } }
+      if (seen[k] && fill(o, seen[k])) filled++;
+    }
+    return { placed, filled, waiting: pending().length };
   })().finally(() => { running = null; });
   return running;
 }
-/** Instalments waiting for their NAV (date is today, a weekend, or the NAV isn't published yet). */
-export const waitingSips = () => S.all('Recurring').filter(isAuto).flatMap(r => C.dueDates(r).slice(0, 1).map(date => ({ r, date })));
+// Fund investments tagged with a holding that never became a trade or an order (from v40 on; older history is left alone).
+const SINCE = '2026-12-13';
+function manualInvestments() {
+  const used = new Set([...S.all('Trades'), ...S.all('Orders')].map(t => t.tx_id).filter(Boolean)), out = [];
+  for (const t of S.all('Transactions')) {
+    if (t.type !== 'Expense' || C.categoryOf(t) !== 'Investment' || used.has(t.id) || String(t.created_at || t.date).slice(0, 10) < SINCE || t.recurring_id || /\border\b/.test(t.tags || '')) continue;
+    const m = String(t.tags || '').match(/asset:(\S+)/), a = m && S.get('Assets', m[1]);
+    if (a && isFund(a) && Number(t.amount) > 0) out.push({ ...t, asset: a.id });
+  }
+  return out;
+}
+/** This SIP period was already paid with "Record payment"? Then the automatic instalment is skipped (no double debit). */
+function paidByHand(r, date) {
+  const p = planOf(r); if (!p) return false;
+  const [from, to] = periodOf(r, date);
+  return S.all('Transactions').some(t => !t.recurring_id && t.date >= from && t.date <= to && t.type === 'Expense' && sipTx(t, p));
+}
+/** A payment recorded for this SIP-plan row: tagged sip:<id>, or (older entries) "SIP · …" for its holding. */
+const sipTx = (t, p) => { const tags = String(t.tags || '').split(/\s+/); return tags.includes(`sip:${p.id}`) || (!!p.asset_id && tags.includes(`asset:${p.asset_id}`) && /^SIP · /.test(t.description || '') && !t.recurring_id); };
+/** [from, to] of the instalment period a date falls in. */
+export function periodOf(r, date) {
+  const f = r.frequency || 'Monthly', d = new Date(date + 'T00:00:00Z'), iso = x => x.toISOString().slice(0, 10);
+  if (f === 'Daily') return [date, date];
+  if (f === 'Weekly' || f === 'Fortnightly') { const s = new Date(d); s.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const e = new Date(s); e.setUTCDate(s.getUTCDate() + (f === 'Weekly' ? 6 : 13)); return [iso(s), iso(e)]; }
+  const step = { Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Yearly: 12 }[f] || 1, m = d.getUTCMonth() - (d.getUTCMonth() % step);
+  return [iso(new Date(Date.UTC(d.getUTCFullYear(), m, 1))), iso(new Date(Date.UTC(d.getUTCFullYear(), m + step, 0)))];
+}
 
 // ── SIP plan ↔ Recurring ─────────────────────────────────────────────
-const dayIn = (ym, day) => { const last = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate(); return `${ym}-${String(Math.min(Number(day), last)).padStart(2, '0')}`; };
-/** Keep one Recurring entry per SIP-plan row that has a holding and a SIP date (amount = budget × share). */
-export function investedIn(p, m) {
-  const [from, to] = C.monthRange(m), name = String(p.instrument || '').toLowerCase().trim(); let v = 0;
-  for (const t of C.txInRange(from, to)) if (t.type === 'Expense' && C.categoryOf(t) === 'Investment' && ((name && (t.description || '').toLowerCase().includes(name)) || (p.asset_id && (t.tags || '').includes(`asset:${p.asset_id}`)))) v += Number(t.amount) || 0;
-  if (p.asset_id) for (const tr of S.all('Trades')) if (tr.asset_id === p.asset_id && tr.kind === 'buy' && !tr.tx_id && tr.note !== 'Opening position' && tr.date >= from && tr.date <= to) v += Number(tr.amount) || 0;
-  return v;
-}
-export function syncPlans(alreadyThisMonth = p => investedIn(p, C.ym())) {
-  const budget = Number(S.setting('sip_budget')) || 0, plans = S.all('SipPlan'), recs = S.all('Recurring');
+export const planRule = p => ({ frequency: p.frequency || 'Monthly', day: p.sip_day || '', weekday: p.weekday ?? '', month: p.month || '', biz: (p.frequency || 'Monthly') === 'Daily' });
+/** Instalment amount: the plan's monthly share, split over how often it runs. */
+export const instalment = (p, budget = Number(S.setting('sip_budget')) || 0) => Math.round(budget * (Number(p.percent) || 0) / 100 / C.perMonth(planRule(p)));
+export const sipRecurring = p => S.all('Recurring').find(x => String(x.tags || '').includes(`sip:${p.id}`));
+export const hasSchedule = p => { const f = p.frequency || 'Monthly'; return f === 'Daily' || (['Weekly', 'Fortnightly'].includes(f) ? p.weekday !== '' && p.weekday != null : !!Number(p.sip_day) || p.sip_day === 'last'); };
+/** Keep one Recurring entry per SIP-plan row that has a holding and a schedule. */
+export function syncPlans() {
+  const plans = S.all('SipPlan'), recs = S.all('Recurring');
   for (const p of plans) {
-    const r = recs.find(x => String(x.tags || '').includes(`sip:${p.id}`)), amt = Math.round(budget * (Number(p.percent) || 0) / 100);
-    const want = p.asset_id && Number(p.sip_day) && amt > 0 && p.auto !== false && p.auto !== 'FALSE';
-    if (!want) { if (r) S.remove('Recurring', r.id); continue; }
-    const a = S.get('Assets', p.asset_id), fields = { type: 'Expense', category: 'Investment', description: `SIP · ${p.instrument || a?.name || ''}`, amount: amt, account_id: p.account_id || '',
-      frequency: 'Monthly', asset_id: p.asset_id, active: true };
-    if (r) {
-      const start = dayIn(r.start_date.slice(0, 7), p.sip_day), ch = Object.entries({ ...fields, start_date: start }).some(([k, v]) => String(r[k] ?? '') !== String(v));
-      if (ch) S.update('Recurring', r.id, { ...fields, start_date: start });
-    } else {
-      const ym = C.today().slice(0, 7), start = dayIn(ym, p.sip_day);
-      // This month's instalment already recorded by hand? Then start counting from next month.
-      const done = start <= C.today() && alreadyThisMonth(p) >= amt * 0.95;
-      S.add('Recurring', { ...fields, start_date: start, end_date: '', last_generated: done ? start : '', tags: `sip:${p.id}`, notes: 'Created from the SIP plan' });
+    const r = recs.find(x => String(x.tags || '').includes(`sip:${p.id}`)), amt = instalment(p), rule = planRule(p);
+    if (!(p.asset_id && hasSchedule(p) && amt > 0 && on(p.auto))) { if (r) S.remove('Recurring', r.id); continue; }
+    const a = S.get('Assets', p.asset_id), fields = { type: 'Expense', category: 'Investment', description: `SIP · ${p.instrument || a?.name || ''}`, amount: amt, account_id: p.account_id || '', asset_id: p.asset_id, active: true, ...rule };
+    if (r) { if (Object.entries(fields).some(([k, v]) => String(r[k] ?? '') !== String(v))) S.update('Recurring', r.id, fields); }
+    else {
+      // Starts at the next SIP date from today: a date that already went by isn't charged afterwards.
+      let start = C.today(); for (const d of C.occurrences({ ...rule, start_date: C.today() })) { start = d; break; }
+      S.add('Recurring', { ...fields, start_date: start, end_date: '', last_generated: '', tags: `sip:${p.id}`, notes: 'From your SIP plan' });
     }
   }
   for (const r of recs) { const m = String(r.tags || '').match(/sip:(\S+)/); if (m && !plans.some(p => p.id === m[1])) S.remove('Recurring', r.id); }
 }
-
-// ── Payments that never reached the holding ────────────────────────
-/** Investment entries tagged with a holding (e.g. "Record this month's") that have no buy trade on it. */
-export function unlinked(assetId, name = '', since = '') {
-  const linked = new Set(S.all('Trades').map(t => t.tx_id).filter(Boolean)), nm = String(name || '').toLowerCase().trim();
-  const a = S.get('Assets', assetId), d90 = new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
-  const from = since || [(a?.created_at || '').slice(0, 10), d90].sort().pop();
-  return S.all('Transactions').filter(t => t.type === 'Expense' && C.categoryOf(t) === 'Investment' && !linked.has(t.id) && !t.recurring_id && t.date >= from
-    && (String(t.tags || '').split(/\s+/).includes(`asset:${assetId}`) || (nm && !/asset:/.test(t.tags || '') && (t.description || '').toLowerCase().includes(nm))));
+/** A SIP-plan row's instalments: filled trades and processing orders, newest first. */
+export function history(p) {
+  if (!p.asset_id) return [];
+  const r = sipRecurring(p), tx = id => id && S.get('Transactions', id);
+  const mine = t => { const x = tx(t.tx_id); return (r && (x?.recurring_id === r.id || t.source === `rec:${r.id}`)) || (!!x && sipTx(x, p)); };
+  return [...pending(p.asset_id).filter(o => o.kind === 'buy' && mine(o)).map(o => ({ ...o, state: 'processing' })),
+    ...S.all('Trades').filter(t => t.asset_id === p.asset_id && t.kind === 'buy' && mine(t)).map(t => ({ ...t, state: 'done' }))].sort((x, y) => y.date.localeCompare(x.date));
 }
-/** Add such entries to the holding, at the NAV of their date (funds) or the last price. */
-export async function attach(assetId, name = '') {
-  const a = S.get('Assets', assetId), code = codeOf(a); let n = 0, wait = 0;
-  for (const t of unlinked(assetId, name).sort((x, y) => x.date.localeCompare(y.date))) {
-    let px = Number(a.last_price) || 0;
-    if (code) { try { px = await PX.navOn(code, t.date); } catch { px = null; } if (!px) { wait++; continue; } }
-    postInvestment({ asset_id: assetId, account_id: t.account_id, description: t.description }, t.date, Number(t.amount), px, { recurring: false, tx: t }); n++;
-  }
-  return { n, wait };
-}
+/** What a SIP-plan row put in during [from, to] (done + processing). */
+export const paidIn = (p, from, to) => history(p).filter(t => t.date >= from && t.date <= to).reduce((s, t) => s + (Number(t.amount) || 0), 0);

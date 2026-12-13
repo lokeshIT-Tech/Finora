@@ -157,35 +157,68 @@ export function investedInMonth(ymStr) {
 }
 
 // ── Recurring ───────────────────────────────────────────────────────
-const STEP = { Weekly: 0, Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Yearly: 12 };
-function addOccur(dateIso, freq, n) {
-  const d = new Date(dateIso + 'T00:00:00Z');
-  if (freq === 'Weekly') d.setUTCDate(d.getUTCDate() + 7 * n);
-  else { const day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + STEP[freq] * n);
-    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); }
-  return d.toISOString().slice(0, 10);
+const STEP = { Weekly: 0, Fortnightly: 0, Daily: 0, Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Yearly: 12 };
+const isoD = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+const plusDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const dowOf = s => new Date(s + 'T00:00:00Z').getUTCDay();
+/** Every date a recurring entry falls on, from its start date, in order.
+ *  Daily (every day, or business days only with biz), Weekly / Fortnightly on a weekday (0 = Sunday),
+ *  Monthly on a day (1–31, 'last'), Quarterly / Half-yearly on a month of the period (1–3 / 1–6) and day, Yearly on a month (1–12) and day.
+ *  Entries saved before these options existed repeat on the start date's day, as before. */
+export function* occurrences(r) {
+  const f = r.frequency || 'Monthly', s = r.start_date; if (!s) return;
+  if (f === 'Daily') { for (let d = s, i = 0; i < 20000; d = plusDays(d, 1), i++) if (!(isTrue(r.biz) && [0, 6].includes(dowOf(d)))) yield d; return; }
+  if (f === 'Weekly' || f === 'Fortnightly') {
+    const wd = r.weekday === '' || r.weekday == null ? dowOf(s) : Number(r.weekday); let d = s;
+    while (dowOf(d) !== wd) d = plusDays(d, 1);
+    for (let i = 0; i < 5000; i++, d = plusDays(d, f === 'Weekly' ? 7 : 14)) yield d; return;
+  }
+  const step = STEP[f] || 1, day = r.day === 'last' ? 31 : Number(r.day) || Number(s.slice(8, 10));
+  let y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)) - 1;
+  if (step > 1 && Number(r.month)) { const off = (Number(r.month) - 1) % step; m = m - (m % step) + off; }
+  for (let i = 0; i < 2000; i++) {
+    const yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12, last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate(), d = isoD(yy, mm, Math.min(day, last));
+    if (d >= s) yield d; m += step;
+  }
 }
+const isTrue = v => v === true || v === 'TRUE' || v === 'true' || v === 1 || v === '1';
+/** "Every month on the 14th", "Every Monday", "Every business day"… */
+export function scheduleText(r) {
+  const f = r.frequency || 'Monthly', WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day = r.day === 'last' ? 'last' : Number(r.day) || Number(String(r.start_date || '').slice(8, 10)) || 1, nth = n => n === 'last' ? 'last day' : n + (['th', 'st', 'nd', 'rd'][(n % 10 > 3 || [11, 12, 13].includes(n % 100)) ? 0 : n % 10]);
+  const wd = r.weekday === '' || r.weekday == null ? (r.start_date ? dowOf(r.start_date) : 1) : Number(r.weekday);
+  const mo = Number(r.month) || (r.start_date ? Number(r.start_date.slice(5, 7)) : 1);
+  if (f === 'Daily') return isTrue(r.biz) ? 'Every business day (Mon–Fri)' : 'Every day';
+  if (f === 'Weekly') return `Every ${WD[wd]}`;
+  if (f === 'Fortnightly') return `Every other ${WD[wd]}`;
+  if (f === 'Monthly') return `Every month on the ${nth(day)}`;
+  if (f === 'Quarterly') { const k = ((mo - 1) % 3); return `Every quarter on the ${nth(day)} of ${[0, 3, 6, 9].map(x => MON[x + k]).join(' / ')}`; }
+  if (f === 'Half-yearly') { const k = ((mo - 1) % 6); return `Every 6 months on the ${nth(day)} of ${MON[k]} / ${MON[k + 6]}`; }
+  return `Every year on ${day === 'last' ? 'the last day of' : day} ${MON[(mo - 1) % 12]}`;
+}
+/** How many times a month it falls, on average. */
+export const perMonth = r => ({ Daily: isTrue(r.biz) ? 21.7 : 30.4, Weekly: 52 / 12, Fortnightly: 26 / 12, Monthly: 1, Quarterly: 1 / 3, 'Half-yearly': 1 / 6, Yearly: 1 / 12 })[r.frequency || 'Monthly'] ?? 1;
 /** All occurrences from the start (or after last generated) up to `upTo`. */
 export function dueDates(r, upTo = today()) {
-  if (!r.active || !r.start_date) return [];
+  if (!r.active || r.active === 'FALSE' || !r.start_date) return [];
   const out = [];
-  for (let i = 0; i < 400; i++) {
-    const d = addOccur(r.start_date, r.frequency || 'Monthly', i);
+  for (const d of occurrences(r)) {
     if (d > upTo || (r.end_date && d > r.end_date)) break;
     if (!r.last_generated || d > r.last_generated) out.push(d);
+    if (out.length > 400) break;
   }
   return out;
 }
-export function nextDue(r) {
-  if (!r.active || !r.start_date) return null;
-  for (let i = 0; i < 1000; i++) {
-    const d = addOccur(r.start_date, r.frequency || 'Monthly', i);
+export function nextDue(r, from = today()) {
+  if (!r.active || r.active === 'FALSE' || !r.start_date) return null;
+  for (const d of occurrences(r)) {
     if (r.end_date && d > r.end_date) return null;
-    if (d > (r.last_generated || '') && d >= today()) return d;
+    if (d > (r.last_generated || '') && d >= from) return d;
   }
   return null;
 }
-export const monthlyEquivalent = r => (Number(r.amount) || 0) * (r.frequency === 'Weekly' ? 52 / 12 : 1 / (STEP[r.frequency] || 1));
+export const monthlyEquivalent = r => (Number(r.amount) || 0) * perMonth(r);
 export function pendingRecurring() {
   return S.all('Recurring').flatMap(r => dueDates(r).map(date => ({ r, date })));
 }

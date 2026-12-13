@@ -1,7 +1,41 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Finora</title>
-<script>
-// GitHub Pages serves this file for addresses like /my-money/wealth/asset/1. Send them to the app, which shows that page.
-(function(){var p=location.pathname,m=p.match(/^(.*?\/my-money\/)(.*)$/);
-  if(m)location.replace(m[1]+"?r="+encodeURIComponent(m[2]+location.search)+location.hash);else location.replace("/");})();
-</script></head><body></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script>
+  // Clean addresses: every page (…/my-money/wealth/asset/1) loads this same file, so relative links resolve from the app's folder.
+  (function(){var p=location.pathname,m=p.match(/^(.*?\/my-money\/)/),b=m?m[1]:"/";window.__BASE=b;document.write('<base href="'+b+'">');
+    var q=new URLSearchParams(location.search),r=q.get("r");            // arrived through 404.html (a deep link opened directly)
+    if(r!==null){history.replaceState(null,"",b+r.replace(/^\/+/,""));}
+  })();
+  </script>
+  <meta name="viewport" id="vp" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+  <title>Finora</title>
+  <meta name="claude:search" content="A mobile-first personal finance app: track expenses, income, transfers, account balances and net worth, with a dashboard of monthly spending, budgets and wealth by asset class. Data is saved to the user's own Google Sheet; a demo mode works without signing in. Similar to money manager and net worth tracker apps.">
+  <meta name="description" content="Personal finance tracker. Your data stays in your own Google Drive.">
+  <meta name="theme-color" content="#2c6e49">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml"><link rel="alternate icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Finora">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("mm_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+  // Some phones open the app (often right after the Google sign-in page) at desktop width (~980px), so everything looks tiny.
+  // If the page is far wider than the phone's screen, make Chrome measure the screen again.
+  (function(){var vp=document.getElementById("vp"),C="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover";
+    function fix(){try{if(!matchMedia("(pointer:coarse)").matches)return;var sw=Math.min(screen.width,screen.height)>0?screen.width:0;
+      if(sw&&document.documentElement.clientWidth>sw*1.25){vp.setAttribute("content","width="+sw+", initial-scale=1, minimum-scale=1, viewport-fit=cover");
+        setTimeout(function(){vp.setAttribute("content",C)},60)}}catch(e){}}
+    fix();addEventListener("load",fix);addEventListener("pageshow",fix);addEventListener("resize",fix);addEventListener("orientationchange",function(){setTimeout(fix,300)});
+    document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(fix,50)});setTimeout(fix,700);setTimeout(fix,2000)})();
+  </script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

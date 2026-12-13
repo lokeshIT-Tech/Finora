@@ -6,7 +6,6 @@
 //    Yahoo Finance blocks requests from browser apps, so it can't be used without a server.
 import * as S from './store.js';
 import * as C from './calc.js';
-import * as HOL from './holidays.js';
 
 const MFAPI = 'https://api.mfapi.in/mf';
 const CG = 'https://api.coingecko.com/api/v3';
@@ -239,7 +238,8 @@ export function refreshFx({ force = false } = {}) {
 export function expectedNavDate(now = new Date()) {
   const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60e3), d = new Date(Date.UTC(ist.getFullYear(), ist.getMonth(), ist.getDate()));
   if (ist.getHours() < 21) d.setUTCDate(d.getUTCDate() - 1);
-  return HOL.prevOpen(d.toISOString().slice(0, 10));            // weekends and NSE holidays have no NAV
+  while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 }
 /** True when a linked fund still shows a NAV older than the one that should be out. */
 export const navsBehind = () => { const e = expectedNavDate(); return C.activeAssets().some(a => sourceOf(a.ticker) === 'AMFI' && Number(a.units) > 0 && (a.price_at || '') < e); };

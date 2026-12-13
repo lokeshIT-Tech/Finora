@@ -3,7 +3,6 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
-import * as HOL from '../holidays.js';
 import { inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
 
@@ -22,7 +21,7 @@ export const WIDGETS = [
   ['portfolios', 'Portfolios', 'India / US / Gold (or your own groups) with P&L', false, false],
   ['nwtrend', 'Net worth chart', 'Line chart from your snapshots', false, false],
   ['spend', 'Top spending', 'Where this month\'s money went', false, false],
-  ['upcoming', 'Upcoming: bills, SIPs, EMIs & holidays', 'Recurring items, SIPs, loan EMIs, card dues, maturities and market holidays in the next 30 days', true, false],
+  ['upcoming', 'Upcoming: bills, SIPs & EMIs', 'Processing orders, recurring items, SIPs, loan EMIs, card dues and maturities in the next 30 days', true, false],
 ];
 export const isTop = k => !!WIDGETS.find(w => w[0] === k)?.[4];
 
@@ -83,7 +82,7 @@ function upcoming() {
     if (T?.next && T.next <= lim && !S.all('Recurring').some(r => r.active && r.category === 'EMI & Loans' && (r.description || '').includes(l.name))) items.push({ d: T.next, t: `EMI · ${l.name}`, v: inr(l.emi || T.emi), tag: 'EMI' });
     if (l.type === 'Credit Card' && l.due_date >= t0 && l.due_date <= lim) items.push({ d: l.due_date, t: `Card due · ${l.name}`, v: inr(l.min_due || l.outstanding), tag: 'Card' }); }
   for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= t0 && a.maturity_date <= lim) items.push({ d: a.maturity_date, t: `${a.name} matures`, v: inr(C.assetValue(a)), cls: 'pos', tag: 'Maturity' });
-  for (const [d, n] of HOL.between(t0, lim)) items.push({ d, t: `Market closed · ${n}`, v: '', tag: 'Holiday', muted: true });
+  for (const o of S.all('Orders')) { const a = S.get('Assets', o.asset_id); if (a) items.push({ d: o.date, t: `${o.kind === 'sell' ? 'Sell' : 'Buy'} · ${a.name}`, v: Number(o.amount) ? inr(o.amount) : `${Number(o.units)} u`, tag: 'Processing' }); }
   items.sort((x, y) => x.d.localeCompare(y.d));
   return `<section class="card">${head('Next 30 days', '#/money/recurring', 'Recurring →')}
     ${items.length ? items.slice(0, 8).map(x => `<div class="row between small dash-due"><span class="truncate ${x.muted ? 'muted' : ''}"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(x.d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(x.t)}${x.tag ? ` <span class="chip-mini">${x.tag}</span>` : ''}</span><b class="${x.cls || ''}">${x.v}</b></div>`).join('')

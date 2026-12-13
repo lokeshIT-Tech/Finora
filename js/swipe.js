@@ -1,7 +1,6 @@
-// Touch gestures for phones and tablets (finger only: mouse and pen are ignored).
+// Swipe between tabs on phones and tablets (finger only: mouse and pen are ignored).
 //  • Swipe left / right: next / previous tab of the page (Assets → Liabilities → …); past the last tab,
 //    the next section in the bottom bar (Overview → Wealth → Accounts → Money).
-//  • Pull down at the top of a page: sync and refresh prices.
 // Swipes that start on something that scrolls sideways, a chart, a slider, a form field or an open sheet are left alone.
 import { nav } from './nav.js';
 
@@ -17,48 +16,49 @@ function scrollsSideways(el) {
 const visible = el => el && el.offsetParent !== null;
 const sectionOf = () => { const on = document.querySelector('.bottom-nav a.on')?.dataset.p; return on == null ? -1 : SECTIONS.indexOf(on ? `#/${on}` : '#/'); };
 
-function go(dir) {
-  // 1) the page's own tabs
+/** Where a swipe in `dir` (+1 = next, −1 = previous) leads: the page's next tab, else the next bottom-bar section. */
+function target(dir) {
   const bar = [...document.querySelectorAll('#main .subnav')].find(visible);
-  if (bar) {
-    const tabs = [...bar.querySelectorAll('a[href]')], i = tabs.findIndex(a => a.classList.contains('on')), t = tabs[i + dir];
-    if (i >= 0 && t) { nav(t.getAttribute('href'), { replace: true }); return dir; }
-  }
-  // 2) the bottom-bar sections
+  if (bar) { const tabs = [...bar.querySelectorAll('a[href]')], i = tabs.findIndex(a => a.classList.contains('on')), t = tabs[i + dir];
+    if (i >= 0 && t) return { h: t.getAttribute('href'), replace: true }; }
   const s = sectionOf(), t = SECTIONS[s + dir];
-  if (s >= 0 && t) { nav(t); return dir; }
-  return 0;
-}
-function slideIn(dir) {
-  const m = document.getElementById('main'); if (!m || !dir) return;
-  m.classList.remove('swipe-l', 'swipe-r'); void m.offsetWidth; m.classList.add(dir > 0 ? 'swipe-l' : 'swipe-r');
-  setTimeout(() => m.classList.remove('swipe-l', 'swipe-r'), 320);
+  return s >= 0 && t ? { h: t } : null;
 }
 
-export function initSwipe({ onRefresh } = {}) {
-  // Touch events (not pointer events): the browser cancels pointer events as soon as it starts scrolling.
+export function initSwipe() {
+  // Touch events (not pointer events): the browser cancels pointer events once it starts scrolling.
   let st = null;
-  const pill = document.createElement('div'); pill.className = 'ptr'; pill.innerHTML = '<span>↓</span>'; document.body.appendChild(pill);
-  const reset = () => { pill.style.transform = ''; pill.classList.remove('on', 'ready'); };
+  const main = () => document.getElementById('main');
   const pt = e => e.changedTouches[0];
+  const settle = (el, x, after) => { el.classList.remove('sw-drag'); el.classList.add('sw-settle'); el.style.transform = x ? `translateX(${x}px)` : '';
+    setTimeout(() => { el.classList.remove('sw-settle'); after?.(); }, 200); };
   addEventListener('touchstart', e => {
     st = null;
-    if (e.touches.length !== 1 || document.querySelector('.sheet-wrap, .sheet.open, .pop-menu')) return;
+    if (e.touches.length !== 1 || document.querySelector('.sheet-wrap, .pop-menu, .notif-panel, .fab-list')) return;
     const t = e.target; if (!t.closest?.('#main') || t.closest(SKIP) || scrollsSideways(t)) return;
-    st = { x: pt(e).clientX, y: pt(e).clientY, at: Date.now(), top: scrollY <= 0, mode: '' };
+    st = { x: pt(e).clientX, y: pt(e).clientY, at: Date.now(), mode: '' };
   }, { passive: true });
   addEventListener('touchmove', e => {
-    if (!st) return; if (e.touches.length !== 1) { st = null; reset(); return; }
+    if (!st) return; if (e.touches.length !== 1) { st = null; const m = main(); m && settle(m, 0); return; }
     const dx = pt(e).clientX - st.x, dy = pt(e).clientY - st.y;
-    if (!st.mode && Math.hypot(dx, dy) > 12) st.mode = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'h' : dy > 0 && st.top && scrollY <= 0 ? 'pull' : 'v';
-    if (st.mode === 'pull' && onRefresh) { const d = Math.min(110, dy * 0.5); pill.classList.add('on'); pill.classList.toggle('ready', d >= 70); pill.style.transform = `translate(-50%, ${d}px) rotate(${d * 3}deg)`; }
+    if (!st.mode && Math.hypot(dx, dy) > 10) { st.mode = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'h' : 'v'; if (st.mode === 'h') { st.next = target(1); st.prev = target(-1); } }
+    if (st.mode !== 'h') return;
+    const m = main(); if (!m) return; m.classList.add('sw-drag');
+    const can = dx < 0 ? st.next : st.prev;                 // nothing that way → it only gives a little
+    m.style.transform = `translateX(${can ? dx * 0.9 : dx * 0.18}px)`;
   }, { passive: true });
   addEventListener('touchend', e => {
     if (!st) return;
-    const dx = pt(e).clientX - st.x, dy = pt(e).clientY - st.y, fast = Date.now() - st.at < 700, mode = st.mode; st = null;
-    if (mode === 'h' && fast && Math.abs(dx) > 70 && Math.abs(dy) < Math.abs(dx) * 0.6) slideIn(go(dx < 0 ? 1 : -1));
-    if (mode === 'pull' && onRefresh && dy * 0.5 >= 70) { pill.classList.add('spin'); Promise.resolve(onRefresh()).finally(() => { pill.classList.remove('spin'); reset(); }); }
-    else reset();
+    const dx = pt(e).clientX - st.x, quick = Date.now() - st.at < 300, mode = st.mode, go = dx < 0 ? st.next : st.prev; st = null;
+    const m = main(); if (!m || mode !== 'h') return;
+    if (go && (Math.abs(dx) > innerWidth * 0.28 || (quick && Math.abs(dx) > 50))) {
+      const w = dx < 0 ? -innerWidth : innerWidth;
+      settle(m, w * 0.35, () => {                          // slide out a little, switch, slide the new page in from the other side
+        m.style.transform = `translateX(${-w * 0.25}px)`; m.style.opacity = '.6';
+        nav(go.h, go.replace ? { replace: true } : undefined);
+        requestAnimationFrame(() => { const n = main(); n.classList.add('sw-settle'); n.style.transform = ''; n.style.opacity = ''; setTimeout(() => n.classList.remove('sw-settle'), 220); });
+      });
+    } else settle(m, 0);
   }, { passive: true });
-  addEventListener('touchcancel', () => { st = null; reset(); }, { passive: true });
+  addEventListener('touchcancel', () => { if (st) { st = null; const m = main(); m && settle(m, 0); } }, { passive: true });
 }

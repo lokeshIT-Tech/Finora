@@ -39,7 +39,7 @@ function render(animate = false) {
   const r = route();
   const el = main();
   if (!el) return;
-  if (animate) { el.classList.remove('page-in'); void el.offsetWidth; el.classList.add('page-in'); clearTimeout(render.t); render.t = setTimeout(() => el.classList.remove('page-in'), 700); }
+  if (false) { clearTimeout(render.t); render.t = setTimeout(() => el.classList.remove('page-in'), 700); }
   el.onclick = el.onchange = el.oninput = el.onsubmit = null;   // drop the previous page's handlers
   el.dataset.page = r.page || 'overview';
   closeFab();
@@ -145,10 +145,10 @@ async function startDemo() {
 
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
 // new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
-/** After data loads: keep SIP-plan SIPs in Recurring, post fund SIPs whose NAV is out, then refresh prices. */
-async function afterLoad() {
-  try { SE.syncPlans(); const r = await SE.postDueSips(); if (r.posted) toast(`${r.posted} SIP instalment${r.posted === 1 ? '' : 's'} added to your holdings`); } catch (e) { console.warn('SIP', e); }
-  PX.refreshAll().catch(() => {});
+/** After data loads: keep SIP-plan SIPs in Recurring, place due SIP orders and fill those whose NAV / price is out, then refresh prices. */
+async function afterLoad() { await runOrders(); PX.refreshAll().catch(() => {}); }
+async function runOrders() {
+  try { SE.syncPlans(); const r = await SE.run(); if (r.filled) toast(`${r.filled} order${r.filled === 1 ? '' : 's'} filled at the published NAV / price`); } catch (e) { console.warn('orders', e); }
 }
 function autoReconnect() {
   if (!google.currentUser() || !navigator.onLine || document.querySelector('.sheet-wrap')) return false;
@@ -241,7 +241,9 @@ async function checkUpdate() {
   } catch {}
 }
 checkUpdate();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); if (S.status?.state !== 'auth') SE.postDueSips().then(r => r.posted && toast(`${r.posted} SIP instalment${r.posted === 1 ? '' : 's'} added`)).catch(() => {}); PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); if (S.status?.state !== 'auth') runOrders(); PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
 setInterval(() => { if (document.visibilityState === 'visible') PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); }, 10 * 60e3);
-// Phones: swipe between tabs and sections, pull down to sync and refresh prices (touch only).
-initSwipe({ onRefresh: async () => { if (S.getBackend()?.name === 'google' && S.status?.state === 'auth') return; try { await S.refresh(); } catch {} await SE.postDueSips().catch(() => {}); await PX.refreshAll({ force: true }).catch(() => {}); toast('Up to date'); } });
+// An investment entered for a fund becomes an order straight away.
+window.addEventListener('mm:txsaved', () => setTimeout(runOrders, 300));
+// Phones: swipe left / right between tabs and sections (touch only).
+initSwipe();

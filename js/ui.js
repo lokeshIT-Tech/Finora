@@ -53,7 +53,7 @@ export function sheet(title, bodyHtml, { onMount, center = false, sub = '', wide
     <div class="sheet-body">${bodyHtml}</div></div>`;
   document.body.appendChild(wrap);
   document.body.classList.add('no-scroll');
-  const close = () => { wrap.classList.remove('open'); document.body.classList.remove('no-scroll'); setTimeout(() => { wrap.remove(); window.dispatchEvent(new Event('mm:sheetclosed')); }, 250); };
+  const close = () => { wrap.classList.remove('open'); document.body.classList.remove('no-scroll'); setTimeout(() => { wrap.remove(); window.dispatchEvent(new Event('mm:sheetclosed')); }, 200); };
   wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]') || e.target.closest('a[href^="#"]')) close(); });
   const onKey = e => { if (e.key === 'Escape' && document.body.contains(wrap)) { close(); document.removeEventListener('keydown', onKey); } };
   document.addEventListener('keydown', onKey);

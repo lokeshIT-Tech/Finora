@@ -1,11 +1,12 @@
 // Add / edit an expense or income (grouped rows, category grid, calculator, repeat), a transfer, or several entries at once.
 import * as S from '../store.js';
 import { today, categoryOf, activeAccounts, accountBalance } from '../calc.js';
+import * as C2 from '../calc.js';
 import { sheet, esc, options, toast, confirmBox, menu, inr } from '../ui.js';
 import { icon } from '../icons.js';
 import { catBadge, lucide, accGlyph } from '../caticons.js';
 import { ACC_EMOJI } from '../cats.js';
-import { FREQUENCIES } from '../schema.js';
+import * as SCH from '../schedule.js';
 
 const defaultAcc = () => (S.all('Accounts').find(a => a.is_default && !a.archived) || S.all('Accounts').find(a => !a.archived))?.id || '';
 const accLabel = id => { const a = S.get('Accounts', id); return a ? `<span class="acc-pill">${accGlyph(a, ACC_EMOJI[a.type])} ${esc(a.name)}</span>` : '<span class="muted">None</span>'; };
@@ -99,7 +100,7 @@ export function openTxForm(existing = null, defaults = {}) {
       <div class="frow"><span>Account</span><div class="fval"><button type="button" class="link-val" data-acc>${accLabel(t.account_id)}</button>${t.account_id ? `<button type="button" class="mini" data-noacc aria-label="No account">${icon('x', 'icon-svg i14')}</button>` : ''}</div></div>
       <div class="frow"><span>Date</span><div class="fval"><label class="date-val"><span>${fmtDate(t.date)}</span>${lucide('calendar')}<input type="date" name="date" value="${esc(t.date)}" aria-label="Date"></label>
         ${existing ? '' : `<button type="button" class="mini box" data-rec aria-label="Repeat">${lucide('refresh-cw')}</button>`}</div></div>
-      <div class="rec-pop" hidden><div class="grid2"><label>Frequency<select name="rfreq">${options(FREQUENCIES, 'Monthly')}</select></label><label>Day of month<input name="rday" type="number" min="1" max="31" placeholder="${t.date.slice(8)}"></label></div>
+      <div class="rec-pop" hidden>${SCH.fields({ start_date: t.date })}
         <label>Ends on (optional)<input type="date" name="rend"></label><div class="row gap" style="justify-content:flex-end"><button type="button" class="btn ghost small" data-reccancel>Cancel</button><button type="button" class="btn small" data-recset>Set recurring</button></div></div>
       <div class="frow" data-cat><span>Category</span><div class="fval"><span class="cat-val"></span>${icon('chevr', 'icon-svg i16 muted')}</div></div>
     </div>
@@ -137,10 +138,10 @@ export function openTxForm(existing = null, defaults = {}) {
       if (accBtn) menu(accBtn, activeAccounts().map(a => ({ label: `${a.name} · ${inr(accountBalance(a))}`, icon: `<span>${accGlyph(a, ACC_EMOJI[a.type])}</span>`,
         onClick: () => { t.account_id = a.id; accBtn.innerHTML = accLabel(a.id); } })).concat(activeAccounts().length ? [] : [{ label: 'No accounts yet — add one in Accounts', disabled: true }]));
       if (e.target.closest('[data-noacc]')) { t.account_id = ''; el.querySelector('[data-acc]').innerHTML = accLabel(''); e.target.closest('[data-noacc]').remove(); }
-      if (e.target.closest('[data-rec]')) el.querySelector('.rec-pop').hidden = !el.querySelector('.rec-pop').hidden;
+      if (e.target.closest('[data-rec]')) { const pop = el.querySelector('.rec-pop'); pop.hidden = !pop.hidden; if (!pop.dataset.b) { pop.dataset.b = 1; SCH.bind(pop, () => f.date.value); } }
       if (e.target.closest('[data-reccancel]')) { rec.on = false; el.querySelector('.rec-pop').hidden = true; el.querySelector('[data-rec]').classList.remove('on'); }
-      if (e.target.closest('[data-recset]')) { rec.on = true; rec.frequency = f.rfreq.value; rec.day = f.rday.value; rec.end = f.rend.value; el.querySelector('.rec-pop').hidden = true;
-        el.querySelector('[data-rec]').classList.add('on'); toast(`Repeats ${rec.frequency.toLowerCase()}`); }
+      if (e.target.closest('[data-recset]')) { rec.on = true; rec.rule = SCH.read(el.querySelector('.rec-pop')); rec.end = f.rend.value; el.querySelector('.rec-pop').hidden = true;
+        el.querySelector('[data-rec]').classList.add('on'); toast(C2.scheduleText({ ...rec.rule, start_date: f.date.value || today() })); }
       if (e.target.closest('[data-cat]')) pickCategory(t.type === 'Income' ? 'income' : 'expense', t.category, c => { t.category = c; drawCat(); });
       if (e.target.closest('[data-bulk]')) { close(); setTimeout(() => openBulkForm(t.type, t.account_id), 280); }
       const sv = e.target.closest('[data-save]')?.dataset.save; if (sv) save(sv === 'next');
@@ -152,12 +153,13 @@ export function openTxForm(existing = null, defaults = {}) {
       const d = { type: t.type, amount, date: f.date.value || today(), account_id: t.account_id, to_account_id: '', category: t.category, description: f.description.value.trim(),
         tags: f.tags.value.trim(), notes: f.notes.value.trim(), exclude_reports: f.exclude_reports.checked, source: existing?.source || 'One-off' };
       if (rec.on) {
-        const start = rec.day ? d.date.slice(0, 8) + String(Math.min(28, Number(rec.day))).padStart(2, '0') : d.date;
+        // this entry is the first one; the schedule carries on from its date
         const r = S.add('Recurring', { type: d.type, description: d.description || d.category || categoryOf(d), category: d.category || categoryOf(d), amount, account_id: d.account_id,
-          frequency: rec.frequency, start_date: start, end_date: rec.end, active: true, last_generated: d.date, tags: d.tags, notes: '' });
+          ...rec.rule, start_date: d.date, end_date: rec.end, active: true, last_generated: d.date, tags: d.tags, notes: '' });
         d.source = 'Recurring'; d.recurring_id = r.id;
       }
       if (existing) S.update('Transactions', existing.id, d); else S.add('Transactions', d);
+      window.dispatchEvent(new Event('mm:txsaved'));
       toast(existing ? 'Entry updated' : `${d.type} added`);
       close();
       if (next) setTimeout(() => openTxForm(null, { type: d.type, account_id: d.account_id }), 280);

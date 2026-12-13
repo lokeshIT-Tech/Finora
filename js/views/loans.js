@@ -280,7 +280,7 @@ export function renderLoanPage(root, id) {
     if (a === 'open') { S.update('Liabilities', l.id, { status: 'active' }); return; }
     if (a === 'pay') return recordPayment(l);
     if (a === 'track') { S.update('Liabilities', l.id, { auto_track: !tr }); toast(tr ? 'Auto-tracking off: edit the outstanding amount yourself' : 'Auto-tracking on'); return; }
-    if (a === 'rec') { const m = await import('./money.js'); return m.openRecurringForm(null, { type: 'Expense', category: 'EMI & Loans', amount: l.emi || '', description: `EMI: ${l.name}`, account_id: l.account_id || '' }); }
+    if (a === 'rec') { const m = await import('./money.js'); const T = C.loanTerms(l); return m.openRecurringForm(null, { type: 'Expense', category: 'EMI & Loans', amount: l.emi || (T ? Math.round(T.emi) : ''), description: `EMI: ${l.name}`, account_id: l.account_id || '', date: T?.next || C.today() }); }
   };
   const inp = root.querySelector('#pp-amt');
   if (inp) inp.oninput = () => {                 // update only the results — re-drawing the page closed the phone keyboard

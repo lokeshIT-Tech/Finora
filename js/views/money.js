@@ -3,7 +3,7 @@ import { nav, setLayer, replaceRoute } from '../nav.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as SE from '../sipengine.js';
-import { FREQUENCIES } from '../schema.js';
+import * as SCH from '../schedule.js';
 import { inr, pct, esc, niceDate, monthLabel, sheet, options, formData, toast, confirmBox, bar, barChart, PALETTE } from '../ui.js';
 import { openTxForm, pickCategory } from './txform.js';
 import { icon } from '../icons.js';
@@ -52,10 +52,10 @@ export function reviewRecurring() {
         last[d.r.id] = d.date > (last[d.r.id] || '') ? d.date : last[d.r.id];
         if (!f[`on${i}`].checked) return;
         const amt = Number(f[`amt${i}`].value) || 0;
-        // Investments into a holding: buy at its last price (units + charges), not just a bump in the invested amount.
-        if (SE.isInvest(d.r)) SE.postInvestment(d.r, d.date, amt, Number(S.get('Assets', d.r.asset_id).last_price) || 0);
-        else S.add('Transactions', { date: d.date, type: d.r.type, category: d.r.category, description: d.r.description, amount: amt, account_id: d.r.account_id,
-          source: 'Recurring', recurring_id: d.r.id, tags: d.r.tags });
+        S.add('Transactions', { date: d.date, type: d.r.type, category: d.r.category, description: d.r.description, amount: amt, account_id: d.r.account_id,
+          source: 'Recurring', recurring_id: d.r.id, tags: [d.r.tags, d.r.asset_id ? `asset:${d.r.asset_id} order` : ''].filter(Boolean).join(' ') });
+        // PPF, EPF, NPS, RD, FD… (no price to buy units at): the payment raises the holding's value.
+        if (SE.isInvest(d.r)) { const a = S.get('Assets', d.r.asset_id); S.update('Assets', a.id, { invested: (Number(a.invested) || 0) + amt, current_value: (Number(a.current_value) || 0) + amt }); }
         n++;
       });
       for (const [id, date] of Object.entries(last)) S.update('Recurring', id, { last_generated: date });
@@ -455,15 +455,15 @@ export function openRecurringForm(existing = null, preset = {}) {
   const fromPlan = String(r.tags || '').includes('sip:');
   sheet(existing ? 'Edit recurring entry' : 'New recurring entry', `<form id="rf" class="form">
     <div class="seg">${['Expense', 'Income'].map(x => `<label><input type="radio" name="type" value="${x}" ${r.type === x ? 'checked' : ''}><span>${x}</span></label>`).join('')}</div>
-    <div class="grid2"><label>Amount<input name="amount" type="number" step="any" value="${esc(r.amount)}" required></label>
-      <label>Frequency<select name="frequency">${options(FREQUENCIES, r.frequency)}</select></label></div>
+    <label>Amount<input name="amount" type="number" step="any" value="${esc(r.amount)}" required></label>
     <label>Description<input name="description" value="${esc(r.description)}" required placeholder="e.g. Rent, Salary, Netflix"></label>
     <p class="flabel">Category</p><button type="button" class="picker" id="rf-catb"></button><input type="hidden" name="category" value="${esc(r.category)}">
     <label>Account (optional)<select name="account_id">${options(accounts, r.account_id, { blank: 'None' })}</select></label>
-    <div class="grid2"><label>Start date (first due)<input name="start_date" type="date" value="${esc(r.start_date)}" required></label>
-      <label>End date (optional)<input name="end_date" type="date" value="${esc(r.end_date)}"></label></div>
+    ${SCH.fields(r)}
+    <div class="grid2"><label>Starts from<input name="start_date" type="date" value="${esc(r.start_date)}" required></label>
+      <label>Ends on (optional)<input name="end_date" type="date" value="${esc(r.end_date)}"></label></div>
     <label id="rf-hold">Adds to holding (Investment only)<select name="asset_id">${options(holdings, r.asset_id, { blank: 'None' })}</select>
-      <span class="xs muted" style="font-weight:400">Mutual funds are bought at the NAV of each date (next business day on weekends), after stamp duty, and added on their own. Other holdings wait for you to confirm.</span></label>
+      <span class="xs muted" style="font-weight:400">Funds and listed shares are bought on their own at each date's NAV / closing price (shown as Processing until it's published). PPF, EPF, NPS and the like wait for you to confirm.</span></label>
     ${fromPlan ? '<p class="xs amber">This SIP comes from your SIP plan: change its amount, date or account there (Wealth → SIP plan), or it will be set back.</p>' : ''}
     <div class="row gap">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : ''}<button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
     const f = el.querySelector('#rf'), btn = el.querySelector('#rf-catb');
@@ -472,10 +472,11 @@ export function openRecurringForm(existing = null, preset = {}) {
       const v = f.category.value;
       btn.innerHTML = v ? `<span class="row" style="gap:.5rem">${catBadge(v, f.type.value, 'sm')}${esc(v)}</span>${icon('chev', 'icon-svg i16 muted')}` : `<span class="muted">Choose…</span>${icon('chev', 'icon-svg i16 muted')}`;
       el.querySelector('#rf-hold').hidden = !(f.type.value === 'Expense' && v === 'Investment'); };
-    fill();
+    fill(); SCH.bind(f);
     btn.onclick = () => pickCategory(kind(), f.category.value, name => { f.category.value = name; fill(); });
     f.onchange = e => { if (e.target.name === 'type') { f.category.value = ''; fill(); } };
-    f.onsubmit = e => { e.preventDefault(); const d = formData(f); d.amount = Number(d.amount);
+    f.onsubmit = e => { e.preventDefault(); const raw = formData(f), rule = SCH.read(f);
+      const d = { type: raw.type, amount: Number(raw.amount), description: raw.description, category: raw.category, account_id: raw.account_id, start_date: raw.start_date, end_date: raw.end_date, asset_id: raw.asset_id || '', ...rule };
       if (!d.category) return toast('Choose a category', 'err');
       if (d.category !== 'Investment') d.asset_id = '';
       if (existing) S.update('Recurring', existing.id, d);
@@ -494,7 +495,7 @@ function recurring(root) {
     <div><p class="eyebrow">Active</p><p class="mid">${list.filter(r => r.active).length} of ${list.length}</p></div></section>
   ${list.length ? `<section class="card flush"><ul class="list">${list.map(r => { const nx = C.nextDue(r), auto = SE.isAuto(r), due = C.dueDates(r).length;
     return `<li data-rec="${r.id}"><span class="qi ${r.type === 'Income' ? 'pos' : 'neg'}">↻</span><div class="grow ${r.active ? '' : 'muted'}"><b>${esc(r.description)}</b>${String(r.tags || '').includes('sip:') ? ' <span class="chip-mini">SIP plan</span>' : auto ? ' <span class="chip-mini">Auto</span>' : ''}
-      <span class="muted small">${esc(r.frequency)} · ${esc(r.category)}${r.active ? (due ? (auto ? ` · <span class="amber">waiting for the NAV of ${niceDate(C.dueDates(r)[0])}</span>` : ` · <span class="neg">${due} due</span>`) : nx ? ' · next ' + niceDate(nx) : '') : ' · paused'}</span></div>
+      <span class="muted small">${esc(C.scheduleText(r))} · ${esc(r.category)}${r.active ? (due ? (auto ? '' : ` · <span class="neg">${due} due</span>`) : nx ? ' · next ' + niceDate(nx) : '') : ' · paused'}</span></div>
       <div style="text-align:right"><b>${inr(r.amount, { full: true })}</b><button class="link small" data-toggle="${r.id}" style="display:block;margin-left:auto">${r.active ? 'Pause' : 'Resume'}</button></div></li>`; }).join('')}</ul></section>`
     : `<section class="card center"><p class="muted">No recurring entries yet. Add rent, salary or a subscription once, then confirm it each time it falls due.</p></section>`}
   <button class="btn full" data-add>+ Add recurring entry</button>`;

@@ -6,12 +6,13 @@ export const TABS = {
   Assets: ["id", "name", "category", "asset_type", "units", "avg_price", "bought_on", "invested", "current_value", "currency", "ticker", "account_id", "geography", "count_monthly_investment", "emergency_fund", "exclude_allocation", "interest_rate", "maturity_date", "counterparty", "expected_back", "realized_gain", "status", "tags", "notes", "created_at", "updated_at", "last_price", "price_at", "details", "isin"],
   Liabilities: ["id", "name", "type", "lender", "currency", "outstanding", "interest_rate", "emi", "start_date", "principal", "due_date", "first_emi_date", "account_id", "status", "notes", "created_at", "updated_at", "account_no", "collateral", "auto_track", "repayment", "min_due", "bill_date"],
   Goals: ["id", "name", "template", "target_amount", "currency", "target_date", "track_by", "linked_ids", "saved_manual", "monthly_contribution", "inflation", "expected_return", "notes", "created_at", "updated_at", "icon"],
-  Recurring: ["id", "type", "description", "category", "amount", "account_id", "frequency", "start_date", "end_date", "active", "asset_id", "last_generated", "tags", "notes", "created_at", "updated_at"],
+  Recurring: ["id", "type", "description", "category", "amount", "account_id", "frequency", "start_date", "end_date", "active", "asset_id", "last_generated", "tags", "notes", "created_at", "updated_at", "day", "weekday", "month", "biz"],
   Budgets: ["id", "month", "category", "amount", "created_at", "updated_at"],
   Snapshots: ["id", "date", "net_worth", "total_assets", "total_liabilities", "breakdown", "note", "created_at", "updated_at"],
+  Orders: ["id", "asset_id", "kind", "date", "amount", "units", "account_id", "tx_id", "note", "source", "created_at", "updated_at"],
   Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id", "fx_rate", "charges", "nav_date"],
   GoalPlans: ["id", "name", "icon", "today_value", "target_date", "expected_return", "inflation", "current_sip", "linked_ids", "notes", "created_at", "updated_at"],
-  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id"],
+  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id", "frequency", "weekday", "month"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],
   Rules: ["id", "contains", "category", "created_at", "updated_at"],
   Settings: ["key", "value", "description"]
@@ -45,5 +46,5 @@ export const ASSET_TYPES = {
 };
 export const LIABILITY_TYPES = ['Home Loan','Vehicle Loan','Personal Loan','Education Loan','Credit Card','Gold Loan','Business Loan','Friends / Family','Other'];
 export const GEOGRAPHIES = ['India','USA','Canada','Europe','UK','Singapore','Japan','China','Taiwan','Korea','Brazil','Global','Other'];
-export const FREQUENCIES = ['Weekly','Monthly','Quarterly','Half-yearly','Yearly'];
+export const FREQUENCIES = ['Daily', 'Weekly', 'Fortnightly', 'Monthly', 'Quarterly', 'Half-yearly', 'Yearly'];
 export const GOAL_TEMPLATES = ['Retirement Corpus','Emergency Fund','Home Purchase','Education Fund','Vacation Fund','Bike Purchase','Car Purchase','Wedding Expense','Other'];

@@ -9,7 +9,7 @@ import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
 import * as CH from '../charges.js';
-import * as HOL from '../holidays.js';
+import * as SE from '../sipengine.js';
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR', 'DKK', 'NOK', 'PLN', 'MYR', 'THB', 'IDR', 'BRL', 'MXN', 'ILS', 'TRY', 'BHD', 'OMR'];
 const RATE_TYPES = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit', 'Loan Given', 'Bond / Debenture']);
@@ -214,110 +214,109 @@ export function openAssetForm(existing = null, preset = {}) {
   } });
 }
 
-/** Record buy / sell / repayment (FinBoom-style dialog).
- *  Funds with an AMFI code: enter the amount (buy) or units (sell) and the date — the NAV for that date is looked up
- *  (a weekend or holiday gets the next business day's NAV, like the fund house does) and units / amount follow.
- *  Statutory charges (stamp duty, STT, exchange, SEBI, GST, DP) are worked out and can be edited. */
+/** Record a buy, sell or repayment.
+ *  Holdings with a price feed (funds on AMFI, shares/ETFs on any exchange): the date picks that day's NAV / closing price;
+ *  if it isn't published yet (today before it comes out, a weekend or holiday) the order is saved as "Processing" and
+ *  fills on its own with that day's price, or the next one published. The NAV / price can always be typed in.
+ *  Funds are bought by amount (units = (amount − stamp duty) ÷ NAV); shares by units × price; sells by units × NAV / price.
+ *  Statutory charges are shown and can be changed. Holdings without a price (FD, property, money lent…) take just an amount. */
 function tradeForm(a, kind) {
   const loan = a.asset_type === 'Loan Given', foreign = a.currency && a.currency !== 'INR';
-  const amfi = !loan && PX.sourceOf(a.ticker) === 'AMFI', code = amfi ? String(a.ticker).split(':')[1] : '';
-  const hasUnits = !loan && (Number(a.units) > 0 || amfi), ck = loan ? null : CH.kindOf(a);
-  const title = { buy: loan ? 'Lend more' : 'Record buy', sell: loan ? 'Record repayment' : 'Record sell' }[kind];
-  let mode = 'total', nav = null, chEdited = false, unitsEdited = false, amtEdited = false;
-  sheet(title, `<p class="page-sub center" style="margin-top:-.25rem">${esc(a.name)}</p><form id="tf" class="form">
+  const fund = !loan && SE.isFund(a), priced = !loan && (fund || SE.canPrice(a) || Number(a.units) > 0 || UNIT_TYPES.has(a.asset_type));
+  const byAmount = kind === 'buy' && (fund || CH.kindOf(a) === 'mf'), ck = loan ? null : CH.kindOf(a), sym = foreign ? a.currency + ' ' : '₹';
+  const pxName = fund || CH.kindOf(a) === 'mf' ? 'NAV' : 'Price per unit', free = SE.unitsFree(a);
+  const title = { buy: loan ? 'Lend more' : 'Buy', sell: loan ? 'Record repayment' : 'Sell' }[kind];
+  const fmt = x => Number(x).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let px = null, pxEdited = false, chEdited = false, looking = 0;
+  sheet(title, `<form id="tf" class="form">
     <label>Date<input name="date" type="date" value="${C.today()}" max="${C.today()}"></label>
-    <p class="xs" id="tf-day" style="margin:-.25rem 0 .5rem" hidden></p>
-    ${hasUnits ? `<label>Units${amfi ? ` <span class="xs muted">(${kind === 'buy' ? 'worked out from the NAV' : 'how many you redeemed'})</span>` : ''}<input name="units" type="number" step="any" placeholder="0" ${amfi && kind === 'buy' ? '' : 'required'}></label>
-      ${kind === 'sell' && Number(a.units) > 0 ? `<button type="button" class="link small" data-all style="margin:-.25rem 0 .25rem">Sell all ${Number(a.units)} units</button>` : ''}` : ''}
-    <div class="row between" style="margin-top:.5rem"><span class="flabel" style="margin:0">${kind === 'buy' ? (loan ? 'Amount lent' : amfi ? 'Amount invested' : 'Total amount paid') : loan ? 'Amount received' : amfi ? 'Redemption value' : 'Total amount received'}${foreign ? ` <b>(${esc(a.currency)})</b>` : ''}</span>
-      ${hasUnits && !amfi ? '<div class="seg small" style="margin:0"><button type="button" data-mode="total" class="on">Total</button><button type="button" data-mode="unit">Per unit</button></div>' : ''}</div>
-    <input name="amount" type="number" step="any" placeholder="0" required style="margin-bottom:.5rem">
-    <p class="xs muted" id="tf-calc"></p>
-    ${ck ? `<div class="fx-box" id="tf-ch"><div class="row between"><b class="small">Charges &amp; taxes</b><span class="xs muted" id="ch-src">auto</span></div>
+    ${!priced ? `<label>${kind === 'buy' ? (loan ? 'Amount lent' : 'Amount added') : loan ? 'Amount received' : 'Amount received'}${foreign ? ` (${esc(a.currency)})` : ''}<input name="amount" type="number" step="any" inputmode="decimal" placeholder="0" required></label>
+      ${kind === 'sell' && !loan ? '<label class="check"><input type="checkbox" name="all"> Sold completely (move to past holdings)</label>' : ''}`
+    : `${byAmount ? `<label>Amount${foreign ? ` (${esc(a.currency)})` : ''}<input name="amount" type="number" step="any" inputmode="decimal" placeholder="e.g. 5000" required></label>`
+        : `<label><span class="row between" style="width:100%"><span>Units</span>${kind === 'sell' ? `<button type="button" class="link xs" data-all>All ${free.toLocaleString('en-IN', { maximumFractionDigits: 4 })}</button>` : ''}</span><input name="units" type="number" step="any" inputmode="decimal" placeholder="0" required></label>`}
+      <label><span class="row between" style="width:100%"><span>${pxName}${foreign ? ` (${esc(a.currency)})` : ''}</span><span class="xs muted" id="px-src"></span></span><input name="price" type="number" step="any" inputmode="decimal" placeholder="Looking up…"></label>
+      <div class="tf-sum" id="tf-sum"></div>`}
+    ${ck && priced ? `<details class="tf-ch"><summary class="small">Charges &amp; taxes: <b id="ch-tot">₹0.00</b> <span class="xs muted">(tap to see or change)</span></summary>
       <div id="ch-items" class="xs muted" style="margin:.375rem 0"></div>
-      <label class="amt-in"><span class="nowrap">Total ₹</span><input name="charges" inputmode="decimal" autocomplete="off" value="0" aria-label="Charges"></label>
-      <p class="xs muted" id="ch-net" style="margin:.375rem 0 0"></p></div>` : ''}
+      <label class="amt-in"><span class="nowrap">Total ₹</span><input name="charges" inputmode="decimal" autocomplete="off" value="0" aria-label="Charges"></label></details>` : ''}
     ${foreign ? `<div class="fx-box"><div class="row between"><b class="small">Exchange rate</b><span class="xs muted" id="fx-src">on the trade date</span></div>
-      <label class="amt-in" style="margin-top:.5rem"><span class="nowrap">1 ${esc(a.currency)} = ₹</span><input name="fx" inputmode="decimal" autocomplete="off" value="${C.fxRate(a.currency)}" aria-label="Exchange rate"></label>
-      <p class="xs muted" id="fx-inr" style="margin:.375rem 0 0"></p></div>` : ''}
-    <label>${kind === 'buy' ? 'Paid from (optional)' : 'Credited to (optional)'}<select name="acc">${options(C.activeAccounts().map(x => [x.id, x.name]), '', { blank: 'No cash account (position only)' })}</select></label>
-    <label>Note <span class="xs">(optional)</span><input name="note" placeholder="e.g. Added on the dip"></label>
-    ${kind === 'sell' && !loan && !hasUnits ? '<label class="check"><input type="checkbox" name="all"> Sold completely (move to past holdings)</label>' : ''}
-    <div class="row gap" style="justify-content:flex-end;margin-top:.75rem"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">${esc(title)}</button></div></form>`, { onMount(el, close) {
+      <label class="amt-in" style="margin-top:.5rem"><span class="nowrap">1 ${esc(a.currency)} = ₹</span><input name="fx" inputmode="decimal" autocomplete="off" value="${C.fxRate(a.currency)}" aria-label="Exchange rate"></label></div>` : ''}
+    <label>${kind === 'buy' ? 'Paid from' : 'Credited to'}<select name="acc">${options(C.activeAccounts().map(x => [x.id, x.name]), '', { blank: 'No bank account (holding only)' })}</select></label>
+    <label>Note<input name="note" placeholder="Optional"></label>
+    <div class="row gap" style="justify-content:flex-end;margin-top:.75rem"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" id="tf-go">${esc(title)}</button></div></form>`, { sub: a.name, onMount(el, close) {
     const f = el.querySelector('#tf'), $ = q => el.querySelector(q);
-    const gross = () => { const u = Number(f.units?.value) || 0, v = Number(f.amount.value) || 0; return mode === 'total' || !hasUnits ? v : u * v; };
-    const chg = () => ck ? Math.max(0, Number(f.charges.value) || 0) : 0;
-    const chCalc = () => { if (!ck) return; const r = CH.charges(a, kind, gross());
-      if (!chEdited) f.charges.value = r.total;
-      $('#ch-items').innerHTML = r.items.length ? r.items.map(([l, v]) => `<div class="row between"><span>${esc(l)}</span><span>₹${v.toFixed(2)}</span></div>`).join('') : 'No charges';
-      const g = gross(), c = chg();
-      $('#ch-net').innerHTML = !g ? '' : ck === 'mf' && kind === 'buy' ? `Stamp duty is taken from the amount: units are bought with <b>₹${(g - c).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>`
-        : kind === 'buy' ? `You pay <b>₹${(g + c).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b> in all` : `You receive <b>₹${(g - c).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b> after charges`; };
-    const info = () => { if (!hasUnits) return; const u = Number(f.units.value) || 0, v = Number(f.amount.value) || 0;
-      const sym = foreign ? a.currency + ' ' : '₹', fx = C.fxRate(a.currency || 'INR'), tot = gross();
-      $('#tf-calc').innerHTML = (nav ? `NAV <b>₹${nav.nav}</b> on ${niceDate(nav.date)}${nav.date !== f.date.value ? ' (next business day)' : ''} · ` : '') +
-        (u && v ? (mode === 'total' ? `≈ ${sym}${(v / u).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')} per unit` : `Total ${sym}${tot.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`) + (fx !== 1 ? ` · about ${inr(tot * fx)}` : '') : ''); };
-    // Fund NAV for the date: buy → units from (amount − stamp duty) / NAV; sell → amount = units × NAV.
-    const follow = (src) => { if (!amfi || !nav) return;
-      if (kind === 'buy' && src !== 'units' && !unitsEdited) { const g = Number(f.amount.value) || 0; f.units.value = g ? CH.mfUnits(g, nav.nav, chg()) : ''; }
-      if (kind === 'sell' && src !== 'amount' && !amtEdited) { const u = Number(f.units.value) || 0; f.amount.value = u ? Math.round(u * nav.nav * 100) / 100 : ''; } };
-    const dayNote = () => { const v = f.date.value, box = $('#tf-day'); if (!box || !v) return;
-      const why = HOL.closedReason(v), shut = !!why || (amfi && nav && nav.date !== v); box.hidden = !shut;
-      const nxt = nav?.date || HOL.nextOpen(v), lbl = why ? `${esc(why)}: markets are closed` : 'No NAV was published that day';
-      box.innerHTML = !shut ? '' : amfi ? `${icon('alert', 'icon-svg i12')} ${lbl}, so the fund uses the next business day's NAV (${niceDate(nxt)}).`
-        : `<span class="amber">${icon('alert', 'icon-svg i12')} ${lbl}. Use the date the order was actually executed (next trading day: ${niceDate(HOL.nextOpen(v))}).</span>`; };
-    const navLoad = async () => { if (!amfi) return; nav = null; $('#tf-calc').textContent = 'Looking up the NAV…';
-      try { nav = await PX.navOn(code, f.date.value); if (!nav) $('#tf-calc').textContent = `The NAV for ${niceDate(f.date.value)} isn't published yet. You can still enter the units yourself.`; }
-      catch { $('#tf-calc').textContent = 'Couldn\'t look up the NAV. Enter the units yourself.'; }
-      if (nav) { chCalc(); follow(); chCalc(); info(); } dayNote(); };
-    // Foreign holdings: the rupee rate on the trade date (ECB reference rate), editable — your bank's rate may differ.
+    const price = () => Number(f.price?.value) || 0, fxv = () => foreign ? Number(f.fx?.value) || C.fxRate(a.currency) : 1;
+    const calc = () => SE.quote(a, kind, { amount: Number(f.amount?.value) || 0, units: Number(f.units?.value) || 0, price: price() });
+    const draw = () => {
+      if (!priced) return;
+      const q = calc(), p = price(), go = $('#tf-go');
+      if (ck) { const items = q.items || []; if (!chEdited) f.charges.value = (q.charges || 0).toFixed(2);
+        $('#ch-items').innerHTML = items.length ? items.map(([l, v]) => `<div class="row between"><span>${esc(l)}</span><span>₹${v.toFixed(2)}</span></div>`).join('') : 'No charges'; $('#ch-tot').textContent = '₹' + fmt(Number(f.charges.value) || 0); }
+      const ch = ck ? Number(f.charges.value) || 0 : 0, lines = [];
+      if (!p) lines.push(`<span class="amber">${looking ? `Looking up the ${pxName.toLowerCase()}…` : `<b>Processing:</b> the ${pxName === 'NAV' ? 'NAV' : 'closing price'} for ${f.date.value === C.today() ? 'today' : niceDate(f.date.value)} isn't published yet. It fills on its own with that day's ${pxName === 'NAV' ? 'NAV' : 'closing price'} (or the next one after a weekend or holiday). Or type it above.`}</span>`);
+      else if (byAmount) { const amt = Number(f.amount.value) || 0; if (amt) lines.push(`<div class="row between"><span>Units</span><b>${SE.quote(a, kind, { amount: amt, price: p }).units.toFixed(3)}</b></div><div class="row between muted"><span>(₹${fmt(amt)} − ₹${fmt(ch)} stamp duty) ÷ ${sym}${p}</span></div>`); }
+      else { const u = Number(f.units.value) || 0; if (u) { const gross = u * p; lines.push(`<div class="row between"><span>Value</span><b>${sym}${fmt(gross)}</b></div>`,
+        `<div class="row between"><span>${kind === 'buy' ? 'You pay with charges' : 'You receive after charges'}</span><b>${sym}${fmt(kind === 'buy' ? gross + ch : gross - ch)}</b></div>`); if (kind === 'sell' && u > free + 1e-6) lines.push(`<span class="neg">You hold ${free} units${free < Number(a.units) ? ' (some are in pending sells)' : ''}.</span>`); } }
+      if (foreign && fxv() !== 1) { const tot = byAmount ? Number(f.amount.value) || 0 : (Number(f.units?.value) || 0) * p; if (tot) lines.push(`<div class="row between muted"><span>In rupees</span><span>${inr(tot * fxv(), { full: true })}</span></div>`); }
+      $('#tf-sum').innerHTML = lines.join('') || `<span class="muted">${byAmount ? 'Enter the amount.' : 'Enter the units.'}</span>`;
+      go.textContent = p ? title : `${title} · processing`;
+    };
+    const look = async () => {
+      if (!priced || pxEdited) return draw();
+      const date = f.date.value, my = ++looking; px = null; f.price.value = ''; f.price.placeholder = 'Looking up…'; $('#px-src').textContent = ''; draw();
+      try { px = await SE.priceOn(a, date); } catch { px = null; }
+      if (my !== looking) return; looking = 0;
+      if (px) { f.price.value = px.price; $('#px-src').textContent = px.date === date ? `${pxName === 'NAV' ? 'NAV' : 'Close'} on ${niceDate(px.date)}` : `${niceDate(date)} had none · ${niceDate(px.date)}'s`; }
+      else if (!SE.canPrice(a) && Number(a.last_price)) { f.price.value = a.last_price; $('#px-src').textContent = 'last price · change it'; }
+      else { $('#px-src').textContent = fund || SE.canPrice(a) ? 'not published yet' : 'type it'; f.price.placeholder = fund || SE.canPrice(a) ? 'Optional: type it to fill now' : 'Enter the price'; }
+      draw();
+    };
+    // Foreign holdings: the rate on the trade date (editable).
     let fxEdited = false;
-    const fxInfo = () => { if (!foreign) return; const r = Number(f.fx.value) || 0, t = gross();
-      $('#fx-inr').innerHTML = t && r ? `${a.currency} ${t.toLocaleString('en-IN', { maximumFractionDigits: 2 })} × ₹${r} = <b>${inr(t * r, { full: true })}</b>${kind === 'buy' ? ' paid' : ' received'}` : 'Enter the amount to see it in rupees'; };
     const fxLoad = async () => { if (!foreign || fxEdited) return; const src = $('#fx-src'); src.textContent = 'Looking up…';
-      try { const v = await PX.fxOn(a.currency, f.date.value); if (!fxEdited) { f.fx.value = Math.round(v * 100) / 100; src.textContent = f.date.value >= C.today() ? 'today · live' : `on ${niceDate(f.date.value)} · ECB reference`; fxInfo(); } }
-      catch { src.textContent = 'today\'s rate (couldn\'t find that date)'; } };
-    if (foreign) { fxLoad(); f.fx.addEventListener('input', () => { fxEdited = true; $('#fx-src').textContent = 'your rate'; fxInfo(); }); }
-    f.date.addEventListener('change', () => { fxLoad(); dayNote(); navLoad(); });
-    ck && f.charges.addEventListener('input', () => { chEdited = true; $('#ch-src').textContent = 'your amount'; });
-    f.oninput = e => { const n = e.target.name; if (n === 'units' && kind === 'buy' && amfi) unitsEdited = !!f.units.value; if (n === 'amount' && kind === 'sell' && amfi) amtEdited = !!f.amount.value;
-      if (n !== 'charges') chCalc(); follow(n); if (n === 'units' && kind === 'sell') chCalc(); info(); fxInfo(); if (ck) chCalc(); };
-    el.addEventListener('click', e => { const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { mode = m; el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); chCalc(); info(); fxInfo(); }
-      if (e.target.closest('[data-all]')) { f.units.value = Number(a.units); amtEdited = false; follow('units'); chCalc(); info(); } });
-    dayNote(); navLoad(); chCalc();
+      try { const v = await PX.fxOn(a.currency, f.date.value); if (!fxEdited) { f.fx.value = Math.round(v * 100) / 100; src.textContent = f.date.value >= C.today() ? 'today · live' : `on ${niceDate(f.date.value)}`; draw(); } }
+      catch { src.textContent = 'today\'s rate'; } };
+    f.date.addEventListener('change', () => { pxEdited = false; look(); fxLoad(); });
+    f.price?.addEventListener('input', () => { pxEdited = !!f.price.value; $('#px-src').textContent = pxEdited ? 'your price' : ''; draw(); });
+    f.charges?.addEventListener('input', () => { chEdited = true; $('#ch-tot').textContent = '₹' + fmt(Number(f.charges.value) || 0); draw(); });
+    f.fx?.addEventListener('input', () => { fxEdited = true; $('#fx-src').textContent = 'your rate'; draw(); });
+    f.addEventListener('input', e => { if (['units', 'amount'].includes(e.target.name)) draw(); });
+    el.querySelector('[data-all]')?.addEventListener('click', () => { f.units.value = free; draw(); });
+    look(); fxLoad();
     f.onsubmit = e => {
       e.preventDefault();
-      const d = formData(f), fx = foreign ? Number(d.fx) || C.fxRate(a.currency) : 1, ch = chg();
-      const units = Number(a.units) || 0, inv = Number(a.invested) || 0, cur = Number(a.current_value) || 0, avg = units ? inv / units : 0;
-      let patch = {}, trade = { asset_id: a.id, date: d.date || C.today(), kind, account_id: d.acc || '', note: d.note || '', fx_rate: foreign ? fx : '', charges: ch || '', nav_date: nav?.date || '' };
-      if (hasUnits) {
-        const u = Number(d.units), amt = mode === 'total' ? Number(d.amount) : Number(d.amount) * u;
-        if (!(u > 0) || !(amt > 0)) return toast(amfi && !nav ? 'NAV not available: enter the units too' : 'Enter units and amount', 'err');
-        if (kind === 'buy') {
-          // Cost = what left your account: funds take stamp duty out of the amount; shares add charges on top.
-          const cost = ck === 'mf' ? amt : amt + ch, nu = units + u, ni = inv + cost, px = nav?.nav || Number(a.last_price);
-          patch = { units: Math.round(nu * 1e4) / 1e4, invested: Math.round(ni * 100) / 100, avg_price: ni / nu, current_value: px ? Math.round(nu * px * 100) / 100 : cur + amt };
-          if (nav && (!a.price_at || nav.date >= a.price_at)) Object.assign(patch, { last_price: nav.nav, price_at: nav.date });
-          trade.tx_id = paidFrom(d.acc, cost, trade.date, a, `Buy ${a.name}`, fx)?.id || ''; Object.assign(trade, { units: u, price: cost / u, amount: cost });
-        } else {
-          const su = Math.min(u, units), nu = units - su, net = amt * su / u - ch, gain = net - su * avg;
-          patch = { units: Math.round(nu * 1e4) / 1e4, invested: Math.max(0, inv - su * avg), avg_price: nu ? avg : 0, current_value: units ? cur * nu / units : 0, realized_gain: (Number(a.realized_gain) || 0) + gain, status: nu > 0.0001 ? 'active' : 'closed' };
-          trade.tx_id = creditTo(d.acc, net, trade.date, a, `Sell ${a.name}`, fx)?.id || ''; Object.assign(trade, { units: su, price: net / su, amount: net, cost: su * avg, gain });
-        }
-      } else {
-        const amt = Number(d.amount); if (!(amt > 0)) return toast('Enter an amount', 'err');
-        trade.amount = amt;
-        if (kind === 'buy') { patch = { invested: inv + amt + ch, current_value: cur + amt }; trade.tx_id = paidFrom(d.acc, amt + ch, trade.date, a, loan ? `Lent more: ${a.name}` : `Added to ${a.name}`)?.id || ''; }
-        else if (loan) { const left = Math.max(0, cur - amt); patch = { current_value: left, status: left > 0 ? 'active' : 'closed' }; trade.tx_id = creditTo(d.acc, amt, trade.date, a, `Repayment: ${a.name}`, fx)?.id || ''; trade.kind = 'repay'; }
-        else { const all = d.all || amt >= cur; const cost = all ? inv : inv * amt / (cur || 1), net = amt - ch;
-          patch = all ? { current_value: 0, realized_gain: (Number(a.realized_gain) || 0) + net - inv, status: 'closed' } : { current_value: Math.max(0, cur - amt), invested: Math.max(0, inv - cost) };
-          Object.assign(trade, { amount: net, cost, gain: net - cost }); trade.tx_id = creditTo(d.acc, net, trade.date, a, `Sold ${a.name}`, fx)?.id || ''; }
+      const date = f.date.value || C.today(), acc = f.acc.value, note = f.note.value.trim(), fx = fxv();
+      if (!priced) {   // amount-only holdings (FD, gold, money lent…)
+        const amt = Number(f.amount.value); if (!(amt > 0)) return toast('Enter an amount', 'err');
+        const inv = Number(a.invested) || 0, cur = Number(a.current_value) || 0, trade = { asset_id: a.id, date, kind, account_id: acc, note, amount: amt, fx_rate: foreign ? fx : '' };
+        let patch;
+        if (kind === 'buy') { patch = { invested: inv + amt, current_value: cur + amt }; trade.tx_id = paidFrom(acc, amt, date, a, loan ? `Lent more: ${a.name}` : `Added to ${a.name}`, fx)?.id || ''; }
+        else if (loan) { const left = Math.max(0, cur - amt); patch = { current_value: left, status: left > 0 ? 'active' : 'closed' }; trade.tx_id = creditTo(acc, amt, date, a, `Repayment: ${a.name}`, fx)?.id || ''; trade.kind = 'repay'; }
+        else { const all = f.all?.checked || amt >= cur, cost = all ? inv : inv * amt / (cur || 1);
+          patch = all ? { current_value: 0, realized_gain: (Number(a.realized_gain) || 0) + amt - inv, status: 'closed' } : { current_value: Math.max(0, cur - amt), invested: Math.max(0, inv - cost) };
+          Object.assign(trade, { cost, gain: amt - cost }); trade.tx_id = creditTo(acc, amt, date, a, `Sold ${a.name}`, fx)?.id || ''; }
+        S.update('Assets', a.id, patch); S.add('Trades', trade); toast(`${title} recorded`); return close();
       }
-      S.update('Assets', a.id, patch); S.add('Trades', trade); toast(`${title.replace('Record ', '')} recorded`); close();
+      const amount = Number(f.amount?.value) || 0, units = Number(f.units?.value) || 0, p = price();
+      if (byAmount ? !(amount > 0) : !(units > 0)) return toast(byAmount ? 'Enter the amount' : 'Enter the units', 'err');
+      if (kind === 'sell' && units > free + 1e-6) return toast(`You can sell up to ${free} units`, 'err');
+      if (!p && !(fund || SE.canPrice(a))) return toast(`Enter the ${pxName.toLowerCase()}`, 'err');
+      // charges you typed replace the worked-out ones
+      const r = SE.place({ asset_id: a.id, kind, date, amount, units, account_id: acc, note, fx, price: p || '', charges: ck && chEdited && p ? Number(f.charges.value) || 0 : '' });
+      toast(r?.filled ? `${title}: ${r.trade ? Number(r.trade.units).toFixed(3) + ' units' : 'saved'}` : `${title} order saved · processing until the ${pxName === 'NAV' ? 'NAV' : 'price'} is out`);
+      close();
     };
   } });
 }
-/** Undo a trade: reverses its effect on units / invested and removes it. */
+/** Pending orders on a holding: shown on its page with Enter NAV / Cancel. */
+function ordersCard(a) {
+  const list = SE.pending(a.id); if (!list.length) return '';
+  const fund = SE.isFund(a);
+  return `<section class="card"><p class="label" style="margin-bottom:.25rem">Processing</p><p class="xs muted" style="margin:0 0 .25rem">Waiting for the ${fund ? 'NAV' : 'closing price'} of the order date. They fill on their own, usually the next morning.</p>
+    ${list.map(o => `<div class="ord-row"><div class="grow"><span class="cat-chip ${o.kind === 'sell' ? 'neg' : 'pos'}">${o.kind === 'sell' ? 'Sell' : 'Buy'}</span> <span class="chip-proc">Processing</span>
+      <div class="xs muted" style="margin-top:.25rem">${niceDate(o.date)} · ${Number(o.amount) ? inr(o.amount, { full: true }) : Number(o.units).toLocaleString('en-IN', { maximumFractionDigits: 4 }) + ' units'}${String(o.source || '').startsWith('rec:') ? ' · SIP' : ''}</div></div>
+      <button class="btn small ghost" data-ofill="${o.id}">Enter ${fund ? 'NAV' : 'price'}</button><button class="icon-btn" data-ocancel="${o.id}" aria-label="Cancel order">${icon('x', 'icon-svg i14')}</button></div>`).join('')}</section>`;
+}
 async function deleteTrade(tr) {
   const a = S.get('Assets', tr.asset_id); if (!a || !(await confirmBox(`Delete this trade? The holding is adjusted back${tr.tx_id ? ' and its cash entry is removed' : ''}.`))) return false;
   const u = Number(tr.units) || 0, amt = Number(tr.amount) || 0, units = Number(a.units) || 0, inv = Number(a.invested) || 0;
@@ -391,6 +390,7 @@ export function renderAssetPage(root, id) {
         : ['Bank FD', 'Corporate FD', 'Recurring Deposit'].includes(a.asset_type) && a.interest_rate ? '<p class="xs muted" style="margin-top:.5rem">Worked out from the interest rate and dates. Updated daily.</p>' : ''}
       ${a.status !== 'closed' && tradable ? `<div class="row gap" style="margin-top:1rem"><button class="btn small grow" data-t="buy">${icon('plus', 'icon-svg i14')} ${loan ? 'Lend more' : 'Buy'}</button><button class="btn small ghost grow" data-t="sell">${loan ? 'Repayment' : 'Sell'}</button>
         ${loan ? '' : '<button class="btn small ghost grow" data-t="dividend">Dividend</button>'}</div>` : ''}</section>
+    ${ordersCard(a)}
     ${fxCard}
     <section class="card"><p class="label" style="margin-bottom:.75rem">Details</p><div class="det-grid">${det.map(([k, x]) => `<div><span class="micro">${esc(k)}</span><p>${esc(x)}</p></div>`).join('')}</div></section>
     ${!tradable && !trades.some(t => t.note !== 'Opening position') ? '' : `<section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">Trades</p>${trades.map(t => `<div class="tx-row ${t.tx ? '' : 'tap'}" ${t.tx ? '' : `data-trow="${t.id}"`}><div class="grow"><span class="cat-chip ${t.kind === 'sell' || t.kind === 'repay' ? 'a' : t.kind === 'dividend' ? 'g' : 'b'}">${esc(t.kind.toUpperCase())}</span> <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}</span>${t.note === 'Opening position' ? ' <span class="xs muted">· first purchase</span>' : ''}
@@ -398,6 +398,11 @@ export function renderAssetPage(root, id) {
         <span style="text-align:right"><b>${foreignA ? priv(Number(t.amount) || 0) : inr(t.amount, { full: true })}</b>${foreignA && !privacy.hidden ? `<span class="xs muted" style="display:block">${inr((Number(t.amount) || 0) * (Number(t.fx_rate) || C.fxRate(a.currency)), { full: true })}</span>` : ''}</span>${t.tx ? '' : `<button class="icon-btn" data-trade="${t.id}" aria-label="Trade actions">${icon('more')}</button>`}</div>`).join('') || '<p class="xs muted" style="padding:0 1rem 1rem">No trades yet.</p>'}</section>`}
 `;
   root.onclick = async e => {
+    const of = e.target.closest('[data-ofill]')?.dataset.ofill, oc = e.target.closest('[data-ocancel]')?.dataset.ocancel;
+    if (oc) { if (await confirmBox('Cancel this order? Its bank entry is removed too.', 'Cancel order')) { SE.cancel(oc); toast('Order cancelled'); } return; }
+    if (of) return sheet(`Enter the ${SE.isFund(a) ? 'NAV' : 'price'}`, `<form class="form" id="ofm"><p class="small muted" style="margin-top:0">For the order of ${niceDate(S.get('Orders', of).date)}. Use the ${SE.isFund(a) ? 'NAV on your fund statement' : 'price on your contract note'}.</p>
+      <label>${SE.isFund(a) ? 'NAV' : 'Price'}<input name="p" type="number" step="any" inputmode="decimal" required></label><div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Fill order</button></div></form>`,
+      { center: true, onMount(mm, close) { mm.querySelector('#ofm').onsubmit = ev => { ev.preventDefault(); const t = SE.fillManual(of, ev.target.p.value); close(); toast(t ? `Filled: ${Number(t.units).toFixed(3)} units` : 'Could not fill this order', t ? '' : 'err'); }; } });
     const tro = e.target.closest('[data-trow]'); if (tro && !e.target.closest('[data-trade]')) return tradeDetail(a, S.get('Trades', tro.dataset.trow));
     const tr = e.target.closest('[data-trade]')?.dataset.trade;
     if (tr) return menu(e.target.closest('[data-trade]'), [{ label: 'Edit', icon: icon('pencil'), onClick: () => editTrade(S.get('Trades', tr)) }, { label: 'Delete', icon: icon('x'), danger: true, onClick: () => deleteTrade(S.get('Trades', tr)) }]);

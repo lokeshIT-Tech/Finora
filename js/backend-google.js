@@ -270,7 +270,7 @@ export async function remove(tab, key) {
     requests: [{ deleteDimension: { range: { sheetId: tabIds[tab], dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] }) });
 }
 
-/** Download the whole sheet as an Excel file (every tab), for the analysis website. */
+/** Download the whole sheet as an Excel file (every tab). */
 export async function exportXlsx() {
   token = savedToken();
   if (!token) throw new AuthError();
@@ -292,6 +292,28 @@ async function ensurePricesTab() {
 let quoteQueue = Promise.resolve();
 export function quotes(codes) {   // one at a time: every call rewrites the same Prices tab
   const run = quoteQueue.then(() => quotesNow(codes)); quoteQueue = run.catch(() => {}); return run;
+}
+/** Daily closing prices for one listed code from `from` (YYYY-MM-DD) for ~10 days: [{ date, close }] oldest first.
+ *  Uses GOOGLEFINANCE(…,"close",…) in a spare corner of the Prices tab, so any exchange Google Finance covers works. */
+export function closes(code, from) {
+  const run = quoteQueue.then(() => closesNow(code, from)); quoteQueue = run.catch(() => {}); return run;
+}
+async function closesNow(code, from) {
+  if (!/^[A-Z.]+:[^"\\]+$/i.test(code)) return [];
+  await ensurePricesTab();
+  const [y, m, d] = from.split('-').map(Number);
+  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1:G20')}:clear`, { method: 'POST', body: '{}' });
+  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1')}?valueInputOption=USER_ENTERED`, { method: 'PUT',
+    body: JSON.stringify({ values: [[`=IFERROR(GOOGLEFINANCE("${code}","close",DATE(${y},${m},${d}),DATE(${y},${m},${d})+12,"DAILY"),"")`]] }) });
+  for (let i = 0; i < 6; i++) {
+    await sleep(i ? 1500 : 800);
+    const r = await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1:G20')}?valueRenderOption=UNFORMATTED_VALUE`);
+    const rows = r.values || [];
+    if (rows.some(v => /loading/i.test(String(v[0] ?? '')))) continue;
+    return rows.filter(v => typeof v[0] === 'number' && Number(v[1]) > 0)
+      .map(v => ({ date: new Date(Math.round((v[0] - 25569) * 864e5)).toISOString().slice(0, 10), close: Number(v[1]) }));
+  }
+  return [];
 }
 async function quotesNow(codes) {
   codes = [...new Set(codes)].filter(c => /^[A-Z.]+:[^"\\]+$/i.test(c)).slice(0, 300);
