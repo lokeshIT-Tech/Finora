@@ -3,6 +3,7 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
+import * as HOL from '../holidays.js';
 import { inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
 
@@ -21,7 +22,7 @@ export const WIDGETS = [
   ['portfolios', 'Portfolios', 'India / US / Gold (or your own groups) with P&L', false, false],
   ['nwtrend', 'Net worth chart', 'Line chart from your snapshots', false, false],
   ['spend', 'Top spending', 'Where this month\'s money went', false, false],
-  ['upcoming', 'Upcoming bills & SIPs', 'Recurring items due in the next 30 days', false, false],
+  ['upcoming', 'Upcoming: bills, SIPs, EMIs & holidays', 'Recurring items, SIPs, loan EMIs, card dues, maturities and market holidays in the next 30 days', true, false],
 ];
 export const isTop = k => !!WIDGETS.find(w => w[0] === k)?.[4];
 
@@ -76,10 +77,17 @@ function spend() {
     ${list.length ? list.map(([c, v]) => `<div class="dash-pf"><div class="row between small"><span class="truncate">${esc(c)}</span><b>${inr(v)}</b></div><div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${v / list[0][1] * 100}%;background:var(--neg)" data-tip="${esc(c)}: ${pct(v / tot)} of the top 5"></span></div></div>`).join('') : '<p class="muted small">No spending logged this month.</p>'}</section>`;
 }
 function upcoming() {
-  const end = new Date(C.today()); end.setDate(end.getDate() + 30); const lim = end.toISOString().slice(0, 10);
-  const due = S.all('Recurring').filter(r => r.active).map(r => ({ r, d: C.nextDue(r) })).filter(x => x.d && x.d <= lim).sort((a, b) => a.d.localeCompare(b.d)).slice(0, 6);
+  const end = new Date(C.today()); end.setDate(end.getDate() + 30); const lim = end.toISOString().slice(0, 10), t0 = C.today(), items = [];
+  for (const r of S.all('Recurring').filter(r => r.active)) { const d = C.dueDates(r)[0] || C.nextDue(r); if (d && d <= lim) items.push({ d, t: r.description, v: (r.type === 'Income' ? '+' : '') + inr(r.amount), cls: r.type === 'Income' ? 'pos' : '', tag: r.category === 'Investment' && r.asset_id ? 'SIP' : '' }); }
+  for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) { const T = C.loanTerms(l);
+    if (T?.next && T.next <= lim && !S.all('Recurring').some(r => r.active && r.category === 'EMI & Loans' && (r.description || '').includes(l.name))) items.push({ d: T.next, t: `EMI · ${l.name}`, v: inr(l.emi || T.emi), tag: 'EMI' });
+    if (l.type === 'Credit Card' && l.due_date >= t0 && l.due_date <= lim) items.push({ d: l.due_date, t: `Card due · ${l.name}`, v: inr(l.min_due || l.outstanding), tag: 'Card' }); }
+  for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= t0 && a.maturity_date <= lim) items.push({ d: a.maturity_date, t: `${a.name} matures`, v: inr(C.assetValue(a)), cls: 'pos', tag: 'Maturity' });
+  for (const [d, n] of HOL.between(t0, lim)) items.push({ d, t: `Market closed · ${n}`, v: '', tag: 'Holiday', muted: true });
+  items.sort((x, y) => x.d.localeCompare(y.d));
   return `<section class="card">${head('Next 30 days', '#/money/recurring', 'Recurring →')}
-    ${due.length ? due.map(({ r, d }) => `<div class="row between small dash-due"><span class="truncate"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(r.description)}</span><b class="${r.type === 'Income' ? 'pos' : ''}">${r.type === 'Income' ? '+' : ''}${inr(r.amount)}</b></div>`).join('')
+    ${items.length ? items.slice(0, 8).map(x => `<div class="row between small dash-due"><span class="truncate ${x.muted ? 'muted' : ''}"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(x.d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(x.t)}${x.tag ? ` <span class="chip-mini">${x.tag}</span>` : ''}</span><b class="${x.cls || ''}">${x.v}</b></div>`).join('')
+      + (items.length > 8 ? `<p class="xs muted" style="margin:.375rem 0 0">+${items.length - 8} more</p>` : '')
       : '<p class="muted small">Nothing due in the next 30 days. Set up salary, bills and SIPs in Recurring.</p>'}</section>`;
 }
 export const EXTRA = { cashflow, alloc, portfolios, nwtrend, spend, upcoming };

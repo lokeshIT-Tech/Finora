@@ -115,14 +115,16 @@ const CALCS = {
       const r = rate / 1200, n = Math.round(years * 12); if (!(p > 0 && n > 0)) return { main: ['Monthly EMI', '—'], rows: [] };
       const emi = r ? p * r / (1 - Math.pow(1 + r, -n)) : p / n, s = C.amortize(p, rate, emi + 1e-9, n + 1), Yr = [];
       for (const x of s.rows) { const k = Math.ceil(x.m / 12) - 1; (Yr[k] ||= { prin: 0, int: 0, bal: 0 }); Yr[k].prin += x.principal; Yr[k].int += x.interest; Yr[k].bal = x.balance; }
-      const cross = Yr.findIndex(y => y.prin > y.int), share = pay ? emi / pay : 0, totI = emi * n - p;
+      const cm = s.rows.find(x => x.principal > x.interest), cross = cm ? Math.ceil(cm.m / 12) - 1 : -1, share = pay ? emi / pay : 0, totI = emi * n - p;
       return { main: ['Monthly EMI', rs(emi)], rows: [['Principal', rs(p)], ['Total interest', rs(totI)], ['Total payment', rs(emi * n)], ['Interest share', pc(totI / (emi * n), 1)]],
         split: [['Principal', p, COL.prin], ['Interest', totI, COL.int]],
         chart: { title: 'Where each year\'s EMIs go', sub: 'Early years are mostly interest; the principal share grows over time', x: Yr.map((_, i) => `Y${i + 1}`),
           series: [{ name: 'Principal repaid', kind: 'bar', color: COL.prin, values: Yr.map(y => y.prin) }, { name: 'Interest paid', kind: 'bar', color: COL.int, values: Yr.map(y => y.int) }],
-          marks: cross > 0 ? [{ i: cross, text: 'Principal > interest', color: COL.warn }] : [],
+          marks: cross >= 0 ? [{ i: cross, text: 'Principal > interest', color: COL.warn }] : [],
           tip: i => `Year ${i + 1} | Principal: ${rs(Yr[i].prin)} | Interest: ${rs(Yr[i].int)} | Loan left: ${rs(Yr[i].bal)}`,
-          note: cross > 0 ? `For the first ${cross} year${cross > 1 ? 's' : ''} most of your EMI goes to interest; from year ${cross + 1} more goes to the loan itself. Prepaying early saves the most.` : '' },
+          note: !cm ? 'Interest is bigger than principal in every EMI of this loan: a shorter tenure or prepayments would help most.'
+            : cm.m === 1 ? 'From the very first EMI, more of each payment goes to the loan itself than to interest.'
+            : `Principal > interest from EMI #${cm.m} (year ${cross + 1}, month ${(cm.m - 1) % 12 + 1}): before that, most of each EMI is interest. Prepaying early saves the most.` },
         table: table(['Year', 'Principal', 'Interest', 'Loan left'], Yr.map((y, i) => [i + 1, rs(y.prin), rs(y.int), rs(y.bal)])),
         extra: pay ? ['Can you afford it?', [['EMI as % of take-home', pc(share, 1)], ['Comfortable EMI (30% rule)', rs(pay * 0.3)], ['Most lenders cap at (50%)', rs(pay * 0.5)]],
           share <= 0.3 ? '✓ Comfortable: the EMI is within 30% of your take-home pay.' : share <= 0.5 ? '⚠ Stretched: above the 30% comfort level, though lenders may approve it.' : '✗ Too high: most lenders won\'t approve an EMI above 50% of take-home pay.'] : null };

@@ -128,8 +128,8 @@ export function lineChart(points, { h = 170, color = 'var(--brand)', fmt = v => 
 }
 
 /** Stacked column chart. bars: [{label, parts: [{name, value, color}]}] */
-export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1 } = {}) {
-  const w = 360, pad = { l: 44, r: 4, t: 8, b: 20 };
+export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1, mark = null } = {}) {
+  const w = 360, pad = { l: 44, r: 4, t: mark ? 22 : 8, b: 20 };
   const tot = b => b.parts.reduce((s, p) => s + p.value, 0), max = Math.max(1, ...bars.map(tot));
   const bw = (w - pad.l - pad.r) / bars.length, y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
   return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Stacked bar chart">
@@ -137,6 +137,8 @@ export function stackChart(bars, { h = 170, fmt = v => inr(v), every = 1 } = {})
     ${bars.map((b, i) => { let acc = 0; return `<rect class="hit-bar" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(b.label)}: ${esc(b.parts.map(p => `${p.name} ${fmt(p.value)}`).join(' · '))}" data-dot="${pad.l + i * bw + bw / 2},${y(tot(b))}"/>
       ${b.parts.map(p => { const y0 = y(acc), y1 = y(acc += p.value); return `<rect x="${pad.l + i * bw + bw * 0.12}" y="${y1}" width="${bw * 0.76}" height="${Math.max(0, y0 - y1)}" fill="${p.color}" pointer-events="none"/>`; }).join('')}
       ${(bars.length - 1 - i) % every === 0 ? `<text x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(b.label)}</text>` : ''}`; }).join('')}
+    ${mark && bars[mark.i] ? (() => { const x = pad.l + mark.i * bw + bw / 2, anchor = x > w * 0.7 ? 'end' : x < w * 0.3 ? 'start' : 'middle';
+      return `<line x1="${x}" x2="${x}" y1="${pad.t - 4}" y2="${h - pad.b}" stroke="${mark.color || 'var(--text)'}" stroke-dasharray="3 3" stroke-width="1.25" pointer-events="none"/><text x="${x}" y="${pad.t - 8}" text-anchor="${anchor}" class="axis" style="fill:${mark.color || 'var(--text)'};font-weight:600">${esc(mark.text)}</text>`; })() : ''}
   </svg>`;
 }
 

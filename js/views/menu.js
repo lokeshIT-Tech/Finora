@@ -7,12 +7,19 @@ import { esc, sheet, toast, confirmBox, inr, niceDate, privacy, togglePrivacy } 
 import { TABS } from '../schema.js';
 import * as PUSH from '../push.js';
 import * as D from './dash.js';
+import * as CH from '../charges.js';
+import * as PX from '../prices.js';
+import * as HOL from '../holidays.js';
+import * as SE from '../sipengine.js';
 /** Hand reminders to the phone: due ones now, dated ones for the background check. */
 export function pushNow() {
   if (!PUSH.enabled()) return;
   const now = notifications().map(n => ({ k: n.k, t: n.t, d: n.d, h: n.h })), up = [];
   if (P.reminder('recurring')) for (const r of S.all('Recurring').filter(r => r.active)) { const nx = C.nextDue(r); if (nx) up.push({ k: `rec:${r.id}|${nx}`, t: `${r.description} is due`, d: `${r.type === 'Income' ? 'Expected' : 'Pay'} ${inr(r.amount)} · ${niceDate(nx)}`, h: '#/money/recurring', date: nx }); }
   if (P.reminder('maturity')) for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= C.today()) up.push({ k: `mat:${a.id}|${a.maturity_date}`, t: `${a.name} matures today`, d: 'Renew it or record the payout', h: '#/wealth', date: a.maturity_date });
+  if (P.reminder('holiday')) for (const [d, n] of HOL.between(C.today(), C.addMonths(C.ym(), 2) + '-31')) { const eve = new Date(d + 'T00:00:00Z'); eve.setUTCDate(eve.getUTCDate() - 1);
+    up.push({ k: `hol:${d}`, t: `Markets closed tomorrow: ${n}`, d: `No trading or NAV on ${niceDate(d)}. SIPs that day get ${niceDate(HOL.nextOpen(d))}'s NAV.`, h: '#/more/settings?tab=investing', date: eve.toISOString().slice(0, 10) }); }
+  if (P.reminder('emi')) for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) { const T = C.loanTerms(l); if (T?.next) up.push({ k: `emi:${l.id}|${T.next}`, t: `EMI due today: ${l.name}`, d: inr(l.emi || T.emi), h: `#/wealth/loan/${l.id}`, date: T.next }); }
   PUSH.deliver(now, up);
 }
 
@@ -71,7 +78,7 @@ export function renderMorePage(root, app) {
 // ── Notifications (in-app reminders) ────────────────────────────────
 export function notifications() {
   const out = [];
-  if (P.reminder('recurring')) { const due = C.pendingRecurring(); if (due.length) out.push({ i: 'repeat', t: `${due.length} recurring entr${due.length > 1 ? 'ies' : 'y'} due`, d: due.slice(0, 3).map(x => x.r.description).join(', '), h: '#/money/recurring' }); }
+  if (P.reminder('recurring')) { const due = C.pendingRecurring().filter(x => !SE.isAuto(x.r)); if (due.length) out.push({ i: 'repeat', t: `${due.length} recurring entr${due.length > 1 ? 'ies' : 'y'} due`, d: due.slice(0, 3).map(x => x.r.description).join(', '), h: '#/money/recurring' }); }
   if (P.reminder('budget')) {
     const m = C.ym(), spent = Object.fromEntries(C.spendByCategory(C.txInRange(...C.monthRange(m))));
     for (const b of S.all('Budgets').filter(b => b.month === m && Number(b.amount) > 0)) {
@@ -88,6 +95,22 @@ export function notifications() {
   }
   if (P.reminder('snapshot')) { const last = C.snapshots().at(-1); if (!last || (new Date(C.today()) - new Date(last.date)) / 864e5 > 30) out.push({ i: 'trend', t: 'Time for a net worth snapshot', d: last ? `Last one was ${niceDate(last.date)}` : 'Take your first one', h: '#/wealth?tab=insights&view=snapshots' }); }
   if (P.reminder('goals')) { const off = S.all('Goals').filter(g => C.goalStatus(g).status === 'Off track'); if (off.length) out.push({ i: 'target', t: `${off.length} goal${off.length > 1 ? 's are' : ' is'} off track`, d: off.map(g => g.name).join(', '), h: '#/more/goals' }); }
+  const t0 = C.today(), inDays = n => { const x = new Date(t0 + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  if (P.reminder('holiday')) {
+    for (const [d, n] of HOL.between(t0, inDays(4))) out.push({ i: 'flag', t: d === t0 ? `Markets closed today: ${n}` : `Markets closed ${niceDate(d)}: ${n}`, d: `No trading and no NAV that day. Orders and SIPs move to ${niceDate(HOL.nextOpen(d))}.`, h: '#/more/settings?tab=investing' });
+  }
+  if (P.reminder('sip')) {
+    const wait = SE.waitingSips(); if (wait.length) out.push({ i: 'repeat', t: `${wait.length} SIP${wait.length > 1 ? 's' : ''} waiting for the NAV`, d: wait.slice(0, 3).map(w => `${w.r.description} (${niceDate(w.date)})`).join(', ') + '. Added on their own once AMFI publishes it.', h: '#/money/recurring' });
+    const soon = S.all('Recurring').filter(r => SE.isInvest(r) && r.active).map(r => ({ r, nx: C.nextDue(r) })).filter(x => x.nx && x.nx > t0 && x.nx <= inDays(2));
+    if (soon.length) out.push({ i: 'repeat', t: `SIP${soon.length > 1 ? 's' : ''} in the next 2 days`, d: soon.map(x => `${x.r.description} ${inr(x.r.amount)} on ${niceDate(x.nx)}`).join(', ') + '. Keep the money in the bank account.', h: '#/wealth?tab=allocation&view=sip' });
+  }
+  if (P.reminder('emi')) for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) {
+    const T = C.loanTerms(l), k = l.type === 'Credit Card' ? 'card' : l.type === 'Friends / Family' ? 'ff' : 'emi';
+    if (T?.next && T.next <= inDays(3)) out.push({ i: 'bank', t: `EMI ${T.next === t0 ? 'due today' : 'due ' + niceDate(T.next)}: ${l.name}`, d: `${inr(l.emi || T.emi)}${l.account_id ? ' from ' + (S.get('Accounts', l.account_id)?.name || '') : ''}`, h: `#/wealth/loan/${l.id}` });
+    if (k === 'card' && l.due_date && l.due_date >= t0 && l.due_date <= inDays(5)) out.push({ i: 'bank', t: `Card payment due ${niceDate(l.due_date)}: ${l.name}`, d: `Balance ${inr(l.outstanding)}${Number(l.min_due) ? ` · minimum ${inr(l.min_due)}` : ''}`, h: `#/wealth/loan/${l.id}`, bad: true });
+    if (k === 'ff' && l.due_date && l.due_date <= inDays(7) && Number(l.outstanding) > 0) out.push({ i: 'bank', t: `${l.due_date < t0 ? 'Overdue' : 'Repay by ' + niceDate(l.due_date)}: ${l.lender || l.name}`, d: `${inr(l.outstanding)} still to repay`, h: `#/wealth/loan/${l.id}`, bad: l.due_date < t0 });
+  }
+  if (P.reminder('prices')) { const at = PX.lastRefresh(); if (C.activeAssets().some(a => a.ticker) && (!at || Date.now() - at > 2 * 864e5)) out.push({ i: 'trend', t: 'Prices are out of date', d: at ? `Last refreshed ${niceDate(new Date(at).toISOString().slice(0, 10))}. Pull down or open Settings → Investing.` : 'Not refreshed yet', h: '#/more/settings?tab=investing' }); }
   const d = dismissed();   // a reminder you close stays closed until its text changes (new amount, new date…)
   return out.map(n => ({ ...n, k: 'rem:' + n.t + '|' + C.ym() })).filter(n => !d.has(n.k));
 }
@@ -136,7 +159,7 @@ function download(name, blob) { const a = document.createElement('a'); a.href = 
 export function renderSettings(root, { query, app }) {
   const tab = query.get('tab') || 'account';
   const b = S.getBackend(), u = b.currentUser() || {}, url = b.sheetUrl();
-  const tabs = [['account', 'Account'], ['dashboard', 'Dashboard'], ['profiles', 'Profiles'], ['preferences', 'Preferences'], ['data', 'Data']];
+  const tabs = [['account', 'Account'], ['dashboard', 'Dashboard'], ['investing', 'Investing'], ['profiles', 'Profiles'], ['preferences', 'Preferences'], ['data', 'Data']];
   let body = '';
   if (tab === 'account') body = `
     <section class="card"><div class="row gap"><span class="avatar">${esc((u.name || u.email || '?')[0].toUpperCase())}</span><div><b>${esc(u.name || '')}</b><br><span class="muted small">${esc(u.email || '')}</span></div></div>
@@ -154,12 +177,34 @@ export function renderSettings(root, { query, app }) {
       <div class="size-pick">${P.SIZES.map(([z, l]) => `<button data-size="${z}" class="${P.textSize() === z ? 'on' : ''}" style="font-size:${14 * z}px">Aa<br><span class="small">${l}</span></button>`).join('')}</div>
       <div class="switch"><span>Hide totals (privacy mode)<span class="hint" style="display:block">Shows •••• instead of amounts</span></span><input type="checkbox" class="toggle" data-hide ${privacy.hidden ? 'checked' : ''}></div></section>
     <section class="card"><h2>Reminders</h2><p class="hint">Shown under the bell at the top. Changes take effect immediately.</p>
-      ${[['recurring', 'Recurring payment reminders'], ['budget', 'Budget alerts'], ['maturity', 'Deposit maturity & money owed to you'], ['snapshot', 'Monthly snapshot reminder'], ['goals', 'Off-track goals']]
+      ${[['recurring', 'Recurring payment reminders'], ['sip', 'SIPs: due soon and waiting for the NAV'], ['emi', 'Loan EMIs, card payments and money you owe friends'], ['holiday', 'Stock market holidays on weekdays'],
+        ['budget', 'Budget alerts'], ['maturity', 'Deposit maturity & money owed to you'], ['goals', 'Off-track goals'], ['snapshot', 'Monthly snapshot reminder'], ['prices', 'Prices not refreshed for 2 days']]
         .map(([k, l]) => `<label class="switch"><span>${l}</span><input type="checkbox" class="toggle" data-rem="${k}" ${P.reminder(k) ? 'checked' : ''}></label>`).join('')}
       <div style="border-top:1px solid var(--line);margin-top:.5rem;padding-top:.5rem"><label class="switch"><span><b style="font-weight:500">${icon('bell', 'icon-svg i14')} Phone notifications</b><span class="hint" style="display:block;margin:0">Show these reminders in your phone's notification bar, like other apps. ${PUSH.supported() ? (Notification.permission === 'denied' ? '<b class="neg">Blocked</b> — allow notifications for this site in Chrome settings.' : 'With the app installed on Android, Chrome checks about twice a day even when Finora is closed.') : 'This browser can\'t show notifications.'}</span></span>
         <input type="checkbox" class="toggle" data-push ${PUSH.enabled() ? 'checked' : ''} ${PUSH.supported() ? '' : 'disabled'}></label>
         ${PUSH.enabled() ? '<button class="link small" data-pushtest>Send a test notification</button>' : ''}</div></section>
     <section class="card"><h2>Currency</h2><p class="small">Totals are shown in <b>₹ INR</b>. Holdings in other currencies are converted with your rates.</p><a class="small" href="#/wealth?tab=allocation&view=geography">Set exchange rates →</a></section>`;
+  if (tab === 'investing') { const c = CH.cfg(), at = PX.lastRefresh(), sips = S.all('Recurring').filter(r => String(r.tags || '').includes('sip:') || (r.category === 'Investment' && r.asset_id));
+    const F = [['mf_stamp', 'Mutual fund stamp duty on purchases & SIPs', '%'], ['mf_stt_sell', 'STT on equity fund redemptions', '%'], ['exit_load', 'Default exit load on redemptions', '%'],
+      ['stt_delivery', 'STT on shares, buy and sell (delivery)', '%'], ['etf_stt_sell', 'STT on ETF sells', '%'], ['stamp_delivery', 'Stamp duty on share / ETF buys', '%'],
+      ['exch', 'Exchange transaction charge', '%'], ['sebi_per_cr', 'SEBI fee per crore', '₹'], ['gst', 'GST on brokerage + exchange + SEBI', '%'], ['brokerage', 'Brokerage per order', '₹'], ['dp_sell', 'DP charge per sell (per scrip)', '₹']];
+    body = `
+    <section class="card"><h2>Prices</h2><p class="small">Mutual fund NAVs come from AMFI, shares and ETFs from Google Finance, crypto from CoinGecko. Prices refresh when you open the app (every 3 hours, sooner when a newer NAV should be out).</p>
+      <p class="hint">Last refreshed: <b>${at ? new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never'}</b> · latest NAV expected: ${niceDate(PX.expectedNavDate())}</p>
+      <button class="btn ghost full" data-a="px">${icon('repeat')} Refresh all prices now</button>
+      <a class="small" href="#/wealth?tab=allocation&view=geography">Exchange rates →</a></section>
+    <section class="card"><h2>SIPs</h2><p class="hint">Fund SIPs linked to a holding add themselves on the SIP date: the NAV of that day, or the next business day's on weekends and holidays, after stamp duty. They also appear in Recurring payments.</p>
+      <p class="small">${sips.length} recurring investment${sips.length === 1 ? '' : 's'}${sips.length ? ': ' + sips.slice(0, 4).map(r => esc(r.description)).join(', ') + (sips.length > 4 ? '…' : '') : ''}</p>
+      <div class="row gap wrap"><a class="btn ghost small" href="#/wealth?tab=allocation&view=sip">SIP plan</a><a class="btn ghost small" href="#/money/recurring">Recurring payments</a><a class="btn ghost small" href="#/wealth?tab=allocation">Portfolios &amp; targets</a></div></section>
+    <section class="card"><h2>Market holidays</h2><p class="hint">Weekdays NSE and BSE are closed. Nothing trades and no NAV comes out, so SIPs and fund orders that day get the next business day's NAV. ${C.today().slice(0, 4) < '2027' ? '2027 dates are tentative until NSE publishes its list; fix them here.' : ''}</p>
+      <ul class="list hol-list">${HOL.between(C.today(), C.addMonths(C.ym(), 14) + '-31').map(([d, n]) => `<li><div class="grow"><b style="font-weight:500">${esc(n)}</b><span class="xs muted" style="display:block">${new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}${HOL.builtIn(d) ? '' : ' · added by you'}</span></div><button class="link small danger-ic" data-holdel="${d}">Remove</button></li>`).join('') || '<li class="muted small">No more holidays listed.</li>'}</ul>
+      <form id="holf" class="row gap wrap" style="margin-top:.75rem"><input name="d" type="date" required style="flex:1;min-width:9rem" aria-label="Holiday date"><input name="n" placeholder="Name, e.g. Election" required style="flex:2;min-width:10rem" aria-label="Holiday name"><button class="btn small">Add</button></form>
+      ${Object.keys(HOL.custom()).length ? '<button class="link small" data-a="holreset">Undo my changes</button>' : ''}</section>
+    <section class="card"><h2>Charges &amp; taxes</h2><p class="hint">Added to every buy and sell you record, and shown so you can change them per trade. Defaults are India's statutory rates with a zero-brokerage broker (Zerodha-style).</p>
+      <label class="switch"><span>Work out charges on trades</span><input type="checkbox" class="toggle" data-ch-on ${c.apply === false ? '' : 'checked'}></label>
+      <form id="chf" class="form ch-grid">${F.map(([k, l, u]) => `<label>${l}<span class="amt-in"><input name="${k}" inputmode="decimal" value="${c[k]}"><span class="xs muted">${u}</span></span></label>`).join('')}
+        <div class="row gap" style="justify-content:flex-end"><button type="button" class="btn ghost" data-a="chreset">Reset to defaults</button><button class="btn">Save</button></div></form>
+      <p class="xs muted">Example: a ₹751 SIP pays ₹${CH.charges({ asset_type: 'Equity Mutual Fund', currency: 'INR' }, 'buy', 751).total.toFixed(2)} stamp duty; selling ₹1,00,000 of shares costs ₹${CH.charges({ asset_type: 'Direct Stock', currency: 'INR' }, 'sell', 100000).total.toFixed(2)}.</p></section>`; }
   if (tab === 'data') body = `
     <section class="card"><h2>Export data</h2><p class="hint">Export all your data (accounts, assets, liabilities, snapshots, goals, transactions) at any time. Your data is yours.</p>
       ${b.name === 'google' ? `<button class="btn ghost full" data-a="xlsx">${icon('download')} Download Excel (.xlsx) — for the analysis website</button>` : ''}
@@ -174,19 +219,29 @@ export function renderSettings(root, { query, app }) {
     if (e.target.closest('[data-pushtest]')) { PUSH.test(); return; }
     const t = e.target.closest('[data-set-theme]')?.dataset.setTheme; if (t) { P.setTheme(t); return app.rerender(); }
     const z = e.target.closest('[data-size]')?.dataset.size; if (z) { P.setTextSize(z); return app.rerender(); }
+    const hd = e.target.closest('[data-holdel]')?.dataset.holdel; if (hd) { HOL.setCustom(hd, ''); toast('Removed'); return app.rerender(); }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'holreset') { S.setSetting('market_holidays', '{}'); toast('Back to the NSE list'); return app.rerender(); }
     if (a === 'sync') { await S.refresh(); app.rerender(); }
+    if (a === 'px') { e.target.disabled = true; try { await PX.refreshAll({ force: true }); toast('Prices refreshed'); } catch (err) { toast(err.message, 'err'); } app.rerender(); }
+    if (a === 'chreset' && await confirmBox('Put all charge rates back to the defaults?', 'Reset')) { S.setSetting('charges', '{}'); toast('Defaults restored'); app.rerender(); }
     if (a === 'install' && !P.isInstalled() && !(await P.installApp())) installHelp();
     if (a === 'out' && await confirmBox('Sign out on this device?', b.name === 'demo' ? 'Leave demo' : 'Sign out')) app.signOut();
     if (a === 'xlsx') { try { download(`my-money-${C.today()}.xlsx`, await b.exportXlsx()); } catch (err) { toast(err.message, 'err'); } }
     if (a === 'json') download(`my-money-${C.today()}.json`, new Blob([JSON.stringify(Object.fromEntries(Object.keys(TABS).map(k => [k, S.all(k)])), null, 2)], { type: 'application/json' }));
     if (a === 'csv') { for (const [k, cols] of Object.entries(TABS)) { if (S.all(k).length) { download(`my-money-${k}.csv`, new Blob([toCsv(S.all(k), cols)], { type: 'text/csv' })); await new Promise(r => setTimeout(r, 300)); } } }
     if (a === 'reset' && await confirmBox('This deletes all your entries, accounts, holdings, loans, goals, snapshots, recurring items and budgets. It cannot be undone.', 'Reset everything')) {
-      for (const k of ['Transactions', 'Accounts', 'Assets', 'Liabilities', 'Goals', 'Recurring', 'Budgets', 'Snapshots', 'SipPlan', 'GoalPlans']) for (const r of [...S.all(k)]) S.remove(k, r.id);
+      for (const k of ['Transactions', 'Trades', 'Accounts', 'Assets', 'Liabilities', 'Goals', 'Recurring', 'Budgets', 'Snapshots', 'SipPlan', 'GoalPlans'].filter(k => TABS[k])) for (const r of [...S.all(k)]) S.remove(k, r.id);
       toast('All data deleted');
     }
   };
+  const holf = root.querySelector('#holf');
+  if (holf) holf.onsubmit = ev => { ev.preventDefault(); HOL.setCustom(holf.d.value, holf.n.value.trim()); toast('Holiday added'); app.rerender(); };
+  const chf = root.querySelector('#chf');
+  if (chf) chf.onsubmit = ev => { ev.preventDefault(); const cur = S.settingJSON('charges', {}); for (const el of chf.querySelectorAll('input[name]')) { const v = Number(el.value); if (isFinite(v) && v >= 0) cur[el.name] = v; }
+    S.setSetting('charges', JSON.stringify(cur)); toast('Charges saved'); };
   root.onchange = e => {
+    if (e.target.hasAttribute('data-ch-on')) { const cur = S.settingJSON('charges', {}); cur.apply = e.target.checked; S.setSetting('charges', JSON.stringify(cur)); }
     if (e.target.dataset.rem) { P.setReminder(e.target.dataset.rem, e.target.checked); app.rerender(); }
     if (e.target.hasAttribute('data-push')) { (async () => { if (e.target.checked) { const r = await PUSH.enable(); if (r === 'granted') { toast('Phone notifications on'); PUSH.test(); pushNow(); } else { toast(r === 'denied' ? 'Notifications are blocked for this site — allow them in Chrome settings' : 'Notifications were not allowed', 'err'); } } else { await PUSH.disable(); toast('Phone notifications off'); } app.rerender(); })(); }
     if (e.target.hasAttribute('data-hide')) { togglePrivacy(); app.rerender(); }

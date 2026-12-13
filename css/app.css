@@ -1109,3 +1109,18 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 .rc-table { margin-top: .75rem; } .rc-table summary { cursor: pointer; font-size: .875rem; font-weight: 600; padding: .25rem 0; } .rc-table .tbl-wrap { max-height: 22rem; overflow: auto; display: block !important; }
 .chart-tip.multi { min-width: 11rem; text-align: left; } .chart-tip .tt-h { display: block; margin-bottom: .25rem; } .chart-tip .tt-r { display: flex; justify-content: space-between; gap: 1rem; font-size: .75rem; } .chart-tip .tt-r b { font-weight: 600; }
 .calc-form { align-items: end; } .calc-form label { margin-bottom: .25rem; }
+/* Settings → Investing: charge rates */
+.ch-grid{display:grid;grid-template-columns:1fr;gap:.25rem .875rem;margin-top:.5rem}
+@media (min-width:720px){.ch-grid{grid-template-columns:1fr 1fr}.ch-grid>.row{grid-column:1/-1}}
+.ch-grid label{font-size:.8125rem}
+.ch-grid .amt-in{display:flex;align-items:center;gap:.375rem}
+.ch-grid .amt-in input{flex:1;min-width:0}
+/* Touch: page slides in after a swipe; pull-to-refresh pill */
+#main.swipe-l{animation:swl .28s ease-out}#main.swipe-r{animation:swr .28s ease-out}
+@keyframes swl{from{transform:translateX(28px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes swr{from{transform:translateX(-28px);opacity:.4}to{transform:none;opacity:1}}
+.ptr{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:60;width:2.25rem;height:2.25rem;border-radius:50%;background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.18);display:grid;place-items:center;color:var(--muted);transform:translate(-50%,-60px);opacity:0;transition:opacity .15s;pointer-events:none}
+.ptr.on{opacity:1;transition:none}.ptr.ready{color:var(--brand)}.ptr.spin{opacity:1;transition:none;animation:ptrspin .8s linear infinite}
+@keyframes ptrspin{from{transform:translate(-50%,70px) rotate(0)}to{transform:translate(-50%,70px) rotate(360deg)}}
+@media (pointer:coarse){html,body{overscroll-behavior-y:contain;overscroll-behavior-x:none}}
+@media (prefers-reduced-motion:reduce){#main.swipe-l,#main.swipe-r{animation:none}}

@@ -25,30 +25,72 @@ const ym = (n) => { const y = Math.floor(n / 12), m = n % 12; return n <= 0 ? '-
 const autoTrack = l => String(l.auto_track) !== 'false';
 const loanIcon = l => `<span class="acc-tile" style="background:color-mix(in srgb, var(--blue) 10%, var(--card));color:var(--blue);width:1.75rem;height:1.75rem">${lucide(LOAN_ICON[l.type] || 'landmark', 'icon-svg i14')}</span>`;
 
+/** How a loan type behaves, so each type asks only for what makes sense (a loan from a friend has no EMI or bank). */
+export const loanKind = l => { const t = typeof l === 'string' ? l : l?.type;
+  return t === 'Friends / Family' ? 'informal' : t === 'Credit Card' ? 'card' : t === 'Gold Loan' ? 'gold' : t === 'Other' ? 'other' : 'emi'; };
+const KIND_HELP = {
+  emi: 'Add the loan amount, rate, start and end dates to see the EMI split, the point where principal overtakes interest, prepayment savings and the full schedule.',
+  gold: 'Gold loans are often interest-only: you pay interest every month and the full amount at the end. Pick how yours is repaid.',
+  informal: 'Only the amount is needed. Add interest or a repay-by date only if you agreed on them.',
+  card: 'For a card balance you carry, or a card EMI. Card spends you pay in full each month belong in Accounts instead.',
+  other: 'Fill in what applies. Rate and dates are optional.' };
+
 export function openLoanForm(existing = null, preset = {}) {
-  const l = existing || { type: preset.type || 'Home Loan', name: '', lender: '', currency: 'INR', outstanding: '', interest_rate: '', emi: '', start_date: C.today(), principal: '', first_emi_date: '', due_date: '', account_id: '', notes: '', account_no: '', collateral: '' };
+  const l = existing || { type: preset.type || 'Home Loan', name: '', lender: '', currency: 'INR', outstanding: '', interest_rate: '', emi: '', start_date: loanKind(preset.type || 'Home Loan') === 'informal' || preset.type === 'Credit Card' ? '' : C.today(), principal: '', first_emi_date: '', due_date: '', account_id: '', notes: '', account_no: '', collateral: '', repayment: '', min_due: '', bill_date: '' };
   const tracked = existing && autoTrack(existing);
+  // data-k: which kinds show a field; data-l-<kind>: its label for that kind
+  const fld = (kinds, labels, input, extra = '') => `<label data-k="${kinds}" ${Object.entries(labels).map(([k, v]) => `data-l-${k}="${esc(v)}"`).join(' ')}><span class="fl">${esc(labels.all || Object.values(labels)[0])}</span>${input}${extra}</label>`;
   sheet(existing ? 'Edit liability' : 'Add liability', `<form id="lf" class="form">
-    <label>Name *<input name="name" value="${esc(l.name)}" required placeholder="e.g. Home Loan - SBI"></label>
     <div class="grid2"><label>Type *<select name="type">${options(loanTypes().includes(l.type) ? loanTypes() : [...loanTypes(), l.type], l.type)}</select></label><label>Currency<select name="currency">${options(CURRENCIES, l.currency || 'INR')}</select></label></div>
+    <p class="hint" id="lf-help" style="margin-top:-.25rem"></p>
+    <label>Name *<input name="name" value="${esc(l.name)}" required placeholder="e.g. Home Loan - SBI"></label>
+    ${fld('informal card', { informal: 'Who you borrowed from', card: 'Card / bank' }, `<input name="lender" value="${esc(l.lender)}">`)}
     <div class="grid2"><label><span>Outstanding amount *${tracked ? ' <span class="chip-mini">Auto-tracked</span>' : ''}</span><input name="outstanding" type="number" step="any" value="${esc(l.outstanding)}" required ${tracked ? 'readonly' : ''}></label>
-      <label>Interest rate (%) *<input name="interest_rate" type="number" step="any" value="${esc(l.interest_rate)}" placeholder="0 for interest-free" required></label></div>
+      ${fld('emi gold informal card other', { emi: 'Interest rate (% a year)', gold: 'Interest rate (% a year)', informal: 'Interest (% a year, optional)', card: 'Interest rate (% a year)', other: 'Interest rate (% a year)' }, `<input name="interest_rate" type="number" step="any" value="${esc(l.interest_rate)}" placeholder="0 if none">`)}</div>
     ${tracked ? '<p class="hint" style="margin-top:-.25rem">Updated automatically from your payments. Use Record payment, or turn off auto-tracking on the loan page to edit it.</p>' : ''}
-    <div class="grid2"><label>Monthly EMI<input name="emi" type="number" step="any" value="${esc(l.emi)}"></label><label>Start date *<input name="start_date" type="date" value="${esc(l.start_date)}" required></label></div>
-    <div class="grid2"><label>Principal amount<input name="principal" type="number" step="any" value="${esc(l.principal)}"></label><label>Due date<input name="due_date" type="date" value="${esc(l.due_date)}"></label></div>
-    <label>First EMI date<input name="first_emi_date" type="date" value="${esc(l.first_emi_date)}"><span class="hint" style="margin:0">Optional. Set this if the first EMI was due more than a month after the loan started, so the schedule matches your bank's.</span></label>
-    <details ${existing && (l.lender || l.account_no || l.collateral || l.notes) ? 'open' : ''}><summary class="small">More details</summary>
-      <div class="grid2"><label>Lender / bank<input name="lender" value="${esc(l.lender)}" placeholder="e.g. SBI, HDFC"></label><label>Loan account no.<input name="account_no" value="${esc(l.account_no)}" placeholder="e.g. GL20250401"></label></div>
-      <label>Collateral / security<input name="collateral" value="${esc(l.collateral)}"></label>
-      <label>EMI paid from<select name="account_id">${options(C.activeAccounts().map(a => [a.id, a.name]), l.account_id, { blank: 'Choose later' })}</select></label>
+    ${fld('gold other', { gold: 'Repayment', other: 'Repayment' }, `<select name="repayment">${options([['emi', 'EMI (principal + interest every month)'], ['bullet', 'Interest only, principal at the end'], ['flexible', 'Flexible / when I can']], l.repayment || (loanKind(l) === 'gold' ? 'bullet' : 'emi'))}</select>`)}
+    <div class="grid2">${fld('emi gold informal other', { emi: 'Loan amount (principal)', gold: 'Loan amount', informal: 'Amount borrowed', other: 'Amount borrowed' }, `<input name="principal" type="number" step="any" value="${esc(l.principal)}">`)}
+      ${fld('emi gold informal other', { emi: 'Monthly EMI', gold: 'Monthly payment', informal: 'Monthly repayment (optional)', other: 'Monthly payment' }, `<input name="emi" type="number" step="any" value="${esc(l.emi)}" placeholder="worked out if blank">`)}
+      ${fld('card', { card: 'Minimum due' }, `<input name="min_due" type="number" step="any" value="${esc(l.min_due)}">`)}</div>
+    <div class="grid2">${fld('emi gold informal other', { emi: 'Start date', gold: 'Start date', informal: 'Date borrowed (optional)', other: 'Start date' }, `<input name="start_date" type="date" value="${esc(l.start_date)}">`)}
+      ${fld('emi gold informal card other', { emi: 'Last EMI date (end of tenure)', gold: 'Due date (end of tenure)', informal: 'Repay by (optional)', card: 'Payment due date', other: 'End date' }, `<input name="due_date" type="date" value="${esc(l.due_date)}">`)}</div>
+    ${fld('emi gold other', { emi: 'Or tenure', gold: 'Or tenure', other: 'Or tenure' }, `<span class="row gap"><input name="ten_y" type="number" min="0" step="1" placeholder="years" aria-label="Tenure years"><input name="ten_m" type="number" min="0" max="11" step="1" placeholder="months" aria-label="Tenure months"></span>`, '<span class="hint" style="margin:0">Fills the end date from the start date.</span>')}
+    ${fld('emi gold', { emi: 'First EMI date' }, `<input name="first_emi_date" type="date" value="${esc(l.first_emi_date)}">`, '<span class="hint" style="margin:0">Optional. Set it if the first EMI came more than a month after the start (e.g. an education-loan moratorium), so the schedule matches your bank\'s.</span>')}
+    <p class="xs amber" id="lf-miss" hidden></p>
+    <details ${existing && (l.account_no || l.collateral || l.notes || (l.lender && !['informal', 'card'].includes(loanKind(l)))) ? 'open' : ''}><summary class="small">More details</summary>
+      ${fld('emi gold other', { emi: 'Lender / bank', gold: 'Lender', other: 'Lender' }, `<input name="lender2" value="${esc(l.lender)}" placeholder="e.g. SBI, HDFC">`)}
+      ${fld('emi gold card other', { emi: 'Loan account no.', gold: 'Loan account no.', card: 'Card ending', other: 'Account no.' }, `<input name="account_no" value="${esc(l.account_no)}" placeholder="e.g. GL20250401">`)}
+      ${fld('emi gold other', { emi: 'Collateral / security', gold: 'Gold pledged (e.g. 40 g, 22K)', other: 'Collateral' }, `<input name="collateral" value="${esc(l.collateral)}">`)}
+      <label><span class="fl" id="lf-accl">EMI paid from</span><select name="account_id">${options(C.activeAccounts().map(a => [a.id, a.name]), l.account_id, { blank: 'Choose later' })}</select></label>
       <label>Notes<input name="notes" value="${esc(l.notes)}"></label></details>
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save changes' : 'Add liability'}</button></div></form>`,
   { onMount(el, close) {
-    el.querySelector('#lf').onsubmit = e => {
+    const f = el.querySelector('#lf');
+    const apply = () => { const k = loanKind(f.type.value), rep = f.repayment.value;
+      el.querySelectorAll('[data-k]').forEach(x => { const on = x.dataset.k.split(' ').includes(k) && !(k === 'gold' && x.querySelector('[name=first_emi_date]') && rep === 'bullet'); x.hidden = !on;
+        const lab = x.getAttribute(`data-l-${k}`); if (lab) x.querySelector('.fl').textContent = lab; });
+      el.querySelector('#lf-help').textContent = KIND_HELP[k];
+      el.querySelector('#lf-accl').textContent = k === 'informal' ? 'Repaid from' : k === 'card' ? 'Paid from' : 'EMI paid from';
+      f.name.placeholder = { informal: 'e.g. Ravi (friend)', card: 'e.g. HDFC Millennia balance', gold: 'e.g. Gold Loan - Muthoot' }[k] || 'e.g. Home Loan - SBI';
+      // EMI-type loans: say what is still missing for the charts, instead of refusing to save
+      const miss = k === 'emi' || (k !== 'informal' && k !== 'card' && rep !== 'flexible') ? [['principal', 'loan amount'], ['interest_rate', 'interest rate'], ['start_date', 'start date'], ['due_date', 'end date']].filter(([n]) => !f[n].value).map(x => x[1]) : [];
+      const m = el.querySelector('#lf-miss'); m.hidden = !miss.length; m.textContent = miss.length ? `Add the ${miss.join(', ')} to see the EMI breakdown, prepayment savings and schedule (optional).` : ''; };
+    const tenure = () => { const y = Number(f.ten_y.value) || 0, mo = Number(f.ten_m.value) || 0; if (!(y || mo) || !f.start_date.value) return;
+      const d = new Date(f.start_date.value + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + y * 12 + mo); f.due_date.value = d.toISOString().slice(0, 10); apply(); };
+    f.addEventListener('change', apply); f.addEventListener('input', e => { if (['ten_y', 'ten_m'].includes(e.target.name)) tenure(); else apply(); });
+    if (!existing) f.type.addEventListener('change', () => { if (loanKind(f.type.value) === 'informal' && f.start_date.value === C.today()) f.start_date.value = ''; if (loanKind(f.type.value) === 'gold') f.repayment.value = 'bullet'; });
+    apply();
+    f.onsubmit = e => {
       e.preventDefault();
-      const d = formData(e.target);
-      for (const k of ['outstanding', 'interest_rate', 'emi', 'principal']) d[k] = d[k] === '' ? '' : Number(d[k]);
-      if (!d.emi && d.principal && d.due_date && d.start_date) { const T = C.loanTerms(d); if (T) d.emi = Math.round(T.emi); }
+      const d = formData(f), k = loanKind(d.type);
+      if (k === 'emi' || k === 'gold' || k === 'other') d.lender = d.lender2 ?? d.lender;
+      delete d.lender2; delete d.ten_y; delete d.ten_m;
+      if (k === 'emi') d.repayment = 'emi'; if (k === 'informal') d.repayment = Number(d.emi) ? 'emi' : 'flexible'; if (k === 'card') d.repayment = 'flexible';
+      for (const x of ['outstanding', 'interest_rate', 'emi', 'principal', 'min_due']) d[x] = d[x] === '' || d[x] == null ? '' : Number(d[x]);
+      if (d.interest_rate === '') d.interest_rate = 0;
+      if (k === 'card') { d.principal = ''; d.start_date = d.start_date || ''; d.emi = d.emi || ''; }
+      if (k === 'informal' && !d.principal) d.principal = d.outstanding;
+      if (!d.emi && d.principal && d.due_date && d.start_date && d.repayment !== 'flexible') { const T = C.loanTerms(d); if (T) d.emi = Math.round(T.emi); }
       if (existing) S.update('Liabilities', existing.id, d); else S.add('Liabilities', { ...d, status: 'active', auto_track: true });
       toast(existing ? 'Changes saved' : 'Liability added'); close();
     };
@@ -100,8 +142,8 @@ export function renderLiabilities(el, act = null) {
       return `<div class="liab-row ${op ? 'open' : ''}"><button class="liab-main" data-tog="${l.id}">${icon('chevr', 'icon-svg i14 ' + (op ? 'rot' : ''))}${loanIcon(l)}
           <span class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(l.name)}</b>${autoTrack(l) ? '<span class="chip-mini">Tracked</span>' : ''}</span>
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
-        ${op ? `<div class="liab-more"><div class="det-grid">${[['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], ['Principal', l.principal ? inr(l.principal, { full: true }) : '-'], ['Interest rate', (Number(l.interest_rate) || 0) + '%'],
-            ['Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], ['Start date', fmtD(l.start_date)]].map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
+        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], [k === 'informal' ? 'Borrowed' : 'Principal', l.principal ? inr(l.principal, { full: true }) : '-'], ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
+            k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
           <div class="row gap wrap" style="margin-top:.75rem"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a><button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>
             <button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
     ${cards.map(x => `<div class="liab-row"><a class="liab-main" href="#/accounts/${x.a.id}"><span style="width:14px"></span><span class="acc-tile" style="width:1.75rem;height:1.75rem;background:color-mix(in srgb, var(--neg) 10%, var(--card));color:var(--neg)">${lucide('credit-card', 'icon-svg i14')}</span>
@@ -133,6 +175,8 @@ export function renderLoanPage(root, id) {
   const payments = S.all('Transactions').filter(t => (t.tags || '').includes(`loan:${l.id}`)).sort((a, b) => b.date.localeCompare(a.date));
   const tr = autoTrack(l), closedL = l.status === 'closed';
   const mon = d => new Date(d).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+  const kind = loanKind(l), rateN = Number(l.interest_rate) || 0;
+  const payLabel = kind === 'informal' ? 'Monthly repayment' : kind === 'card' ? 'Minimum due' : l.repayment === 'bullet' ? 'Monthly interest' : 'Monthly EMI', payV = kind === 'card' ? Number(l.min_due) : Number(l.emi) || (T ? Math.round(T.emi) : 0);
 
   let termsHtml = '';
   if (T) {
@@ -144,6 +188,13 @@ export function renderLoanPage(root, id) {
     const ys = Object.keys(years), every = Math.max(1, Math.ceil(ys.length / 8));
     const pp = ui.pp, amt = Number(pp.amt) || 0, R = amt ? C.loanPrepay(T, amt, pp.every, pp.mode) : null;
     const cy = C.today().slice(0, 4);
+    // When does each EMI start paying off more loan than interest? (month-exact, shown on the yearly chart)
+    const cross = T.rows.find(r => r.principal > r.interest + 0.005), crossY = cross ? ys.indexOf(cross.date.slice(0, 4)) : -1, bullet = T.bullet;
+    const crossTxt = bullet ? 'Interest-only loan: every payment is interest until the principal is repaid at the end.'
+      : !T.rate ? 'Interest-free: every rupee you pay reduces the loan.'
+      : !cross ? 'Interest is bigger than principal in every EMI of this loan. Prepaying is the fastest way out.'
+      : cross.k === 1 ? 'From the very first EMI, more of each payment goes to the loan than to interest.'
+      : `<b>Principal > interest from EMI #${cross.k}</b> (${new Date(cross.date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}). ${cross.date <= C.today() ? 'You are past this point: most of each EMI now reduces the loan.' : `Until then most of each EMI is interest${T.past ? `, ${cross.k - 1 - T.past} EMI${cross.k - 1 - T.past === 1 ? '' : 's'} to go` : ''}.`}`;
     termsHtml = `
     <section class="card"><div class="row between start"><div><b>Cost of this loan</b><p class="xs muted" style="margin:0">across full tenure</p></div></div>
       <div class="kv small" style="margin-top:.75rem"><span class="micro">Principal</span><b>${inr(T.P, { full: true })}</b></div>
@@ -156,13 +207,14 @@ export function renderLoanPage(root, id) {
       ${lineChart(thin, { h: 180, color: 'var(--neg)', dots: false, marker: Math.min(todayIdx, thin.length - 1), zero: true })}
       <p class="xs muted" style="margin:.25rem 0 0">Computed from loan terms. Prepayments or missed payments aren't reflected. Edit the outstanding amount to correct.</p></section>
     <section class="card"><div class="row between"><b>EMI breakdown</b><span class="xs muted">per year</span></div><p class="xs muted" style="margin:.125rem 0 .5rem">Early payments are mostly interest. Notice how the green principal portion grows over time.</p>
-      ${stackChart(ys.map(y => ({ label: y, parts: [{ name: 'Principal', value: years[y].p, color: 'var(--brand)' }, { name: 'Interest', value: years[y].i, color: '#d97706' }] })), { every })}
+      ${stackChart(ys.map(y => ({ label: y, parts: [{ name: 'Principal', value: years[y].p, color: 'var(--brand)' }, { name: 'Interest', value: years[y].i, color: '#d97706' }] })), { every, mark: crossY >= 0 && cross.k > 1 && !bullet ? { i: crossY, text: 'Principal > interest', color: '#b45309' } : null })}
+      <p class="xs" style="margin:.375rem 0 0">${crossTxt}</p>
       <div class="row xs" style="justify-content:center;gap:1rem;margin-top:.25rem"><span><i class="sq" style="background:#d97706"></i> Interest</span><span><i class="sq" style="background:var(--brand)"></i> Principal</span></div></section>
-    <section class="card" id="pp"><b>Prepayment calculator</b><p class="xs muted" style="margin:.125rem 0 .75rem">See how paying extra, once or on a schedule, affects your loan.</p>
+    ${bullet ? '' : `<section class="card" id="pp"><b>Prepayment calculator</b><p class="xs muted" style="margin:.125rem 0 .75rem">See how paying extra, once or on a schedule, affects your loan.</p>
       <p class="micro">How often</p><div class="chip-wrap" style="margin:.375rem 0 .75rem">${[[0, 'One-time'], [1, 'Monthly'], [3, 'Quarterly'], [6, 'Half-yearly'], [12, 'Yearly']].map(([k, n]) => `<button class="chip ${pp.every === k ? 'on' : ''}" data-ppe="${k}">${n}</button>`).join('')}</div>
       <p class="micro">Prepay amount</p><label class="amt-in" style="margin:.375rem 0 .75rem"><span>₹</span><input id="pp-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${pp.amt ? Number(pp.amt).toLocaleString('en-IN') : ''}" aria-label="Prepay amount"></label>
       <p class="micro">Apply as</p><div class="grid2" style="margin-top:.375rem">${[['tenure', 'Reduce tenure', 'Keep EMI · finish earlier'], ['emi', 'Reduce EMI', 'Keep tenure · lower payment']].map(([k, n, d]) => `<button class="pp-opt ${pp.mode === k ? 'on' : ''}" data-ppm="${k}"><b>${n}</b><span class="xs">${d}</span></button>`).join('')}</div>
-      <div id="pp-out" style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.75rem">${ppOut(T, R, pp.mode)}</div></section>
+      <div id="pp-out" style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.75rem">${ppOut(T, R, pp.mode)}</div></section>`}
     <section class="card p0"><div class="row between" style="padding:.875rem 1rem"><button class="sched-head" data-sched>${icon('chevr', 'icon-svg i14 ' + (ui.schedOpen ? 'rot' : ''))}<span style="text-align:left"><b>Amortization schedule</b><span class="xs muted" style="display:block">${T.n} payments · ${T.past} past per schedule</span></span></button>
         <button class="btn ghost sq-btn" data-schedcsv aria-label="Download schedule">${icon('download')}</button></div>
       ${ui.schedOpen ? ys.map(y => { const Y = years[y], past = Y.rows.filter(r => r.date <= C.today()).length, op = ui.years.has(y) || (!ui.years.size && y === cy);
@@ -170,6 +222,16 @@ export function renderLoanPage(root, id) {
           ${op ? `<table class="tbl sched"><thead><tr><th></th><th>#</th><th>Date</th><th>EMI</th><th>Balance</th></tr></thead><tbody>${Y.rows.map(r => { const isNow = r.k === T.past;
             return `<tr class="${isNow ? 'now' : ''}" data-tip="Interest ${inr(r.interest, { full: true })} · Principal ${inr(r.principal, { full: true })}"><td>${isNow ? '<i class="now-dot"></i>' : r.date <= C.today() ? icon('check', 'icon-svg i12 muted') : ''}</td><td class="muted">${r.k}</td>
               <td>${new Date(r.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</td><td>${inr(r.emi, { full: true })}</td><td>${inr(r.balance, { full: true })}</td></tr>`; }).join('')}</tbody></table>` : ''}</div>`; }).join('') : ''}</section>`;
+  } else if (kind === 'informal' || kind === 'card' || l.repayment === 'flexible') {
+    // No fixed EMI schedule: show what it takes to clear it, and what carrying it costs.
+    const r = rateN / 1200, left = l.due_date ? Math.max(1, Math.round((new Date(l.due_date) - new Date()) / (30.44 * 864e5))) : 0, need = left ? (r ? out * r / (1 - Math.pow(1 + r, -left)) : out / left) : 0;
+    termsHtml = `<section class="card"><b>${kind === 'card' ? 'Clearing this balance' : 'Repayment'}</b>
+      <div class="det-grid" style="margin-top:.75rem">${rateN ? `<div><span class="micro">Interest each month</span><p class="amber">${inr(out * r, { full: true })}</p></div>` : '<div><span class="micro">Interest</span><p>None</p></div>'}
+        ${left && l.due_date > C.today() ? `<div><span class="micro">To clear by ${fmtD(l.due_date)}</span><p>${inr(need, { full: true })} a month</p></div>` : ''}
+        ${Number(l.emi) && isFinite(proj.months) && proj.months ? `<div><span class="micro">At ${inr(l.emi)} a month</span><p>Cleared in ${ym(proj.months)}</p></div>` : ''}
+        ${P ? `<div><span class="micro">${kind === 'informal' ? 'Borrowed' : 'Original amount'}</span><p>${inr(P, { full: true })}</p></div>` : ''}</div>
+      ${kind === 'card' && rateN ? `<p class="xs muted" style="margin:.5rem 0 0">Paying only the minimum keeps most of this balance accruing ${rateN}% a year. Clearing it first usually beats investing.</p>` : ''}
+      ${kind === 'informal' && !l.due_date ? '<p class="xs muted" style="margin:.5rem 0 0">No repay-by date set. Add one (Edit) to see a monthly amount that clears it in time.</p>' : ''}</section>`;
   } else {
     const pts = proj.rows.filter((_, i) => i % Math.max(1, Math.ceil(proj.rows.length / 40)) === 0).map(r => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + r.m); return { label: d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }), value: r.balance }; });
     termsHtml = `
@@ -183,13 +245,13 @@ export function renderLoanPage(root, id) {
   <h1 style="margin:.25rem 0 0">${esc(l.name)}</h1><p class="page-sub">${esc(l.type)}${closedL ? ' · Closed' : ''}</p>
   <section class="card" style="margin-top:.75rem"><div class="row between start"><div><b>${esc(l.name)}</b><p class="xs muted" style="margin:0">${esc([l.type, l.lender, l.account_no].filter(Boolean).join(' · '))}</p></div>
       <div class="row" style="gap:.125rem"><button class="icon-btn" data-a="edit" aria-label="Edit">${icon('pencil')}</button><button class="icon-btn danger-ic" data-a="del" aria-label="Delete">${lucide('trash-2')}</button></div></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div><div><span class="micro">Monthly EMI</span><p style="font-size:1.125rem">${l.emi ? inr(l.emi, { full: true }) : '-'}</p></div>
-      <div><span class="micro">Interest rate</span><p>+${(Number(l.interest_rate) || 0).toFixed(2)}%</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
+    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div><div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
+      <div><span class="micro">Interest rate</span><p>${rateN ? rateN.toFixed(2) + '% a year' : 'Interest-free'}</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
     <div style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.875rem">${closedL ? '<button class="btn ghost small" data-a="open">Reopen</button>' : `<button class="btn ghost small" data-a="close">${icon('check', 'icon-svg i14')} Mark as paid off</button>`}</div></section>
   <section class="card"><div class="row between"><span class="label">Payoff progress</span><b>${P ? pct(paidPct, 1) : '-'}</b></div>
     <div class="bar" style="height:8px;margin:.625rem 0 .375rem"><span style="width:${paidPct * 100}%;background:var(--brand)" data-tip="${inr(P - out)} paid of ${inr(P)}"></span></div>
     <div class="row between xs muted"><span>${P ? inr(Math.max(0, P - out), { full: true }) + ' paid' : 'Add the principal to see progress'}</span><span>${inr(out, { full: true })} remaining</span></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Start</span><p>${fmtD(l.start_date)}</p></div><div><span class="micro">Maturity</span><p>${fmtD(l.due_date)}</p></div>
+    <div class="det-grid" style="margin-top:.875rem">${kind === 'card' ? '' : `<div><span class="micro">${kind === 'informal' ? 'Borrowed on' : 'Start'}</span><p>${fmtD(l.start_date)}</p></div>`}<div><span class="micro">${kind === 'informal' ? 'Repay by' : kind === 'card' ? 'Payment due' : 'Maturity'}</span><p>${fmtD(l.due_date || T?.end)}${!l.due_date && T ? ' <span class="xs muted">(from the EMI)</span>' : ''}</p></div>
       ${T?.next && !closedL ? `<div><span class="micro">Next EMI</span><p>${fmtD(T.next)}</p></div>` : ''}</div></section>
   <section class="card"><div class="row between"><b>Payments</b>${tr ? '<span class="chip-mini">Auto-tracked</span>' : '<span class="chip-mini off">Manual</span>'}</div>
     ${closedL ? '' : `<div class="row gap wrap" style="margin:.75rem 0"><button class="btn small" data-a="pay">Record payment</button><button class="btn ghost small" data-a="rec">${lucide('calendar', 'icon-svg i14')} Schedule recurring</button>

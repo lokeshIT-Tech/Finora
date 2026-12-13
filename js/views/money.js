@@ -2,6 +2,7 @@ import { nav, setLayer, replaceRoute } from '../nav.js';
 // Money: Transactions · Budget · Insights · Recurring
 import * as S from '../store.js';
 import * as C from '../calc.js';
+import * as SE from '../sipengine.js';
 import { FREQUENCIES } from '../schema.js';
 import { inr, pct, esc, niceDate, monthLabel, sheet, options, formData, toast, confirmBox, bar, barChart, PALETTE } from '../ui.js';
 import { openTxForm, pickCategory } from './txform.js';
@@ -32,11 +33,11 @@ export function render(root, { sub, query }) {
 
 // ── Review & generate due recurring entries ─────────────────────────
 export function dueBanner() {
-  const due = C.pendingRecurring();
+  const due = C.pendingRecurring().filter(d => !SE.isAuto(d.r));
   return due.length ? `<div class="banner-due"><span>↻ ${due.length} recurring entr${due.length > 1 ? 'ies' : 'y'} pending</span><button class="btn small" data-review>Review &amp; generate</button></div>` : '';
 }
 export function reviewRecurring() {
-  const due = C.pendingRecurring().sort((a, b) => a.date.localeCompare(b.date));
+  const due = C.pendingRecurring().filter(d => !SE.isAuto(d.r)).sort((a, b) => a.date.localeCompare(b.date));
   if (!due.length) return toast('Nothing due');
   const acc = id => S.get('Accounts', id)?.name || '';
   sheet('Review & generate', `<p class="hint">Untick anything you didn't pay. Change an amount for this time only.</p>
@@ -51,10 +52,10 @@ export function reviewRecurring() {
         last[d.r.id] = d.date > (last[d.r.id] || '') ? d.date : last[d.r.id];
         if (!f[`on${i}`].checked) return;
         const amt = Number(f[`amt${i}`].value) || 0;
-        S.add('Transactions', { date: d.date, type: d.r.type, category: d.r.category, description: d.r.description, amount: amt, account_id: d.r.account_id,
+        // Investments into a holding: buy at its last price (units + charges), not just a bump in the invested amount.
+        if (SE.isInvest(d.r)) SE.postInvestment(d.r, d.date, amt, Number(S.get('Assets', d.r.asset_id).last_price) || 0);
+        else S.add('Transactions', { date: d.date, type: d.r.type, category: d.r.category, description: d.r.description, amount: amt, account_id: d.r.account_id,
           source: 'Recurring', recurring_id: d.r.id, tags: d.r.tags });
-        if (d.r.asset_id && d.r.category === 'Investment') { const a = S.get('Assets', d.r.asset_id);
-          if (a) S.update('Assets', a.id, { invested: (Number(a.invested) || 0) + amt, current_value: (Number(a.current_value) || 0) + amt }); }
         n++;
       });
       for (const [id, date] of Object.entries(last)) S.update('Recurring', id, { last_generated: date });
@@ -450,7 +451,8 @@ export function openRecurringForm(existing = null, preset = {}) {
   const r = existing || { type: preset.type || 'Expense', description: preset.description || '', category: preset.category || '', amount: preset.amount || '',
     account_id: preset.account_id || '', frequency: 'Monthly', start_date: preset.date || C.today(), end_date: '', active: true, asset_id: '', tags: '', notes: '' };
   const accounts = C.activeAccounts().map(a => [a.id, a.name]);
-  const holdings = C.activeAssets().filter(a => ['PPF', 'EPF / VPF', 'NPS', 'SSY', 'Recurring Deposit', 'Equity Mutual Fund', 'Debt Mutual Fund'].includes(a.asset_type)).map(a => [a.id, a.name]);
+  const holdings = C.activeAssets().filter(a => a.asset_type !== 'Loan Given').map(a => [a.id, a.name]);
+  const fromPlan = String(r.tags || '').includes('sip:');
   sheet(existing ? 'Edit recurring entry' : 'New recurring entry', `<form id="rf" class="form">
     <div class="seg">${['Expense', 'Income'].map(x => `<label><input type="radio" name="type" value="${x}" ${r.type === x ? 'checked' : ''}><span>${x}</span></label>`).join('')}</div>
     <div class="grid2"><label>Amount<input name="amount" type="number" step="any" value="${esc(r.amount)}" required></label>
@@ -460,7 +462,9 @@ export function openRecurringForm(existing = null, preset = {}) {
     <label>Account (optional)<select name="account_id">${options(accounts, r.account_id, { blank: 'None' })}</select></label>
     <div class="grid2"><label>Start date (first due)<input name="start_date" type="date" value="${esc(r.start_date)}" required></label>
       <label>End date (optional)<input name="end_date" type="date" value="${esc(r.end_date)}"></label></div>
-    <label id="rf-hold">Adds to holding (Investment only)<select name="asset_id">${options(holdings, r.asset_id, { blank: 'None' })}</select></label>
+    <label id="rf-hold">Adds to holding (Investment only)<select name="asset_id">${options(holdings, r.asset_id, { blank: 'None' })}</select>
+      <span class="xs muted" style="font-weight:400">Mutual funds are bought at the NAV of each date (next business day on weekends), after stamp duty, and added on their own. Other holdings wait for you to confirm.</span></label>
+    ${fromPlan ? '<p class="xs amber">This SIP comes from your SIP plan: change its amount, date or account there (Wealth → SIP plan), or it will be set back.</p>' : ''}
     <div class="row gap">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : ''}<button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
     const f = el.querySelector('#rf'), btn = el.querySelector('#rf-catb');
     const kind = () => f.type.value === 'Income' ? 'income' : 'expense';
@@ -485,12 +489,12 @@ function recurring(root) {
   const list = S.all('Recurring');
   const mIn = list.filter(r => r.active && r.type === 'Income').reduce((s, r) => s + C.monthlyEquivalent(r), 0);
   const mOut = list.filter(r => r.active && r.type === 'Expense').reduce((s, r) => s + C.monthlyEquivalent(r), 0);
-  root.innerHTML = `<h1>Recurring payments</h1><p class="muted">Rent, salary and bills that repeat. You confirm each one when it's due.</p>${subnav('recurring')}${dueBanner()}
+  root.innerHTML = `<h1>Recurring payments</h1><p class="muted">Rent, salary, bills and SIPs that repeat. You confirm each one when it's due; fund SIPs add themselves once the NAV is out.</p>${subnav('recurring')}${dueBanner()}
   <section class="card stat-grid"><div><p class="eyebrow">Monthly in</p><p class="mid pos">${inr(mIn)}</p></div><div><p class="eyebrow">Monthly out</p><p class="mid neg">${inr(mOut)}</p></div>
     <div><p class="eyebrow">Active</p><p class="mid">${list.filter(r => r.active).length} of ${list.length}</p></div></section>
-  ${list.length ? `<section class="card flush"><ul class="list">${list.map(r => { const nx = C.nextDue(r), due = C.dueDates(r).length;
-    return `<li data-rec="${r.id}"><span class="qi ${r.type === 'Income' ? 'pos' : 'neg'}">↻</span><div class="grow ${r.active ? '' : 'muted'}"><b>${esc(r.description)}</b>
-      <span class="muted small">${esc(r.frequency)} · ${esc(r.category)}${r.active ? (due ? ` · <span class="neg">${due} due</span>` : nx ? ' · next ' + niceDate(nx) : '') : ' · paused'}</span></div>
+  ${list.length ? `<section class="card flush"><ul class="list">${list.map(r => { const nx = C.nextDue(r), auto = SE.isAuto(r), due = C.dueDates(r).length;
+    return `<li data-rec="${r.id}"><span class="qi ${r.type === 'Income' ? 'pos' : 'neg'}">↻</span><div class="grow ${r.active ? '' : 'muted'}"><b>${esc(r.description)}</b>${String(r.tags || '').includes('sip:') ? ' <span class="chip-mini">SIP plan</span>' : auto ? ' <span class="chip-mini">Auto</span>' : ''}
+      <span class="muted small">${esc(r.frequency)} · ${esc(r.category)}${r.active ? (due ? (auto ? ` · <span class="amber">waiting for the NAV of ${niceDate(C.dueDates(r)[0])}</span>` : ` · <span class="neg">${due} due</span>`) : nx ? ' · next ' + niceDate(nx) : '') : ' · paused'}</span></div>
       <div style="text-align:right"><b>${inr(r.amount, { full: true })}</b><button class="link small" data-toggle="${r.id}" style="display:block;margin-left:auto">${r.active ? 'Pause' : 'Resume'}</button></div></li>`; }).join('')}</ul></section>`
     : `<section class="card center"><p class="muted">No recurring entries yet. Add rent, salary or a subscription once, then confirm it each time it falls due.</p></section>`}
   <button class="btn full" data-add>+ Add recurring entry</button>`;

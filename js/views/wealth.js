@@ -2,6 +2,9 @@ import { nav, replaceRoute } from '../nav.js';
 // Wealth: Assets · Liabilities · Insights · Allocation (asset / geography / SIP plan) · Snapshots
 import * as S from '../store.js';
 import * as C from '../calc.js';
+import * as SE from '../sipengine.js';
+import * as CH from '../charges.js';
+import * as PX from '../prices.js';
 import { ASSET_CLASSES, GEOGRAPHIES, DEFAULT_SETTINGS } from '../schema.js';
 import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, pie, CLASS_COLORS, PALETTE, menu, monthLabel } from '../ui.js';
@@ -359,6 +362,40 @@ function sipInvested(p, m) {
   if (p.asset_id) for (const tr of S.all('Trades')) if (tr.asset_id === p.asset_id && tr.kind === 'buy' && !tr.tx_id && tr.note !== 'Opening position' && tr.date >= from && tr.date <= to) v += Number(tr.amount) || 0;
   return v;
 }
+/** One line under an expanded SIP row: auto-invest status and payments that never reached the holding. */
+function sipAutoLine(r) {
+  const rec = S.all('Recurring').find(x => String(x.tags || '').includes(`sip:${r.p.id}`)), out = [];
+  if (rec) { const w = SE.isAuto(rec) ? C.dueDates(rec)[0] : null, next = C.nextDue(rec);
+    out.push(`<p class="xs muted" style="margin:.5rem 0 0">${lucide('repeat', 'icon-svg i12')} ${SE.isAuto(rec) ? 'Auto-invest on' : 'Recurring, reviewed by you'}${rec.account_id ? ` from ${esc(S.get('Accounts', rec.account_id)?.name || '')}` : ''}${w ? ` · <span class="amber">${niceDate(w)} waiting for its NAV</span>` : next ? ` · next ${niceDate(next)}` : ''}</p>`); }
+  const un = r.asset ? SE.unlinked(r.asset.id, r.p.instrument) : [];
+  if (un.length) out.push(`<p class="xs amber" style="margin:.5rem 0 0">${un.length} payment${un.length === 1 ? '' : 's'} (${inr(un.reduce((s2, t) => s2 + Number(t.amount), 0))}) not in the holding yet. <button class="link xs" data-attach="${r.asset.id}" data-name="${esc(r.p.instrument)}">Add to holding</button></p>`);
+  return out.join('');
+}
+/** "Record this month's": the remaining amount bought at the NAV of the chosen date, straight into the linked holding. */
+function sipPayNow(r, done) {
+  const day = Number(r.p.sip_day), ym = C.today().slice(0, 7), last = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0).getDate();
+  const d0 = day ? `${ym}-${String(Math.min(day, last)).padStart(2, '0')}` : C.today(), date = d0 > C.today() ? C.today() : d0;
+  sheet(`SIP · ${r.p.instrument}`, `<form class="form" id="spn"><label>Amount<input name="amt" type="number" step="any" value="${Math.round(r.planned - r.did)}" required></label>
+    <label>Date<input name="date" type="date" value="${date}" max="${C.today()}"></label>
+    <label>Paid from<select name="acc">${options(C.activeAccounts().filter(a => a.type !== 'Credit card').map(a => [a.id, a.name]), r.p.account_id || '', { blank: 'No cash account (holding only)' })}</select></label>
+    <p class="xs muted" id="spn-i">Looking up the NAV…</p>
+    <div class="row gap" style="justify-content:flex-end"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Add to holding</button></div></form>`, { center: true, onMount(mm, close) {
+    const f = mm.querySelector('#spn'), code = PX.sourceOf(r.asset.ticker) === 'AMFI' ? String(r.asset.ticker).split(':')[1] : ''; let nav = null;
+    const look = async () => { const i = mm.querySelector('#spn-i'); nav = null;
+      if (!code) { i.textContent = Number(r.asset.last_price) ? `Units at the last price ₹${r.asset.last_price}` : 'Added to the invested amount (no price for units)'; return; }
+      try { nav = await PX.navOn(code, f.date.value); } catch { }
+      const ch = CH.charges(r.asset, 'buy', Number(f.amt.value));
+      i.innerHTML = nav ? `NAV ₹${nav.nav} on ${niceDate(nav.date)}${nav.date !== f.date.value ? ' (next business day)' : ''} · stamp duty ₹${ch.total.toFixed(2)} · <b>${CH.mfUnits(Number(f.amt.value), nav.nav, ch.total)} units</b>`
+        : `The NAV for ${niceDate(f.date.value)} isn't out yet. It's saved as a payment and added to the holding once the NAV is published.`; };
+    f.addEventListener('change', look); f.amt.addEventListener('input', look); look();
+    f.onsubmit = ev => { ev.preventDefault(); const amt = Number(f.amt.value); if (!(amt > 0)) return;
+      const rr = { asset_id: r.asset.id, account_id: f.acc.value, description: `SIP · ${r.p.instrument}`, tags: '' };
+      if (code && !nav) { if (f.acc.value) S.add('Transactions', { date: f.date.value, type: 'Expense', category: 'Investment', description: rr.description, amount: amt, account_id: f.acc.value, source: 'One-off', tags: `asset:${r.asset.id}` });
+        else return toast('Pick the account it was paid from, or wait for the NAV', 'err'); }
+      else SE.postInvestment(rr, f.date.value, amt, code ? nav : Number(r.asset.last_price) || 0, { recurring: false });
+      close(); toast('SIP recorded'); done(); };
+  } });
+}
 function sip(el) {
   const budget = Number(S.setting('sip_budget')) || 0;
   const plan = S.all('SipPlan');
@@ -391,6 +428,7 @@ function sip(el) {
         <div class="det-grid" style="margin-top:.75rem"><div><span class="micro">On-track streak</span><p>${r.streak} month${r.streak === 1 ? '' : 's'}</p></div><div><span class="micro">Per year</span><p>${inr(r.planned * 12)}</p></div>
           <div><span class="micro">Invested · 6 months</span><p>${inr(r.hist.reduce((x, h) => x + h.v, 0))}</p></div><div><span class="micro">SIP date</span><p>${r.p.sip_day ? `Every month on the ${r.p.sip_day}` : 'Not set'}</p></div>
           <div><span class="micro">Linked holding</span><p>${r.asset ? `<a href="#/wealth/asset/${r.asset.id}">${esc(r.asset.name)}</a>` : 'None (matched by name)'}</p></div>${r.asset ? `<div><span class="micro">Holding value</span><p>${inr(C.assetValue(r.asset))}</p></div>` : ''}</div>
+        ${sipAutoLine(r)}
         ${r.p.notes ? `<p class="small muted">${esc(r.p.notes)}</p>` : ''}
         <div class="row gap wrap" style="margin-top:.75rem">${cur && r.did < r.planned ? `<button class="btn small" data-sippay="${r.p.id}">Record this month's ${inr(r.planned - r.did)}</button>` : ''}<button class="btn ghost small" data-sipedit="${r.p.id}">${icon('pencil', 'icon-svg i12')} Edit</button></div></div>` : ''}</div>`; }).join('')}</section>`
     : `<section class="card center"><p class="big-icon">💰</p><b>No monthly SIP plan yet</b><p class="muted">Track your monthly investments across mutual funds, stocks, and other instruments.</p><p class="xs muted">Add your SIPs to see where your money goes each month.</p></section>`}
@@ -401,26 +439,35 @@ function sip(el) {
     if (t.hasAttribute('data-showhelp')) { sipUI.help = true; localStorage.setItem('mm_sip_help', '1'); return sip(el); }
     if (t.dataset.sm) { sipUI.m = C.addMonths(m, Number(t.dataset.sm)); return sip(el); }
     if (t.dataset.sipo) { sipUI.open.has(t.dataset.sipo) ? sipUI.open.delete(t.dataset.sipo) : sipUI.open.add(t.dataset.sipo); return sip(el); }
-    if (t.dataset.sippay) { const r = rows.find(x => x.p.id === t.dataset.sippay); return import('./txform.js').then(x => x.openTxForm(null, { type: 'Expense', category: 'Investment', description: `SIP · ${r.p.instrument}`, amount: Math.round(r.planned - r.did), tags: r.p.asset_id ? `asset:${r.p.asset_id}` : '' })); }
+    if (t.dataset.attach) { t.disabled = true; return SE.attach(t.dataset.attach, t.dataset.name).then(x => toast(x.n ? `${x.n} payment${x.n === 1 ? '' : 's'} added to the holding${x.wait ? ` · ${x.wait} waiting for the NAV` : ''}` : 'The NAV for that date isn\'t out yet')); }
+    if (t.dataset.sippay) { const r = rows.find(x => x.p.id === t.dataset.sippay); if (r.asset) return sipPayNow(r, () => sip(el)); return import('./txform.js').then(x => x.openTxForm(null, { type: 'Expense', category: 'Investment', description: `SIP · ${r.p.instrument}`, amount: Math.round(r.planned - r.did), tags: r.p.asset_id ? `asset:${r.p.asset_id}` : '' })); }
     if (t.hasAttribute('data-budget')) return sheet('Monthly SIP budget', `<form class="form" id="sb"><label>Amount you want to invest every month<input name="b" type="number" step="any" value="${budget || ''}" placeholder="e.g. 45000"></label><p class="hint">Each instrument gets its share of this as a percentage.</p><div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save</button></div></form>`,
-      { center: true, onMount(mm, close) { mm.querySelector('#sb').onsubmit = ev => { ev.preventDefault(); S.setSetting('sip_budget', Number(ev.target.b.value) || 0); close(); }; } });
+      { center: true, onMount(mm, close) { mm.querySelector('#sb').onsubmit = ev => { ev.preventDefault(); S.setSetting('sip_budget', Number(ev.target.b.value) || 0); SE.syncPlans(); close(); }; } });
     const id = t.dataset.sipedit;
     if (id || t.hasAttribute('data-add')) {
-      const p = id ? S.get('SipPlan', id) : { instrument: '', percent: '', asset_id: '', sip_day: '', notes: '' };
+      const p = id ? S.get('SipPlan', id) : { instrument: '', percent: '', asset_id: '', sip_day: '', notes: '', auto: true, account_id: '' };
       const holds = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
       sheet(id ? 'Edit instrument' : 'Add instrument', `<form class="form" id="sp">
         <label>Linked holding (optional)<select name="asset_id">${options(holds.map(a => [a.id, a.name]), p.asset_id, { blank: 'None — I’ll type a name' })}</select></label>
         <label>Instrument name<input name="instrument" value="${esc(p.instrument)}" required placeholder="e.g. UTI Nifty 50 Index Fund"></label>
         <div class="grid2"><label>Share of budget (%)<input name="percent" type="number" step="any" value="${esc(p.percent)}" required></label><label>SIP date (day)<input name="sip_day" type="number" min="1" max="31" value="${esc(p.sip_day)}" placeholder="e.g. 5"></label></div>
-        <p class="hint" id="sp-amt"></p><label>Notes<input name="notes" value="${esc(p.notes)}" placeholder="Optional"></label>
+        <p class="hint" id="sp-amt"></p>
+        <label>Paid from<select name="account_id">${options(C.activeAccounts().filter(a => a.type !== 'Credit card').map(a => [a.id, a.name]), p.account_id, { blank: 'No cash account (holding only)' })}</select></label>
+        <label class="check"><input type="checkbox" name="auto" ${p.auto === false || p.auto === 'FALSE' ? '' : 'checked'}> Add each instalment on its own <span class="xs muted">(needs a linked holding and SIP date; it also shows under Recurring payments)</span></label>
+        <p class="xs muted" id="sp-auto" style="margin:-.25rem 0 .5rem"></p>
+        <label>Notes<input name="notes" value="${esc(p.notes)}" placeholder="Optional"></label>
         <div class="row gap" style="margin-top:.75rem">${id ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">Save</button></div></form>`, { onMount(mm, close) {
         const f = mm.querySelector('#sp'), used = totalPct - (Number(p.percent) || 0);
         const upd = () => { const pc = Number(f.percent.value) || 0; mm.querySelector('#sp-amt').textContent = budget ? `${inr(budget * pc / 100, { full: true })} a month · ${Math.max(0, 100 - used - pc)}% of the budget left after this` : 'Set a monthly budget to see the rupee amount.'; };
         f.oninput = upd; upd();
         f.asset_id.onchange = () => { const a = S.get('Assets', f.asset_id.value); if (a && !f.instrument.value) f.instrument.value = a.name; };
-        f.onsubmit = ev => { ev.preventDefault(); const d = formData(f); d.percent = Number(d.percent); d.sip_day = d.sip_day ? Number(d.sip_day) : '';
-          if (id) S.update('SipPlan', id, d); else S.add('SipPlan', d); close(); };
-        mm.querySelector('#del')?.addEventListener('click', async () => { if (await confirmBox(`Remove ${p.instrument} from the plan?`, 'Remove')) { S.remove('SipPlan', id); close(); } });
+        const autoNote = () => { const a = S.get('Assets', f.asset_id.value), fund = a && String(a.ticker || '').startsWith('AMFI:');
+          mm.querySelector('#sp-auto').textContent = !f.auto.checked ? 'You record each instalment yourself.' : !a ? 'Pick a linked holding to add instalments automatically.' : !Number(f.sip_day.value) ? 'Set the SIP date.'
+            : fund ? 'Units are bought at the NAV of the SIP date (next business day on weekends and holidays), after 0.005% stamp duty.' : 'This holding has no NAV feed, so each instalment waits in Review & generate.'; };
+        f.addEventListener('input', autoNote); f.addEventListener('change', autoNote); autoNote();
+        f.onsubmit = ev => { ev.preventDefault(); const d = formData(f); d.percent = Number(d.percent); d.sip_day = d.sip_day ? Number(d.sip_day) : ''; d.auto = !!f.auto.checked;
+          if (id) S.update('SipPlan', id, d); else S.add('SipPlan', d); SE.syncPlans(); close(); SE.postDueSips().then(x => x.posted && toast(`${x.posted} SIP instalment${x.posted === 1 ? '' : 's'} added to your holdings`)); };
+        mm.querySelector('#del')?.addEventListener('click', async () => { if (await confirmBox(`Remove ${p.instrument} from the plan? Its recurring SIP entry is removed too; past instalments stay.`, 'Remove')) { S.remove('SipPlan', id); SE.syncPlans(); close(); } });
       } });
     }
   };

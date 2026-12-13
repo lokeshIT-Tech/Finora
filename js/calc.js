@@ -314,16 +314,21 @@ const addMo = (iso, n) => {   // pure date arithmetic: no time zones involved
 const monthsBetween = (a, b) => { const x = new Date(a), y = new Date(b); return (y.getFullYear() - x.getFullYear()) * 12 + y.getMonth() - x.getMonth(); };
 /** Full schedule from the loan's terms, or null when terms are missing. EMI is worked out from principal, rate and tenure, like the bank's. */
 export function loanTerms(l) {
-  const P = Number(l.principal) || 0, rate = Number(l.interest_rate) || 0, start = l.start_date, end = l.due_date;
-  if (!P || !start || !end || end <= start) return null;
+  const P = Number(l.principal) || 0, rate = Number(l.interest_rate) || 0, start = l.start_date; let end = l.due_date;
+  // No end date but an EMI: the tenure follows from principal, rate and EMI (bank statements often show only these).
+  if (!end && P && start && Number(l.emi) > 0 && l.repayment !== 'bullet') { const r0 = rate / 1200, e = Number(l.emi);
+    const n0 = r0 ? (e > P * r0 ? Math.ceil(-Math.log(1 - P * r0 / e) / Math.log(1 + r0)) : 0) : Math.ceil(P / e);
+    if (n0 > 0 && n0 < 720) end = addMo(l.first_emi_date || addMo(start, 1), n0 - 1); }
+  if (!P || !start || !end || end <= start || l.repayment === 'flexible' || l.type === 'Credit Card') return null;
   const first = l.first_emi_date || addMo(start, 1);
-  const n = Math.max(1, monthsBetween(first, end) + 1), r = rate / 1200;
-  const emi = r ? P * r / (1 - Math.pow(1 + r, -n)) : P / n;
+  const n = Math.max(1, monthsBetween(first, end) + 1), r = rate / 1200, bullet = l.repayment === 'bullet';
+  // Bullet (interest-only, e.g. most gold loans): interest every month, the whole principal on the last date.
+  const emi = bullet ? P * r : r ? P * r / (1 - Math.pow(1 + r, -n)) : P / n;
   const rows = []; let bal = P;
-  for (let k = 1; k <= n; k++) { const int = bal * r, prin = k === n ? bal : Math.min(emi - int, bal); bal = Math.max(0, bal - prin); rows.push({ k, date: addMo(first, k - 1), emi: int + prin, interest: int, principal: prin, balance: bal }); }
+  for (let k = 1; k <= n; k++) { const int = bal * r, prin = k === n ? bal : bullet ? 0 : Math.min(emi - int, bal); bal = Math.max(0, bal - prin); rows.push({ k, date: addMo(first, k - 1), emi: int + prin, interest: int, principal: prin, balance: bal }); }
   const t = today(), past = rows.filter(x => x.date <= t).length;
   const interest = rows.reduce((s, x) => s + x.interest, 0);
-  return { P, rate, emi, n, rows, past, interest, payable: P + interest, first, next: rows[past]?.date || null, start, end };
+  return { P, rate, emi, n, rows, past, interest, payable: P + interest, first, next: rows[past]?.date || null, start, end, bullet };
 }
 /** Prepayment on the scheduled path: extra paid once (now) or every `every` months, applied after the current instalment. */
 export function loanPrepay(T, extra, every = 0, mode = 'tenure') {

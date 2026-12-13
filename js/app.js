@@ -11,6 +11,8 @@ import { openAddPicker } from './views/assets.js';
 import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
 import * as PX from './prices.js';
+import * as SE from './sipengine.js';
+import { initSwipe } from './swipe.js';
 import { openMore, openNotifications, notifications, suggestions, pushNow } from './views/menu.js';
 import * as overview from './views/overview.js';
 import * as money from './views/money.js';
@@ -138,11 +140,16 @@ function loginScreen(msg = '') {
 }
 
 async function startDemo() {
-  S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); wealth.autoSnapshot(); render(); PX.refreshAll().catch(() => {});
+  S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); wealth.autoSnapshot(); render(); afterLoad();
 }
 
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
 // new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
+/** After data loads: keep SIP-plan SIPs in Recurring, post fund SIPs whose NAV is out, then refresh prices. */
+async function afterLoad() {
+  try { SE.syncPlans(); const r = await SE.postDueSips(); if (r.posted) toast(`${r.posted} SIP instalment${r.posted === 1 ? '' : 's'} added to your holdings`); } catch (e) { console.warn('SIP', e); }
+  PX.refreshAll().catch(() => {});
+}
 function autoReconnect() {
   if (!google.currentUser() || !navigator.onLine || document.querySelector('.sheet-wrap')) return false;
   if (Date.now() - (Number(localStorage.getItem('mm_silent_at')) || 0) < 10 * 60e3) return false;
@@ -163,13 +170,13 @@ async function startGoogle(justSignedIn = false) {
     await google.connect();
     await S.refresh();
     wealth.autoSnapshot();
-    PX.refreshAll().catch(() => {});
+    afterLoad();
   } catch (e) {
     if (e.auth) { S.status.state = 'auth'; renderStatus(); return; }
     // First open on a slow or waking network often fails once — try again quietly before showing an error.
     for (const wait of [2500, 6000]) {
       await new Promise(r => setTimeout(r, wait));
-      try { await google.connect(); await S.refresh(); wealth.autoSnapshot(); PX.refreshAll().catch(() => {}); return; }
+      try { await google.connect(); await S.refresh(); wealth.autoSnapshot(); afterLoad(); return; }
       catch (e2) { if (e2.auth) { S.status.state = 'auth'; renderStatus(); return; } e = e2; }
     }
     toast(e.message, 'err');
@@ -234,5 +241,7 @@ async function checkUpdate() {
   } catch {}
 }
 checkUpdate();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); if (S.status?.state !== 'auth') SE.postDueSips().then(r => r.posted && toast(`${r.posted} SIP instalment${r.posted === 1 ? '' : 's'} added`)).catch(() => {}); PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
 setInterval(() => { if (document.visibilityState === 'visible') PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); }, 10 * 60e3);
+// Phones: swipe between tabs and sections, pull down to sync and refresh prices (touch only).
+initSwipe({ onRefresh: async () => { if (S.getBackend()?.name === 'google' && S.status?.state === 'auth') return; try { await S.refresh(); } catch {} await SE.postDueSips().catch(() => {}); await PX.refreshAll({ force: true }).catch(() => {}); toast('Up to date'); } });

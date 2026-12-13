@@ -6,12 +6,13 @@
 //    Yahoo Finance blocks requests from browser apps, so it can't be used without a server.
 import * as S from './store.js';
 import * as C from './calc.js';
+import * as HOL from './holidays.js';
 
 const MFAPI = 'https://api.mfapi.in/mf';
 const CG = 'https://api.coingecko.com/api/v3';
 let lists = {};
 
-async function json(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`); return r.json(); }
+async function json(url, opts) { const r = await fetch(url, opts); if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`); return r.json(); }
 const loadList = async name => (lists[name] ||= json(`data/${name}.json`).catch(e => { delete lists[name]; throw e; }));
 
 export const MF_TYPES = new Set(['Equity Mutual Fund', 'Hybrid Mutual Fund', 'Arbitrage Fund', 'Debt Mutual Fund', 'Liquid Fund']);
@@ -96,19 +97,31 @@ export async function searchCrypto(q) {
 }
 
 // ── Quotes ──────────────────────────────────────────────────────────
+/** Latest NAV. Asks both public NAV services (never the browser cache) and keeps whichever has the newer date:
+ *  one of them can lag a day or two, which is why a fund could show an old NAV until refreshed several times. */
 export async function quoteMF(code, isin = '') {
-  try {
-    const r = await json(`${MFAPI}/${code}/latest`);
-    const d = r.data?.[0]; if (!d) throw new Error('No NAV');
-    const [dd, mm, yy] = d.date.split('-');
-    return { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name };
-  } catch (e) {
-    // mfapi.in sometimes fails for a single scheme; a second public NAV service looks funds up by ISIN.
-    if (!isin) throw e;
-    const r = await json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`);
-    if (!(Number(r.nav) > 0)) throw e;
-    return { price: Number(r.nav), date: r.date, name: r.name };
-  }
+  const bust = `t=${Math.floor(Date.now() / 60000)}`;
+  const a = json(`${MFAPI}/${code}/latest?${bust}`, { cache: 'no-store' }).then(r => { const d = r.data?.[0]; if (!d) throw new Error('No NAV');
+    const [dd, mm, yy] = d.date.split('-'); return { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name }; });
+  const b = isin ? json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`, { cache: 'no-store' }).then(r => { if (!(Number(r.nav) > 0)) throw new Error('No NAV'); return { price: Number(r.nav), date: String(r.date).slice(0, 10), name: r.name }; }) : Promise.reject(new Error('no isin'));
+  const got = (await Promise.allSettled([a, b])).filter(x => x.status === 'fulfilled').map(x => x.value).filter(x => x.price > 0);
+  if (!got.length) { try { const h = await navHistory(code, true); if (h.length) return { price: h[h.length - 1].nav, date: h[h.length - 1].date }; } catch {} throw new Error('No NAV'); }
+  return got.sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+}
+/** Full NAV history for a scheme, oldest first [{date, nav}] (cached for this session). */
+const navCache = {};
+export async function navHistory(code, fresh = false) {
+  const c = navCache[code]; if (c && !fresh && Date.now() - c.at < 30 * 60e3) return c.rows;
+  const r = await json(`${MFAPI}/${code}?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' });
+  const rows = (r.data || []).map(d => { const [dd, mm, yy] = d.date.split('-'); return { date: `${yy}-${mm}-${dd}`, nav: Number(d.nav) }; }).filter(x => x.nav > 0).sort((x, y) => x.date.localeCompare(y.date));
+  navCache[code] = { at: Date.now(), rows }; return rows;
+}
+/** The NAV a purchase or redemption made on `date` gets: that day's NAV, or the next business day's if the date is a
+ *  weekend or market holiday (no NAV is published then). null while that NAV isn't out yet. */
+export async function navOn(code, date) {
+  let rows = await navHistory(code);
+  if (!rows.length || rows[rows.length - 1].date < date) rows = await navHistory(code, true);
+  return rows.find(x => x.date >= date) || null;
 }
 export async function quoteCrypto(ids) {
   if (!ids.length) return {};
@@ -222,6 +235,14 @@ export function refreshFx({ force = false } = {}) {
     return true;
   })().finally(() => { fxRunning = null; });
 }
+/** Last business day whose NAV should be out by now (AMFI publishes in the evening, so before 9 pm IST use the day before). */
+export function expectedNavDate(now = new Date()) {
+  const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60e3), d = new Date(Date.UTC(ist.getFullYear(), ist.getMonth(), ist.getDate()));
+  if (ist.getHours() < 21) d.setUTCDate(d.getUTCDate() - 1);
+  return HOL.prevOpen(d.toISOString().slice(0, 10));            // weekends and NSE holidays have no NAV
+}
+/** True when a linked fund still shows a NAV older than the one that should be out. */
+export const navsBehind = () => { const e = expectedNavDate(); return C.activeAssets().some(a => sourceOf(a.ticker) === 'AMFI' && Number(a.units) > 0 && (a.price_at || '') < e); };
 export const lastRefresh = () => Number(localStorage.getItem('mm_px_at') || 0);
 /** Gives foreign trades that have no exchange rate the rate on their own date (older or hand-typed trades). */
 let fxFilling = null;
@@ -241,7 +262,7 @@ export function refreshAll({ force = false } = {}) {
   fillTradeFx();   // cheap when nothing is missing; rates are cached per day
   if (!force) refreshFx().catch(() => {});   // rates keep their own, shorter clock
   if (running) return force ? running.then(() => refreshAll({ force: true })) : running;
-  if (!force && Date.now() - lastRefresh() < 3 * 3600e3) return Promise.resolve({ skipped: true });
+  if (!force && Date.now() - lastRefresh() < 3 * 3600e3 && !(navsBehind() && Date.now() - lastRefresh() > 20 * 60e3)) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
     try { await refreshFx({ force: true }); } catch { res.failed++; }
