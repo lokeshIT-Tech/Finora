@@ -403,6 +403,7 @@ function sip(el) {
       ${op ? `<div class="sip-more">
         <div class="det-grid"><div><span class="micro">This month</span><p>${inr(r.did)} of ${inr(r.planned)}</p></div><div><span class="micro">Next SIP</span><p>${r.rec && SE.nextSip(r.rec) ? niceDate(SE.nextSip(r.rec)) : r.next ? niceDate(r.next) : '-'}</p></div>
           <div><span class="micro">Paid from</span><p>${r.p.account_id ? esc(S.get('Accounts', r.p.account_id)?.name || '-') : '-'}</p></div><div><span class="micro">Linked holding</span><p>${r.asset ? `<a href="#/wealth/asset/${r.asset.id}">${esc(r.asset.name)}</a>` : 'None (matched by name)'}</p></div>
+          ${Number(r.p.step_pct) ? `<div><span class="micro">Step-up</span><p>+${r.p.step_pct}% on ${niceDate(SE.nextStep(r.p))}</p></div>` : ''}
           ${val && val.put ? `<div><span class="micro">Through this SIP</span><p>${inr(val.put)} → <b class="${val.now >= val.put ? 'pos' : 'neg'}">${inr(val.now)}</b></p></div><div><span class="micro">Units bought</span><p>${val.u.toFixed(3)}</p></div>` : ''}</div>
         ${r.asset ? `<p class="micro" style="margin-top:.875rem">Instalments</p>${r.hist.length ? `<div class="sip-inst">${r.hist.slice(0, 8).map(t => `<div class="row between small"><span>${niceDate(t.date)}</span><span>${inr(Number(t.amount) || 0, { full: true })}</span>
             <span class="xs ${t.state === 'processing' ? 'amber' : 'muted'}">${t.state === 'processing' ? 'Processing · NAV not out yet' : `${Number(t.units).toFixed(3)} u @ ₹${(Number(t.amount) / Number(t.units)).toFixed(2)}${t.nav_date && t.nav_date !== t.date ? ` (${niceDate(t.nav_date).replace(/ \d{4}$/, '')} NAV)` : ''}`}</span></div>`).join('')}</div>`
@@ -432,8 +433,14 @@ function sip(el) {
         <label>Holding<select name="asset_id">${options(holds.map(a => [a.id, a.name]), p.asset_id, { blank: 'None — I’ll type a name' })}</select></label>
         <label>Name<input name="instrument" value="${esc(p.instrument)}" required placeholder="e.g. UTI Nifty 50 Index Fund"></label>
         <label>Share of the monthly budget (%)<input name="percent" type="number" step="any" value="${esc(p.percent)}" required></label>
-        ${SCH.fields({ ...SE.planRule(p), day: p.sip_day || '', start_date: C.today() }, { freqs: ['Daily', 'Weekly', 'Fortnightly', 'Monthly', 'Quarterly'], label: 'SIP frequency' })}
+        ${SCH.fields({ ...SE.planRule(p), biz: true, day: p.sip_day || '', start_date: C.today() }, { freqs: ['Daily', 'Weekly', 'Fortnightly', 'Monthly', 'Quarterly'], label: 'Frequency' })}
         <p class="hint" id="sp-amt"></p>
+        <label class="check"><input type="checkbox" name="step" ${Number(p.step_pct) ? 'checked' : ''}> Automatic step-up <span class="xs muted">(raise the SIP every year)</span></label>
+        <div id="sp-step" class="sched-pair" style="grid-template-columns:1fr 1fr 1fr">
+          <label>Increase by (%)<input name="step_pct" type="number" step="any" min="1" value="${esc(p.step_pct || 10)}"></label>
+          <label>Month<select name="step_month">${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((x, i) => `<option value="${i + 1}" ${Number(p.step_month || C.today().slice(5, 7)) === i + 1 ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <label>Day<select name="step_day">${Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}" ${Number(p.step_day || Math.min(28, Number(C.today().slice(8, 10)))) === i + 1 ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label></div>
+        <p class="hint" id="sp-stepx"></p>
         <label>Paid from<select name="account_id">${options(C.activeAccounts().filter(a => a.type !== 'Credit card').map(a => [a.id, a.name]), p.account_id, { blank: 'No bank account (holding only)' })}</select></label>
         <label class="check"><input type="checkbox" name="auto" ${p.auto === false || p.auto === 'FALSE' ? '' : 'checked'}> Invest on its own on each SIP date <span class="xs muted">(shows under Recurring payments too)</span></label>
         <p class="xs muted" id="sp-auto" style="margin:-.25rem 0 .5rem"></p>
@@ -447,11 +454,17 @@ function sip(el) {
           mm.querySelector('#sp-auto').textContent = !f.auto.checked ? 'You record each payment yourself.' : !a ? 'Pick the holding to invest automatically.'
             : fund ? 'Each SIP shows as Processing until AMFI publishes that day\'s NAV (the next one after a weekend or holiday), then units are bought after 0.005% stamp duty.'
             : SE.canPrice(a) ? 'Each instalment is bought at that day\'s closing price.' : 'This holding has no price feed, so each instalment waits in Review & generate.'; };
-        f.addEventListener('input', upd); f.addEventListener('change', upd); upd();
+        const stepUi = () => { const on = f.step.checked, pc = Number(f.step_pct.value) || 0; mm.querySelector('#sp-step').hidden = !on;
+          const rule = SCH.read(f), q = { ...p, percent: Number(f.percent.value) || 0, frequency: rule.frequency, sip_day: rule.day, weekday: rule.weekday, month: rule.month, step_pct: '' };
+          const per = SE.instalment(q, budget), m = Number(f.step_month.value), d = Number(f.step_day.value);
+          let nx = `${C.today().slice(0, 4)}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (nx <= C.today()) nx = `${Number(nx.slice(0, 4)) + 1}${nx.slice(4)}`;
+          mm.querySelector('#sp-stepx').textContent = on && pc && per ? `Your SIP amount will increase by ${inr(Math.round(per * pc / 100), { full: true })} (to ${inr(Math.round(per * (1 + pc / 100)), { full: true })}) on ${niceDate(nx)}, and by ${pc}% every year after.` : ''; };
+        f.addEventListener('input', () => { upd(); stepUi(); }); f.addEventListener('change', () => { upd(); stepUi(); }); upd(); stepUi();
         f.asset_id.onchange = () => { const a = S.get('Assets', f.asset_id.value); if (a && !f.instrument.value) f.instrument.value = a.name; upd(); };
         f.onsubmit = ev => { ev.preventDefault(); const rule = SCH.read(f);
           const d = { asset_id: f.asset_id.value, instrument: f.instrument.value.trim(), percent: Number(f.percent.value), account_id: f.account_id.value, notes: f.notes.value.trim(), auto: !!f.auto.checked,
-            frequency: rule.frequency, sip_day: rule.day, weekday: rule.weekday, month: rule.month };
+            frequency: rule.frequency, sip_day: rule.day, weekday: rule.weekday, month: rule.month,
+            step_pct: f.step.checked ? Number(f.step_pct.value) || 0 : '', step_month: f.step.checked ? Number(f.step_month.value) : '', step_day: f.step.checked ? Number(f.step_day.value) : '' };
           if (id) S.update('SipPlan', id, d); else S.add('SipPlan', d); SE.syncPlans(); close(); toast(id ? 'SIP updated' : 'SIP added'); };
         mm.querySelector('#del')?.addEventListener('click', async () => { if (await confirmBox(`Remove ${p.instrument}? Its recurring SIP stops too; instalments already made stay in the holding.`, 'Remove')) { S.remove('SipPlan', id); SE.syncPlans(); close(); } });
       } });

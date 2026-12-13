@@ -45,20 +45,37 @@ export function initSwipe() {
     if (st.mode !== 'h') return;
     const m = main(); if (!m) return; m.classList.add('sw-drag');
     const can = dx < 0 ? st.next : st.prev;                 // nothing that way → it only gives a little
-    m.style.transform = `translateX(${can ? dx * 0.9 : dx * 0.18}px)`;
+    st.t = can ? dx * 0.9 : dx * 0.18; m.style.transform = `translateX(${st.t}px)`;
   }, { passive: true });
   addEventListener('touchend', e => {
     if (!st) return;
-    const dx = pt(e).clientX - st.x, quick = Date.now() - st.at < 300, mode = st.mode, go = dx < 0 ? st.next : st.prev; st = null;
+    const dx0 = pt(e).clientX - st.x, quick = Date.now() - st.at < 300, mode = st.mode, go = dx0 < 0 ? st.next : st.prev, dx = st.t || 0; st = null;
     const m = main(); if (!m || mode !== 'h') return;
-    if (go && (Math.abs(dx) > innerWidth * 0.28 || (quick && Math.abs(dx) > 50))) {
-      const w = dx < 0 ? -innerWidth : innerWidth;
-      settle(m, w * 0.35, () => {                          // slide out a little, switch, slide the new page in from the other side
-        m.style.transform = `translateX(${-w * 0.25}px)`; m.style.opacity = '.6';
-        nav(go.h, go.replace ? { replace: true } : undefined);
-        requestAnimationFrame(() => { const n = main(); n.classList.add('sw-settle'); n.style.transform = ''; n.style.opacity = ''; setTimeout(() => n.classList.remove('sw-settle'), 220); });
-      });
-    } else settle(m, 0);
+    if (!(go && (Math.abs(dx0) > innerWidth * 0.25 || (quick && Math.abs(dx0) > 45)))) return settle(m, 0);
+    // Seamless: a snapshot of the current page keeps sliding out while the new page slides in right behind it,
+    // the two edges touching, like one strip of pages. No fade, no gap.
+    const w = innerWidth, dir = dx0 < 0 ? -1 : 1, r0 = m.getBoundingClientRect(), r = { top: r0.top, left: r0.left - dx, width: r0.width };
+    const ghost = m.cloneNode(true); ghost.removeAttribute('id'); ghost.setAttribute('aria-hidden', 'true'); ghost.classList.remove('sw-drag', 'sw-settle');
+    Object.assign(ghost.style, { position: 'fixed', top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', margin: '0', transform: `translateX(${dx}px)`, pointerEvents: 'none', zIndex: '4', transition: 'none' });
+    ghost.classList.add('sw-ghost'); document.body.appendChild(ghost);
+    m.classList.remove('sw-drag', 'sw-settle'); m.style.transition = 'none';
+    const before = m.innerHTML.length;
+    nav(go.h, go.replace ? { replace: true } : undefined);
+    const n = main(); n.style.transition = 'none'; n.style.transform = `translateX(${dx - dir * w}px)`;   // parked right beside the outgoing page
+    const start = () => {
+      const ms = Math.max(160, Math.min(280, (w - Math.abs(dx)) / w * 320)), ease = 'cubic-bezier(.22,.7,.3,1)';
+      // both pages move by exactly the same distance with the same curve, so their edges stay touching
+      const a1 = ghost.animate([{ transform: `translateX(${dx}px)` }, { transform: `translateX(${dir * w}px)` }], { duration: ms, easing: ease, fill: 'forwards' });
+      n.animate([{ transform: `translateX(${dx - dir * w}px)` }, { transform: 'translateX(0px)' }], { duration: ms, easing: ease, fill: 'none' });
+      n.style.transform = '';
+      a1.onfinish = () => { ghost.remove(); n.style.transition = ''; };
+    };
+    // wait until the new page has drawn (some pages load their code on demand), then slide both together
+    let done = false; const go2 = () => { if (done) return; done = true; obs.disconnect(); requestAnimationFrame(start); };
+    const obs = new MutationObserver(() => { if (n.innerHTML.length && n.innerHTML.length !== before) requestAnimationFrame(go2); });
+    obs.observe(n, { childList: true, subtree: true });
+    if (n.innerHTML.length !== before) requestAnimationFrame(go2);
+    setTimeout(go2, 150);
   }, { passive: true });
   addEventListener('touchcancel', () => { if (st) { st = null; const m = main(); m && settle(m, 0); } }, { passive: true });
 }

@@ -164,8 +164,22 @@ export function periodOf(r, date) {
 
 // ── SIP plan ↔ Recurring ─────────────────────────────────────────────
 export const planRule = p => ({ frequency: p.frequency || 'Monthly', day: p.sip_day || '', weekday: p.weekday ?? '', month: p.month || '', biz: (p.frequency || 'Monthly') === 'Daily' });
-/** Instalment amount: the plan's monthly share, split over how often it runs. */
-export const instalment = (p, budget = Number(S.setting('sip_budget')) || 0) => Math.round(budget * (Number(p.percent) || 0) / 100 / C.perMonth(planRule(p)));
+/** Step-ups that have happened: each year on step_month/step_day after the SIP was added, the amount grows by step_pct. */
+export function stepsDone(p, on = C.today()) {
+  const pct = Number(p.step_pct) || 0, m = Number(p.step_month), d = Number(p.step_day); if (!pct || !m || !d) return 0;
+  const from = String(p.created_at || on).slice(0, 10); let n = 0;
+  for (let y = Number(from.slice(0, 4)); y <= Number(on.slice(0, 4)); y++) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), dt = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; if (dt > from && dt <= on) n++; }
+  return n;
+}
+/** Next step-up date (or ''). */
+export function nextStep(p, on = C.today()) {
+  const m = Number(p.step_month), d = Number(p.step_day); if (!Number(p.step_pct) || !m || !d) return '';
+  for (let y = Number(on.slice(0, 4)); y < Number(on.slice(0, 4)) + 2; y++) { const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), dt = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`; if (dt > on) return dt; }
+  return '';
+}
+/** Instalment amount: the plan's monthly share, split over how often it runs, grown by any step-ups so far. */
+export const instalment = (p, budget = Number(S.setting('sip_budget')) || 0, on = C.today()) =>
+  Math.round(budget * (Number(p.percent) || 0) / 100 / C.perMonth(planRule(p)) * Math.pow(1 + (Number(p.step_pct) || 0) / 100, stepsDone(p, on)));
 export const sipRecurring = p => S.all('Recurring').find(x => String(x.tags || '').includes(`sip:${p.id}`));
 export const hasSchedule = p => { const f = p.frequency || 'Monthly'; return f === 'Daily' || (['Weekly', 'Fortnightly'].includes(f) ? p.weekday !== '' && p.weekday != null : !!Number(p.sip_day) || p.sip_day === 'last'); };
 /** Keep one Recurring entry per SIP-plan row that has a holding and a schedule. */

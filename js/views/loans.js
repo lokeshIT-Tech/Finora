@@ -9,6 +9,7 @@ import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import { LOAN_ICON } from './assets.js';
 import { exportCsv } from './accounts.js';
+import * as SCH from '../schedule.js';
 
 const ui = { open: new Set(), sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
@@ -25,6 +26,8 @@ const ym = (n) => { const y = Math.floor(n / 12), m = n % 12; return n <= 0 ? '-
 const autoTrack = l => String(l.auto_track) !== 'false';
 const loanIcon = l => `<span class="acc-tile" style="background:color-mix(in srgb, var(--blue) 10%, var(--card));color:var(--blue);width:1.75rem;height:1.75rem">${lucide(LOAN_ICON[l.type] || 'landmark', 'icon-svg i14')}</span>`;
 
+/** The Recurring entry that pays this loan (added with it, or by Schedule recurring). */
+export const loanRecurring = l => S.all('Recurring').find(r => String(r.tags || '').includes(`loan:${l.id}`) || (r.category === 'EMI & Loans' && (r.description || '').includes(l.name)));
 /** How a loan type behaves, so each type asks only for what makes sense (a loan from a friend has no EMI or bank). */
 export const loanKind = l => { const t = typeof l === 'string' ? l : l?.type;
   return t === 'Friends / Family' ? 'informal' : t === 'Credit Card' ? 'card' : t === 'Gold Loan' ? 'gold' : t === 'Other' ? 'other' : 'emi'; };
@@ -57,6 +60,11 @@ export function openLoanForm(existing = null, preset = {}) {
     ${fld('emi gold other', { emi: 'Or tenure', gold: 'Or tenure', other: 'Or tenure' }, `<span class="row gap"><input name="ten_y" type="number" min="0" step="1" placeholder="years" aria-label="Tenure years"><input name="ten_m" type="number" min="0" max="11" step="1" placeholder="months" aria-label="Tenure months"></span>`, '<span class="hint" style="margin:0">Fills the end date from the start date.</span>')}
     ${fld('emi gold', { emi: 'First EMI date' }, `<input name="first_emi_date" type="date" value="${esc(l.first_emi_date)}">`, '<span class="hint" style="margin:0">Optional. Set it if the first EMI came more than a month after the start (e.g. an education-loan moratorium), so the schedule matches your bank\'s.</span>')}
     <p class="xs amber" id="lf-miss" hidden></p>
+    ${(() => { const rec = existing && loanRecurring(existing); const d0 = l.first_emi_date || l.start_date || C.today();
+      return rec ? `<p class="hint">${lucide('repeat', 'icon-svg i12')} In Recurring payments: ${esc(C.scheduleText(rec))}. Change it under Money → Recurring.</p>`
+      : `<div class="lf-rec card-soft"><label class="switch"><span><b style="font-weight:500" id="lf-rect">Add the EMI to Recurring payments</b><span class="hint" style="display:block;margin:0">Reminds you before each one and adds it with one tap in Review &amp; generate.</span></span><input type="checkbox" class="toggle" name="mkrec" ${existing ? '' : 'checked'}></label>
+        <div id="lf-recbox"><label>Paid from<select name="rec_acc">${options(C.activeAccounts().map(a => [a.id, a.name]), l.account_id, { blank: 'Choose the bank account' })}</select></label>
+        ${SCH.fields({ frequency: 'Monthly', day: Math.min(28, Number(d0.slice(8, 10))) || '', start_date: d0 }, { freqs: ['Weekly', 'Fortnightly', 'Monthly', 'Quarterly'], label: 'Repeats' })}</div></div>`; })()}
     <details ${existing && (l.account_no || l.collateral || l.notes || (l.lender && !['informal', 'card'].includes(loanKind(l)))) ? 'open' : ''}><summary class="small">More details</summary>
       ${fld('emi gold other', { emi: 'Lender / bank', gold: 'Lender', other: 'Lender' }, `<input name="lender2" value="${esc(l.lender)}" placeholder="e.g. SBI, HDFC">`)}
       ${fld('emi gold card other', { emi: 'Loan account no.', gold: 'Loan account no.', card: 'Card ending', other: 'Account no.' }, `<input name="account_no" value="${esc(l.account_no)}" placeholder="e.g. GL20250401">`)}
@@ -80,9 +88,21 @@ export function openLoanForm(existing = null, preset = {}) {
     f.addEventListener('change', apply); f.addEventListener('input', e => { if (['ten_y', 'ten_m'].includes(e.target.name)) tenure(); else apply(); });
     if (!existing) f.type.addEventListener('change', () => { if (loanKind(f.type.value) === 'informal' && f.start_date.value === C.today()) f.start_date.value = ''; if (loanKind(f.type.value) === 'gold') f.repayment.value = 'bullet'; });
     apply();
+    // EMI → Recurring payments, right while adding the loan
+    const rb = el.querySelector('#lf-recbox');
+    if (rb) { SCH.bind(rb, () => f.first_emi_date.value || f.start_date.value || C.today()); let dayTouched = false;
+      const recUi = () => { const k = loanKind(f.type.value); rb.hidden = !f.mkrec.checked;
+        el.querySelector('#lf-rect').textContent = k === 'card' ? 'Add the card payment to Recurring payments' : k === 'informal' ? 'Add the repayment to Recurring payments' : 'Add the EMI to Recurring payments';
+        el.querySelector('.lf-rec').hidden = k === 'informal' && !Number(f.emi.value); };
+      rb.querySelector('[name=day]').addEventListener('change', e => { if (e.isTrusted) dayTouched = true; });
+      f.addEventListener('change', e => { if (!dayTouched && ['first_emi_date', 'start_date', 'due_date'].includes(e.target.name)) { const src = loanKind(f.type.value) === 'card' ? f.due_date.value : f.first_emi_date.value || f.start_date.value;
+        if (src) { const ds = rb.querySelector('[name=day]'); ds.value = String(Math.min(28, Number(src.slice(8, 10)))); ds.dispatchEvent(new Event('change', { bubbles: true })); } } recUi(); });
+      f.addEventListener('input', recUi); recUi(); }
     f.onsubmit = e => {
       e.preventDefault();
-      const d = formData(f), k = loanKind(d.type);
+      const raw = formData(f), mk = !!f.mkrec?.checked && !el.querySelector('.lf-rec')?.hidden, rule = rb ? SCH.read(rb) : null, recAcc = raw.rec_acc || raw.account_id;
+      for (const x of ['mkrec', 'rec_acc', 'frequency', 'weekday', 'q_month', 'h_month', 'y_month', 'day', 'biz']) delete raw[x];
+      const d = raw, k = loanKind(d.type);
       if (k === 'emi' || k === 'gold' || k === 'other') d.lender = d.lender2 ?? d.lender;
       delete d.lender2; delete d.ten_y; delete d.ten_m;
       if (k === 'emi') d.repayment = 'emi'; if (k === 'informal') d.repayment = Number(d.emi) ? 'emi' : 'flexible'; if (k === 'card') d.repayment = 'flexible';
@@ -91,8 +111,18 @@ export function openLoanForm(existing = null, preset = {}) {
       if (k === 'card') { d.principal = ''; d.start_date = d.start_date || ''; d.emi = d.emi || ''; }
       if (k === 'informal' && !d.principal) d.principal = d.outstanding;
       if (!d.emi && d.principal && d.due_date && d.start_date && d.repayment !== 'flexible') { const T = C.loanTerms(d); if (T) d.emi = Math.round(T.emi); }
-      if (existing) S.update('Liabilities', existing.id, d); else S.add('Liabilities', { ...d, status: 'active', auto_track: true });
-      toast(existing ? 'Changes saved' : 'Liability added'); close();
+      if (mk && recAcc && !d.account_id) d.account_id = recAcc;
+      const saved = existing ? (S.update('Liabilities', existing.id, d), S.get('Liabilities', existing.id)) : S.add('Liabilities', { ...d, status: 'active', auto_track: true });
+      let recMsg = '';
+      if (mk && saved) {
+        const amt = k === 'card' ? Number(d.min_due) || Number(d.outstanding) : Number(d.emi) || (C.loanTerms(saved) ? Math.round(C.loanTerms(saved).emi) : 0);
+        if (amt > 0) { const from = [d.first_emi_date, C.today()].filter(Boolean).sort().pop();
+          S.add('Recurring', { type: 'Expense', category: 'EMI & Loans', description: `${k === 'card' ? 'Card payment' : 'EMI'}: ${d.name}`, amount: amt, account_id: recAcc || '', ...rule,
+            start_date: SCH.firstOn(rule, from), end_date: d.due_date || '', active: true, last_generated: '', tags: `loan:${saved.id}`, notes: 'Added with the loan' });
+          recMsg = ' · EMI added to Recurring payments'; }
+        else recMsg = ' · add the EMI amount to put it in Recurring payments';
+      }
+      toast((existing ? 'Changes saved' : 'Liability added') + recMsg); close();
     };
   } });
 }

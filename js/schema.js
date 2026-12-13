@@ -12,7 +12,7 @@ export const TABS = {
   Orders: ["id", "asset_id", "kind", "date", "amount", "units", "account_id", "tx_id", "note", "source", "created_at", "updated_at"],
   Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id", "fx_rate", "charges", "nav_date"],
   GoalPlans: ["id", "name", "icon", "today_value", "target_date", "expected_return", "inflation", "current_sip", "linked_ids", "notes", "created_at", "updated_at"],
-  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id", "frequency", "weekday", "month"],
+  SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id", "frequency", "weekday", "month", "step_pct", "step_month", "step_day"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],
   Rules: ["id", "contains", "category", "created_at", "updated_at"],
   Settings: ["key", "value", "description"]
