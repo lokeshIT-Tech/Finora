@@ -355,7 +355,7 @@ export function essentials() {
       score: clamp(nwYears / nwTarget * 100), tip: 'Years your net worth could fund your lifestyle. The target grows with age.' },
   ];
   const score = Math.round(checks.reduce((s, c) => s + c.score, 0) / checks.length);
-  return { income, expense, savings, age, ef, emi, months: months.length, checks, score, autoIncome: sum.income / n, autoExpense: sum.spending / n };
+  return { income, expense, savings, age, ef, emi, months: months.length, checks, score, autoIncome: sum.income / n, autoExpense: sum.spending / n, autoExpenseAll: months.reduce((x, k) => x + totals(txInRange(...monthRange(k))).spending, 0) / n };   // all accounts: for runway and cover
 }
 export const grade = s => s >= 80 ? 'Healthy' : s >= 50 ? 'Needs work' : 'At risk';
 

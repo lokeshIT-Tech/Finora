@@ -38,8 +38,9 @@ function efChosen(pool) {
 
 function model() {
   const e = C.essentials(), w = C.wealth();
-  const age = num('profile_age'), income = num('profile_monthly_income') ?? e.autoIncome, expense = num('profile_monthly_expense') ?? e.autoExpense;
-  const savings = num('profile_monthly_savings') ?? Math.max(0, income - expense);
+  // Savings rate uses only the accounts you count for it; runway and insurance use all your spending.
+  const age = num('profile_age'), income = num('profile_monthly_income') ?? e.autoIncome, expense = num('profile_monthly_expense') ?? e.autoExpenseAll;
+  const savings = num('profile_monthly_savings') ?? Math.max(0, income - (num('profile_monthly_expense') ?? e.autoExpense));
   const cands = efPool(), { items: efItems, how: efHow } = efChosen(cands), chosen = efItems.map(c => c.id);
   const ef = efItems.reduce((s, c) => s + c.v, 0), runway = expense ? ef / expense : 0;
   // A check is scored only when there is something to judge: real numbers, or an answer you gave (no loans, no policy).
