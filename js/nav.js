@@ -1,4 +1,4 @@
-// Navigation with clean addresses (…/my-money/wealth/asset/123 — no "#") and phone Back like a native app.
+// Navigation with clean addresses (…/Finora/wealth/asset/123 — no "#") and phone Back like a native app.
 //  • Overview is the root. Any other tab sits one step above it, so Back from a tab goes to Overview, and Back on Overview leaves the app.
 //  • Pages opened from a tab (a holding, a loan, an account…) stack on top; Back walks down one at a time.
 //  • Anything that floats over a page — a sheet, a menu, a pop-up, an active search, a selection — is a "layer".
@@ -12,7 +12,7 @@ export function cur() {
   const p = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
   return '#/' + p.replace(/^\/+/, '').replace(/index\.html$/, '') + location.search;
 }
-/** "#/wealth?tab=x" → "/my-money/wealth?tab=x" */
+/** "#/wealth?tab=x" → "/Finora/wealth?tab=x" */
 export const toUrl = h => BASE + String(h || '').replace(/^#?\/?/, '');
 const OVERLAYS = '.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop, .fab-list';
 const layers = [];            // [{ key, el, close, pushed }]

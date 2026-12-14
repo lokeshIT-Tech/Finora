@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <script>
-  // Clean addresses: every page (…/my-money/wealth/asset/1) loads this same file, so relative links resolve from the app's folder.
-  (function(){var p=location.pathname,m=p.match(/^(.*?\/my-money\/)/),b=m?m[1]:"/";window.__BASE=b;document.write('<base href="'+b+'">');
+  // Clean addresses: every page (…/Finora/wealth/asset/1) loads this same file, so relative links resolve from the app's folder.
+  // On GitHub Pages the folder is the repository name (first part of the path), so a renamed repository keeps working.
+  (function(){var p=location.pathname,m=p.match(/^(.*?\/finora\/)/i)||(/github\.io$/.test(location.hostname)&&p.match(/^(\/[^\/]+\/)/)),b=m?m[1]:"/";window.__BASE=b;document.write('<base href="'+b+'">');
     var q=new URLSearchParams(location.search),r=q.get("r");            // arrived through 404.html (a deep link opened directly)
     if(r!==null){history.replaceState(null,"",b+r.replace(/^\/+/,""));}
   })();
@@ -21,7 +22,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="css/app.css">
+  <script>document.write('<link rel="stylesheet" href="'+window.__BASE+'css/app.css">')</script>
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("mm_theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}</script>
 </head>
 <body>
@@ -36,6 +37,6 @@
     fix();addEventListener("load",fix);addEventListener("pageshow",fix);addEventListener("resize",fix);addEventListener("orientationchange",function(){setTimeout(fix,300)});
     document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(fix,50)});setTimeout(fix,700);setTimeout(fix,2000)})();
   </script>
-  <script type="module" src="js/app.js"></script>
+  <script>document.write('<script type="module" src="'+window.__BASE+'js/app.js"><\/script>')</script>
 </body>
 </html>

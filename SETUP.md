@@ -11,10 +11,10 @@ Your financial data is never in the repository – it lives in each user's own G
 
 ## 1. Put the app on GitHub Pages (≈5 min)
 
-1. Create a new repository on GitHub, e.g. `my-money`.
+1. Create a new repository on GitHub, e.g. `Finora`.
 2. Upload everything in this folder (keep the folder structure: `index.html`, `css/`, `js/`, `icons/`, …).
 3. Repository → **Settings → Pages** → *Build and deployment* → Source: **Deploy from a branch** → Branch: `main`, folder `/ (root)` → **Save**.
-4. After a minute your app is live at `https://YOUR-USERNAME.github.io/my-money/`.
+4. After a minute your app is live at `https://YOUR-USERNAME.github.io/Finora/`.
    You can already open it and use **Try the demo**.
 
 > GitHub Pages on a *private* repo needs a paid GitHub plan. A public repo is fine here – it only contains code.
@@ -74,7 +74,7 @@ You *can* open the sheet and look at or fix values.
 ## 5. Testing on your computer (optional)
 
 ```bash
-cd my-money
+cd Finora
 python3 -m http.server 8000
 # open http://localhost:8000
 ```
@@ -85,6 +85,6 @@ python3 -m http.server 8000
 Sign-in now happens inside the app window (no separate Chrome pop-up). In Google Cloud →
 **Google Auth Platform → Clients → your Web client**, under **Authorized redirect URIs**, add exactly:
 
-    https://lokesh-it23.github.io/my-money/
+    https://lokesh-it23.github.io/Finora/
 
 Keep the JavaScript origin `https://lokesh-it23.github.io` as well, then click **Save**.
