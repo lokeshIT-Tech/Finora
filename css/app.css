@@ -1283,3 +1283,6 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .pk-v { flex: none; font-weight: 600; font-size: .875rem; }
 .pk-row .toggle { flex: none; }
 .pk-foot { position: sticky; bottom: calc(-1.25rem - env(safe-area-inset-bottom)); display: flex; gap: .625rem; margin: 1.25rem -1.25rem calc(-1.25rem - env(safe-area-inset-bottom)); padding: .75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); z-index: 4; }
+.et-head { display: flex; align-items: center; gap: .5rem; min-width: 0; margin: -.25rem 0 .25rem; }
+.et-total { display: flex; justify-content: space-between; align-items: baseline; padding: .75rem .875rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.et-total b { font-size: 1.0625rem; }
