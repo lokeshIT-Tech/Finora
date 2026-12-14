@@ -133,7 +133,7 @@ function transactions(root) {
       <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${C.txLabel(x, inr)}</b></div>`; }).join('')}</section>`
     : `<section class="card center"><p class="muted">No transactions in this period.</p></section>`}
   ${tstate.sel.size ? `<div class="bulk-bar ${barStill('tx', tstate.sel.size) ? 'still' : ''}"><div><b>${tstate.sel.size} selected</b><span class="xs ${selSum >= 0 ? 'pos' : 'neg'}">${selSum >= 0 ? '+' : '−'}${inr(Math.abs(selSum), { full: true })}</span></div>
-    <button class="btn ghost small" data-bulk>${icon('more')} Actions</button><button class="btn ghost small danger-ic" data-bulkdel aria-label="Delete selected">${icon('x')}</button><button class="icon-btn" data-clear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
+    <button class="btn ghost small" data-bulk>${icon('more')} Actions</button><button class="hbtn danger" data-bulkdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-clear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
 
   root.onclick = async e => {
     const chk = e.target.closest('[data-check]');

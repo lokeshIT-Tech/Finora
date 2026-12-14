@@ -397,9 +397,10 @@ export function patchRender(root, render) {
   const nb = tmp.querySelector('.bulk-bar'); nb?.remove();
   const ob = root.querySelector('.bulk-bar'); ob?.remove();
   const A = root.querySelectorAll('*'), B = tmp.querySelectorAll('*');
-  if (A.length !== B.length) { render(root); return; }   // structure changed: full render
+  const full = () => { render(root); const b = root.querySelector('.bulk-bar'); if (b && !ob) { b.classList.remove('still'); void b.offsetWidth; } };   // a bar that wasn't there before slides up
+  if (A.length !== B.length) return full();   // structure changed (e.g. the first tick turns on select mode): full render
   for (let i = 0; i < A.length; i++) {
-    const a = A[i], b = B[i]; if (a.tagName !== b.tagName) { render(root); return; }
+    const a = A[i], b = B[i]; if (a.tagName !== b.tagName) return full();
     if (a.className !== b.className && typeof a.className === 'string') a.className = b.className;
     if (a.tagName === 'INPUT' && a.type === 'checkbox') { a.checked = b.hasAttribute('checked'); a.indeterminate = false; }
     if (!b.children.length && a.textContent !== b.textContent) a.textContent = b.textContent;

@@ -189,31 +189,45 @@ export function render(root) {
   }
 }
 
-/** Emergency fund: tick any accounts and holdings (several at once). Saved as the "Part of emergency fund" switch on each,
- *  so it is the same choice you see when you add or edit an account. Untick everything to go back to auto-detect. */
+// ── "Edit what counts": a total on top, then your bank & cash accounts, broker accounts and investments as separate
+//    groups, one row each (icon · name and type · value · switch). Pick as many as you like.
+const ACC_IC = { 'Bank account': 'landmark', Cash: 'banknote', Wallet: 'wallet', Broker: 'trending-up', 'Credit card': 'credit-card', Other: 'layers' };
+const pkRow = (id, icon, name, sub, value, on) => `<label class="pk-row"><span class="pk-ic">${lucide(icon, 'icon-svg i16')}</span><span class="pk-t"><b>${esc(name)}</b><span>${esc(sub)}</span></span>${value == null ? '' : `<span class="pk-v">${value}</span>`}<input type="checkbox" class="toggle" value="${id}" ${on ? 'checked' : ''} aria-label="${esc(name)}"></label>`;
+const pkGroup = (title, rows) => rows.length ? `<p class="pk-h">${esc(title)}</p><div class="pk-card">${rows.join('')}</div>` : '';
 function efSheet(m) {
-  const sel = new Set(m.chosen), groups = ['Accounts', 'Liquid investments', 'Other investments'];
-  sheet('What counts as emergency fund', `<p class="hint" style="margin-top:0">Pick everything you could reach within a few days. You can pick as many as you like.</p>
-    <form class="form" id="efs">${groups.map(g => { const list = m.cands.filter(c => c.group === g); return list.length ? `<p class="micro fl-sec">${g}</p><div class="fl-list">${list.map(c => `<label class="fl-row ${sel.has(c.id) ? 'on' : ''}"><input type="checkbox" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(c.name)}</span><span class="xs muted">${esc(c.kind)}${c.auto ? ' · suggested' : ''}</span></span><span class="small nowrap">${inr(c.v)}</span></label>`).join('')}</div>` : ''; }).join('') || '<p class="muted small">Add a savings account, FD or liquid fund first.</p>'}
-    <p class="small" id="efs-t" style="margin:.75rem 0 0"></p>
-    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-auto>Use auto-detect</button><button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
-    const f = el.querySelector('#efs'), tot = () => { const ids = [...f.querySelectorAll('input:checked')].map(i => i.value); el.querySelector('#efs-t').innerHTML = `Counted: <b>${inr(m.cands.filter(c => ids.includes(c.id)).reduce((s2, c) => s2 + c.v, 0))}</b>${m.expense ? ` · ${(m.cands.filter(c => ids.includes(c.id)).reduce((s2, c) => s2 + c.v, 0) / m.expense).toFixed(1)} months of expenses` : ''}`; };
-    f.addEventListener('change', e => { e.target.closest('.fl-row')?.classList.toggle('on', e.target.checked); tot(); }); tot();
-    const save = ids => S.bulk(() => { if (S.setting('ef_ids')) S.setSetting('ef_ids', '');
-      for (const c of m.cands) { const on = ids.has(c.id); if (on !== c.flag) S.update(c.tab, c.id, { emergency_fund: on }); } });
-    el.querySelector('[data-auto]').onclick = () => { save(new Set()); close(); toast('Using auto-detect'); };
-    f.onsubmit = e => { e.preventDefault(); save(new Set([...f.querySelectorAll('input:checked')].map(i => i.value))); close(); toast('Emergency fund updated'); };
+  const sel = new Set(m.chosen), by = g => m.cands.filter(c => c.group === g);
+  const accs = by('Accounts'), bank = accs.filter(c => c.kind !== 'Broker'), brokers = accs.filter(c => c.kind === 'Broker');
+  const row = (c, ic) => pkRow(c.id, ic, c.name, `${c.kind}${c.auto ? ' · suggested' : ''}`, inr(c.v), sel.has(c.id));
+  sheet('Emergency fund', `<div class="pk">
+    <div class="pk-sum"><span class="xs muted">Counted as emergency fund</span><b id="pk-tot"></b><span class="xs muted" id="pk-mo"></span></div>
+    <p class="hint" style="margin:.75rem 0 0">Switch on everything you could reach within a few days. Suggested ones are what Finora counts when you haven't chosen.</p>
+    ${pkGroup('Bank & cash accounts', bank.map(c => row(c, ACC_IC[c.kind] || 'landmark')))}${pkGroup('Broker accounts', brokers.map(c => row(c, 'trending-up')))}
+    ${pkGroup('Liquid investments', by('Liquid investments').map(c => row(c, 'piggy-bank')))}${pkGroup('Other investments', by('Other investments').map(c => row(c, 'coins')))}
+    ${m.cands.length ? '' : '<p class="muted small">Add a savings account, FD or liquid fund first.</p>'}
+    <div class="pk-foot"><button type="button" class="btn ghost" data-auto>Use suggested</button><button type="button" class="btn grow" data-save>Save</button></div></div>`, { onMount(el, close) {
+    const ids = () => new Set([...el.querySelectorAll('.pk-row input:checked')].map(i => i.value));
+    const tot = () => { const on = ids(), v = m.cands.filter(c => on.has(c.id)).reduce((s2, c) => s2 + c.v, 0);
+      el.querySelector('#pk-tot').textContent = inr(v, { full: true }); el.querySelector('#pk-mo').textContent = `${on.size} selected${m.expense ? ` · ${(v / m.expense).toFixed(1)} months of expenses` : ''}`; };
+    el.addEventListener('change', tot); tot();
+    const save = on => S.bulk(() => { if (S.setting('ef_ids')) S.setSetting('ef_ids', '');
+      for (const c of m.cands) { const x = on.has(c.id); if (x !== c.flag) S.update(c.tab, c.id, { emergency_fund: x }); } });
+    el.querySelector('[data-auto]').onclick = () => { save(new Set()); close(); toast('Using suggested'); };
+    el.querySelector('[data-save]').onclick = () => { save(ids()); close(); toast('Emergency fund updated'); };
   } });
 }
 /** Savings rate: which accounts' income and expenses count (the "Count in savings rate" switch on each account). */
 function srSheet() {
-  const all = C.activeAccounts();
-  sheet('What counts for savings rate', `<p class="hint" style="margin-top:0">Income and expenses in the ticked accounts make up your savings rate. Untick, say, a business account or a family member's card.</p>
-    <form class="form" id="srs"><div class="fl-list">${all.map(a => { const on = !isOn(a.exclude_savings); return `<label class="fl-row ${on ? 'on' : ''}"><input type="checkbox" value="${a.id}" ${on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(a.name)}</span><span class="xs muted">${esc(a.type)}</span></span></label>`; }).join('') || '<p class="muted small">No accounts yet.</p>'}</div>
-    <p class="hint">Entries without an account always count. You can also set this on each account.</p>
-    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
-    const f = el.querySelector('#srs'); f.addEventListener('change', e => e.target.closest('.fl-row')?.classList.toggle('on', e.target.checked));
-    f.onsubmit = e => { e.preventDefault(); const on = new Set([...f.querySelectorAll('input:checked')].map(i => i.value));
+  const all = C.activeAccounts(), isCounted = a => !isOn(a.exclude_savings);
+  const grp = (title, list) => pkGroup(title, list.map(a => pkRow(a.id, ACC_IC[a.type] || 'landmark', a.name, a.type, null, isCounted(a))));
+  sheet('Savings rate', `<div class="pk">
+    <div class="pk-sum"><span class="xs muted">Accounts counted</span><b id="pk-tot"></b></div>
+    <p class="hint" style="margin:.75rem 0 0">Income and expenses in the switched-on accounts make up your savings rate. Switch off, say, a business account or a family member's card. Entries without an account always count.</p>
+    ${grp('Bank & cash accounts', all.filter(a => !['Credit card', 'Broker'].includes(a.type)))}${grp('Credit cards', all.filter(a => a.type === 'Credit card'))}${grp('Broker accounts', all.filter(a => a.type === 'Broker'))}
+    ${all.length ? '' : '<p class="muted small">No accounts yet.</p>'}
+    <div class="pk-foot"><button type="button" class="btn ghost grow" data-close>Cancel</button><button type="button" class="btn grow" data-save>Save</button></div></div>`, { onMount(el, close) {
+    const tot = () => { el.querySelector('#pk-tot').textContent = `${el.querySelectorAll('.pk-row input:checked').length} of ${all.length}`; };
+    el.addEventListener('change', tot); tot();
+    el.querySelector('[data-save]').onclick = () => { const on = new Set([...el.querySelectorAll('.pk-row input:checked')].map(i => i.value));
       S.bulk(() => all.forEach(a => { const ex = !on.has(a.id); if (ex !== isOn(a.exclude_savings)) S.update('Accounts', a.id, { exclude_savings: ex }); })); close(); toast('Savings rate updated'); };
   } });
 }
