@@ -53,6 +53,8 @@ export function sheet(title, bodyHtml, { onMount, center = false, sub = '', wide
     <div class="sheet-body">${bodyHtml}</div></div>`;
   document.body.appendChild(wrap);
   document.body.classList.add('no-scroll');
+  { const sh = wrap.querySelector('.sheet'), hd = wrap.querySelector('.sheet-head');   // a divider under the title once the content scrolls under it
+    sh?.addEventListener('scroll', () => hd?.classList.toggle('stuck', sh.scrollTop > 8), { passive: true }); }
   const close = () => { wrap.classList.remove('open'); document.body.classList.remove('no-scroll'); setTimeout(() => { wrap.remove(); window.dispatchEvent(new Event('mm:sheetclosed')); }, 200); };
   wrap.addEventListener('click', e => { if (e.target === wrap || e.target.closest('[data-close]') || e.target.closest('a[href^="#"]')) close(); });
   const onKey = e => { if (e.key === 'Escape' && document.body.contains(wrap)) { close(); document.removeEventListener('keydown', onKey); } };
@@ -158,6 +160,20 @@ export function barChart(bars, { h = 160, color = 'var(--brand)', fmt = v => inr
   </svg>`;
 }
 
+/** Side-by-side bars per group (e.g. income and spending each month). groups: [{label, values: [{name, value, color}]}] */
+export function groupBars(groups, { h = 170, fmt = v => inr(v), w = chartW() } = {}) {
+  const pad = { l: 46, r: 6, t: 10, b: 22 }, n = groups[0]?.values.length || 1;
+  const max = Math.max(1, ...groups.flatMap(g => g.values.map(v => v.value)));
+  const gw = (w - pad.l - pad.r) / groups.length, inner = gw * 0.72, bw = Math.min(26, inner / n);
+  const y = v => pad.t + (1 - v / max) * (h - pad.t - pad.b);
+  return `<svg viewBox="0 0 ${w} ${h}" class="chart" role="img" aria-label="Bar chart">
+    ${[0, 0.5, 1].map(f => `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(max * f)}" y2="${y(max * f)}" class="grid"/><text x="${pad.l - 6}" y="${y(max * f) + 4}" text-anchor="end" class="axis">${esc(fmt(max * f))}</text>`).join('')}
+    ${groups.map((g, i) => { const x0 = pad.l + i * gw + (gw - bw * n) / 2, top = Math.min(...g.values.map(v => y(v.value)));
+      return `<rect class="hit-bar" x="${pad.l + i * gw}" y="${pad.t}" width="${gw}" height="${h - pad.t - pad.b}" fill="transparent" data-tip="${esc(g.label)} | ${esc(g.values.map(v => `${v.name}: ${fmt(v.value)}`).join(' | '))}" data-dot="${pad.l + i * gw + gw / 2},${top}"/>
+      <g pointer-events="none">${g.values.map((v, j) => `<rect x="${x0 + j * bw + 1}" y="${y(v.value)}" width="${bw - 2}" height="${Math.max(0, h - pad.b - y(v.value))}" rx="3" fill="${v.color}"/>`).join('')}</g>
+      <text x="${pad.l + i * gw + gw / 2}" y="${h - 6}" text-anchor="middle" class="axis">${esc(g.label)}</text>`; }).join('')}
+  </svg>`;
+}
 /** Donut. parts: [{label, value, color}] */
 /** A full pie with the % written on each slice, like a Google Sheets pie chart. parts: [{label, value, color, key?}] */
 export function pie(parts, title = '') {
@@ -231,6 +247,7 @@ function hits(pts, w, h, tip, pad = { t: 0, b: 0 }) {
 
 // One shared tooltip for every chart (mouse hover on desktop, touch-and-drag on phones).
 let tipEl = null;
+let tipTouch = false;
 function showTip(target) {
   tipEl ||= Object.assign(document.createElement('div'), { className: 'chart-tip' });
   if (!tipEl.isConnected) document.body.appendChild(tipEl);
@@ -264,7 +281,8 @@ function showTip(target) {
   if (target.classList.contains('hit-bar')) target.nextElementSibling?.classList.add('hover');
   else {
     const g = document.createElementNS(NS, 'line'); Object.entries({ x1: dx, x2: dx, y1: 0, y2: vb.height, class: 'guide' }).forEach(([k, v]) => g.setAttribute(k, v));
-    const c = document.createElementNS(NS, 'circle'); Object.entries({ cx: dx, cy: dy, r: 4, class: 'guide-dot' }).forEach(([k, v]) => c.setAttribute(k, v));
+    const box0 = svg.getBoundingClientRect(), k = vb.width / Math.max(1, box0.width);   // same on-screen size whatever the chart's scale
+    const c = document.createElementNS(NS, 'circle'); Object.entries({ cx: dx, cy: dy, r: (tipTouch ? 6 : 4.5) * k, class: 'guide-dot', 'stroke-width': 2.5 * k }).forEach(([k2, v]) => c.setAttribute(k2, v));
     svg.append(g, c);
   }
   const box = svg.getBoundingClientRect();
@@ -272,7 +290,8 @@ function showTip(target) {
   tipEl.style.display = 'block';
   const tw = tipEl.offsetWidth;
   tipEl.style.left = Math.min(innerWidth - tw - 8, Math.max(8, sx - tw / 2)) + 'px';
-  tipEl.style.top = Math.max(8, sy - tipEl.offsetHeight - 12) + 'px';
+  // with a finger the tip sits above the whole chart, so the finger never covers it
+  tipEl.style.top = Math.max(8, (tipTouch ? box.top : sy) - tipEl.offsetHeight - 12) + 'px';
 }
 function hideTip() {
   if (tipEl) tipEl.style.display = 'none';
@@ -280,10 +299,13 @@ function hideTip() {
   document.querySelectorAll('svg .guide, svg .guide-dot').forEach(n => n.remove());
 }
 document.addEventListener('pointermove', e => {
+  tipTouch = e.pointerType === 'touch';
   const el = document.elementFromPoint(e.clientX, e.clientY);
-  if (el?.dataset?.tip) showTip(el); else if (tipEl?.style.display === 'block') hideTip();
+  if (el?.dataset?.tip) showTip(el); else if (tipEl?.style.display === 'block' && !tipTouch) hideTip();
 }, { passive: true });
-document.addEventListener('pointerdown', e => { const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); }, { passive: true });
+document.addEventListener('pointerdown', e => { tipTouch = e.pointerType === 'touch'; const el = e.target.closest?.('[data-tip]'); if (el) showTip(el); else hideTip(); }, { passive: true });
+// a finger lifted off a chart: keep the value a moment so it can be read, then tidy up
+document.addEventListener('pointerup', e => { if (e.pointerType === 'touch' && tipEl?.style.display === 'block') { clearTimeout(hideTip.t); hideTip.t = setTimeout(hideTip, 2500); } }, { passive: true });
 document.addEventListener('scroll', hideTip, { passive: true, capture: true });
 window.addEventListener('mm:route', hideTip);
 

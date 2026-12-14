@@ -142,7 +142,7 @@ export function render(root, { query } = {}) {
   const off = [...pr.values()].filter(s => s.status === 'Off track').length;
   root.innerHTML = `<div class="row between" style="margin-top:.75rem"><div><h1 style="margin:0">Goals</h1><p class="page-sub">Plan what each goal will cost, then track your progress to it</p></div>
     <button class="btn" data-add>${icon('plus', 'icon-svg i16')} New goal</button></div>
-  ${goals.length ? `<div class="row between wrap" style="margin:.75rem 0 .75rem;gap:.5rem"><div class="seg"><button data-view="progress" class="${view === 'progress' ? 'on' : ''}">Progress</button><button data-view="planner" class="${view === 'planner' ? 'on' : ''}">Planner</button></div>
+  ${goals.length ? `<div class="row between wrap" style="margin:.75rem 0 .75rem;gap:.5rem"><div class="seg" data-swipe><button data-view="progress" class="${view === 'progress' ? 'on' : ''}">Progress</button><button data-view="planner" class="${view === 'planner' ? 'on' : ''}">Planner</button></div>
       ${view === 'progress' ? `<span class="row" style="gap:.75rem"><span class="label">${goals.length} goal${goals.length > 1 ? 's' : ''}${off ? ` · <span class="neg">${off} off-track</span>` : ''}</span><button class="btn ghost small" data-sort>${icon('sliders', 'icon-svg i14')} Sort</button></span>` : ''}</div>
     ${view === 'planner' ? PL.plannerHtml() : `${PL.summaryStrip() ? `<section class="card">${PL.summaryStrip()}<p class="xs muted" style="margin:.25rem 0 0">The SIP every goal needs vs what you invest. <a href="#/more/goals?view=planner">See the planner →</a></p></section>` : ''}
       <div class="goal-cards">${list.map(goalCard).join('')}</div>`}`

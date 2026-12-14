@@ -96,7 +96,7 @@ export function openTxForm(existing = null, defaults = {}) {
     <p class="group-label">Details</p>
     <div class="rows">
       <div class="frow" id="amt-row"><span>Amount</span><div class="fval"><input name="amount" inputmode="decimal" placeholder="₹0" value="${esc(t.amount)}" aria-label="Amount">
-        <button type="button" class="mini" data-calc aria-label="Calculator">${lucide('calculator')}</button><span class="cur">INR</span></div></div>
+        <button type="button" class="mini" data-calc aria-label="Calculator">${lucide('calculator')}</button><span class="cur" id="tx-cur">${esc(S.get('Accounts', t.account_id)?.currency || 'INR')}</span></div></div>
       <div class="frow"><span>Account</span><div class="fval"><button type="button" class="link-val" data-acc>${accLabel(t.account_id)}</button>${t.account_id ? `<button type="button" class="mini" data-noacc aria-label="No account">${icon('x', 'icon-svg i14')}</button>` : ''}</div></div>
       <div class="frow"><span>Date</span><div class="fval"><label class="date-val"><span>${fmtDate(t.date)}</span>${lucide('calendar')}<input type="date" name="date" value="${esc(t.date)}" aria-label="Date"></label>
         ${existing ? '' : `<button type="button" class="mini box" data-rec aria-label="Repeat">${lucide('refresh-cw')}</button>`}</div></div>
@@ -136,8 +136,8 @@ export function openTxForm(existing = null, defaults = {}) {
       if (e.target.closest('[data-calc]')) calculator(el.querySelector('#amt-row'), amt.value, v => { amt.value = v; });
       const accBtn = e.target.closest('[data-acc]');
       if (accBtn) menu(accBtn, activeAccounts().map(a => ({ label: `${a.name} · ${inr(accountBalance(a))}`, icon: `<span>${accGlyph(a, ACC_EMOJI[a.type])}</span>`,
-        onClick: () => { t.account_id = a.id; accBtn.innerHTML = accLabel(a.id); } })).concat(activeAccounts().length ? [] : [{ label: 'No accounts yet — add one in Accounts', disabled: true }]));
-      if (e.target.closest('[data-noacc]')) { t.account_id = ''; el.querySelector('[data-acc]').innerHTML = accLabel(''); e.target.closest('[data-noacc]').remove(); }
+        onClick: () => { t.account_id = a.id; accBtn.innerHTML = accLabel(a.id); el.querySelector('#tx-cur').textContent = a.currency || 'INR'; } })).concat(activeAccounts().length ? [] : [{ label: 'No accounts yet — add one in Accounts', disabled: true }]));
+      if (e.target.closest('[data-noacc]')) { t.account_id = ''; el.querySelector('[data-acc]').innerHTML = accLabel(''); el.querySelector('#tx-cur').textContent = 'INR'; e.target.closest('[data-noacc]').remove(); }
       if (e.target.closest('[data-rec]')) { const pop = el.querySelector('.rec-pop'); pop.hidden = !pop.hidden; if (!pop.dataset.b) { pop.dataset.b = 1; SCH.bind(pop, () => f.date.value); } }
       if (e.target.closest('[data-reccancel]')) { rec.on = false; el.querySelector('.rec-pop').hidden = true; el.querySelector('[data-rec]').classList.remove('on'); }
       if (e.target.closest('[data-recset]')) { rec.on = true; rec.rule = SCH.read(el.querySelector('.rec-pop')); rec.end = f.rend.value; el.querySelector('.rec-pop').hidden = true;
@@ -180,17 +180,32 @@ export function openTransferForm(existing = null, defaults = {}) {
     <form class="form" id="trf"><label>From<select name="account_id">${opts(t.account_id)}</select></label>
     <div class="center muted" style="margin:-.25rem 0;font-size:1.1rem">↓</div>
     <label>To<select name="to_account_id">${opts(t.to_account_id)}</select></label>
-    <label>Amount<div class="row gap"><input name="amount" inputmode="decimal" value="${esc(t.amount)}" placeholder="0" style="flex:1"><span class="cur">INR</span></div></label>
+    <label>Amount sent<div class="row gap"><input name="amount" inputmode="decimal" value="${esc(t.amount)}" placeholder="0" style="flex:1"><span class="cur" id="cur-from">INR</span></div></label>
+    <div class="fx-box" id="trf-fx" hidden><p class="small" style="margin:0 0 .5rem">These accounts use different currencies.</p>
+      <label style="margin:0">Amount received<div class="row gap"><input name="to_amount" inputmode="decimal" value="${esc(t.to_amount || '')}" placeholder="0" style="flex:1"><span class="cur" id="cur-to">USD</span></div></label>
+      <p class="xs muted" id="trf-rate" style="margin:.375rem 0 0"></p></div>
     <label>Date<input type="date" name="date" value="${esc(t.date)}"></label>
     <label>Description <span class="xs">(optional)</span><input name="description" value="${esc(t.description)}" placeholder="e.g. Monthly savings transfer"></label>
     <label>Tags <span class="xs">(optional)</span><input name="tags" value="${esc(t.tags)}" placeholder="comma, separated"></label>
     <div class="row gap">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">Save transfer</button></div></form>`,
   { onMount(el, close) {
     const f = el.querySelector('#trf');
+    // INR bank → USD wallet (or any two currencies): what left one account and what arrived in the other, at today's rate unless you change it
+    let toEdited = !!t.to_amount;
+    const curOf = id => S.get('Accounts', id)?.currency || 'INR';
+    const fx = () => { const a = curOf(f.account_id.value), b = curOf(f.to_account_id.value), diff = !!f.to_account_id.value && a !== b;
+      el.querySelector('#cur-from').textContent = a; el.querySelector('#cur-to').textContent = b; el.querySelector('#trf-fx').hidden = !diff;
+      const rate = C2.fxRate(a) / C2.fxRate(b), amt = Number(f.amount.value) || 0;
+      if (diff && !toEdited && amt) f.to_amount.value = Math.round(amt * rate * 100) / 100;
+      const got = Number(f.to_amount.value) || 0;
+      el.querySelector('#trf-rate').textContent = diff && amt && got ? `Rate: 1 ${b} = ${(amt / got).toFixed(4)} ${a}${a === 'INR' || b === 'INR' ? ` · today's market rate is ${a === 'INR' ? (C2.fxRate(b)).toFixed(2) : (1 / C2.fxRate(a)).toFixed(4)}` : ''}. Change "Amount received" to what actually arrived (after the bank's rate and fees).` : ''; };
+    f.addEventListener('change', fx); f.amount.addEventListener('input', fx); f.to_amount.addEventListener('input', () => { toEdited = !!f.to_amount.value; fx(); }); fx();
     f.onsubmit = e => {
       e.preventDefault();
       const d = { type: 'Transfer', account_id: f.account_id.value, to_account_id: f.to_account_id.value, amount: Number(f.amount.value), date: f.date.value || today(),
-        description: f.description.value.trim(), tags: f.tags.value.trim(), category: '', source: 'One-off' };
+        description: f.description.value.trim(), tags: f.tags.value.trim(), category: '', source: 'One-off',
+        to_amount: curOf(f.account_id.value) !== curOf(f.to_account_id.value) ? Number(f.to_amount.value) || '' : '' };
+      if (d.to_amount === '' && curOf(d.account_id) !== curOf(d.to_account_id)) return toast('Enter the amount received', 'err');
       if (!(d.amount > 0)) return toast('Enter an amount', 'err');
       if (!d.account_id || !d.to_account_id || d.account_id === d.to_account_id) return toast('Pick two different accounts', 'err');
       if (existing) S.update('Transactions', existing.id, d); else S.add('Transactions', d);

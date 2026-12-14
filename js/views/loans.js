@@ -129,11 +129,11 @@ export function openLoanForm(existing = null, preset = {}) {
 
 function recordPayment(l) {
   const r = (Number(l.interest_rate) || 0) / 1200, out = Number(l.outstanding) || 0, tr = autoTrack(l);
-  sheet('Record payment', `<p class="page-sub center" style="margin-top:-.25rem">${esc(l.name)}</p><form id="rp" class="form">
+  sheet('Record payment', `<form id="rp" class="form">
     <label>Amount<input name="amount" type="number" step="any" value="${l.emi || ''}" required></label>
     <label>Date<input name="date" type="date" value="${C.today()}"></label>
     <label>Paid from<select name="acc">${options(C.activeAccounts().map(a => [a.id, a.name]), l.account_id, { blank: 'No account (just reduce the balance)' })}</select></label>
-    <p class="hint" id="rp-split"></p><div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Record payment</button></div></form>`, { onMount(el, close) {
+    <p class="hint" id="rp-split"></p><div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Record payment</button></div></form>`, { sub: l.name, onMount(el, close) {
     const f = el.querySelector('#rp');
     const split = () => { const a = Number(f.amount.value) || 0, int = Math.min(a, out * r);
       el.querySelector('#rp-split').textContent = tr ? `Interest ${inr(int, { full: true })} · Principal ${inr(a - int, { full: true })} → outstanding becomes ${inr(Math.max(0, out - (a - int)), { full: true })}` : 'Auto-tracking is off, so the outstanding amount stays as it is.'; };

@@ -41,6 +41,7 @@ function render(animate = false) {
   if (!el) return;
   if (false) { clearTimeout(render.t); render.t = setTimeout(() => el.classList.remove('page-in'), 700); }
   el.onclick = el.onchange = el.oninput = el.onsubmit = null;   // drop the previous page's handlers
+  if (!document.querySelector('.bulk-bar')) window.__bulk = '';
   el.dataset.page = r.page || 'overview';
   closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
@@ -241,7 +242,7 @@ async function checkUpdate() {
   } catch {}
 }
 checkUpdate();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); if (S.status?.state !== 'auth') runOrders(); PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkUpdate(); if (S.status?.state !== 'auth') { runOrders(); wealth.autoSnapshot(); } PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); } });
 setInterval(() => { if (document.visibilityState === 'visible') PX.refreshFx().then(ch => ch && window.dispatchEvent(new Event('mm:fx'))).catch(() => {}); }, 10 * 60e3);
 // An investment entered for a fund becomes an order straight away.
 window.addEventListener('mm:txsaved', () => setTimeout(runOrders, 300));

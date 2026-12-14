@@ -4,7 +4,7 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
 import * as SE from '../sipengine.js';
-import { inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
+import { groupBars, inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
 
 /** [key, name, what it shows, on by default, top area?] */
@@ -44,10 +44,11 @@ function cashflow() {
   const rows = months.map(m => ({ m, ...C.totals(C.txInRange(...C.monthRange(m))) }));
   if (!rows.some(r => r.income || r.spending)) return `<section class="card">${head('Income vs spending', '#/money/insights')}<p class="muted small">Log income and expenses to see the last 6 months here.</p></section>`;
   const lbl = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
-  const bars = rows.flatMap(r => [{ label: lbl(r.m), value: r.income, color: 'var(--pos)' }, { label: lbl(r.m), value: r.spending, color: 'var(--neg)' }]);
-  const avgSave = rows.reduce((s, r) => s + r.income - r.spending, 0) / rows.length;
-  return `<section class="card">${head('Income vs spending · 6 months', '#/money/insights')}
-    ${barChart(bars, { h: 150, every: 2, thin: .8 })}
+  const shown = rows.slice(Math.min(rows.findIndex(r => r.income || r.spending), rows.length - 3));   // start at the first month with entries (at least 3 months)
+  const groups = shown.map(r => ({ label: lbl(r.m), values: [{ name: 'Income', value: r.income, color: 'var(--pos)' }, { name: 'Spending', value: r.spending, color: 'var(--neg)' }] }));
+  const avgSave = shown.reduce((s, r) => s + r.income - r.spending, 0) / shown.length;
+  return `<section class="card">${head(`Income vs spending · ${shown.length} months`, '#/money/insights')}
+    ${groupBars(groups, { h: 170 })}
     <div class="row wrap xs" style="gap:.25rem 1rem;margin-top:.375rem"><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--pos)"></span>Income</span><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--neg)"></span>Spending</span>
       <span class="grow" style="text-align:right">Saved on average <b class="${avgSave >= 0 ? 'pos' : 'neg'}">${inr(avgSave)}</b>/mo</span></div></section>`;
 }
@@ -55,7 +56,7 @@ function alloc() {
   const { by, total } = C.allocation(); if (!total) return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation')}<p class="muted small">Add holdings to see your mix.</p></section>`;
   const t = S.settingJSON('allocation_targets', {}), rows = Object.entries(by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation&view=asset&by=class', 'Details →')}
-    <div class="dash-alloc"><div style="width:9.5rem;flex:none">${pie(rows.map(([k, v]) => ({ label: k, value: v, color: CLASS_COLORS[k] || '#64748b' })), 'Asset allocation')}</div>
+    <div class="dash-alloc"><div class="pie-box">${pie(rows.map(([k, v]) => ({ label: k, value: v, color: CLASS_COLORS[k] || '#64748b' })), 'Asset allocation')}</div>
     <div class="grow">${rows.map(([k, v]) => { const tg = Number(t[k]) || 0, d = v / total - tg / 100; return `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[k] || '#64748b'}"></span><span class="grow truncate">${esc(k)}</span><span class="p">${pct(v / total, 1)}</span>${tg ? `<span class="xs ${Math.abs(d) <= .05 ? 'muted' : d > 0 ? 'amber' : 'blue'}" style="width:3.25rem;text-align:right">${d >= 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(0)}%</span>` : ''}</div>`; }).join('')}
       ${Object.keys(t).length ? '<p class="xs muted" style="margin:.375rem 0 0">± is how far each class is from your target.</p>' : ''}</div></div></section>`;
 }
@@ -78,7 +79,7 @@ function spend() {
 }
 function upcoming() {
   const end = new Date(C.today()); end.setDate(end.getDate() + 30); const lim = end.toISOString().slice(0, 10), t0 = C.today(), items = [];
-  for (const r of S.all('Recurring').filter(r => r.active)) { const d = r.category === 'Investment' && r.asset_id ? SE.nextSip(r) : C.dueDates(r)[0] || C.nextDue(r); if (d && d <= lim) items.push({ d, t: r.description, v: (r.type === 'Income' ? '+' : '') + inr(r.amount), cls: r.type === 'Income' ? 'pos' : '', tag: r.category === 'Investment' && r.asset_id ? 'SIP' : '' }); }
+  for (const r of S.all('Recurring').filter(r => r.active)) { const d = r.category === 'Investment' && r.asset_id ? SE.nextSip(r) : C.dueDates(r)[0] || C.nextDue(r); if (d && d <= lim) items.push({ d, t: r.description, v: (r.type === 'Income' ? '+' : '') + inr(r.amount), cls: r.type === 'Income' ? 'pos' : '', tag: d < t0 ? 'Overdue' : r.category === 'Investment' && r.asset_id ? 'SIP' : '' }); }
   for (const l of S.all('Liabilities').filter(l => l.status !== 'closed')) { const T = C.loanTerms(l);
     if (T?.next && T.next <= lim && !S.all('Recurring').some(r => r.active && r.category === 'EMI & Loans' && (r.description || '').includes(l.name))) items.push({ d: T.next, t: `EMI · ${l.name}`, v: inr(l.emi || T.emi), tag: 'EMI' });
     if (l.type === 'Credit Card' && l.due_date >= t0 && l.due_date <= lim) items.push({ d: l.due_date, t: `Card due · ${l.name}`, v: inr(l.min_due || l.outstanding), tag: 'Card' }); }
@@ -86,7 +87,7 @@ function upcoming() {
   for (const o of S.all('Orders')) { const a = S.get('Assets', o.asset_id); if (a) items.push({ d: o.date, t: `${o.kind === 'sell' ? 'Sell' : 'Buy'} · ${a.name}`, v: Number(o.amount) ? inr(o.amount) : `${Number(o.units)} u`, tag: 'Processing' }); }
   items.sort((x, y) => x.d.localeCompare(y.d));
   return `<section class="card">${head('Next 30 days', '#/money/recurring', 'Recurring →')}
-    ${items.length ? items.slice(0, 8).map(x => `<div class="row between small dash-due"><span class="truncate ${x.muted ? 'muted' : ''}"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(x.d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(x.t)}${x.tag ? ` <span class="chip-mini">${x.tag}</span>` : ''}</span><b class="${x.cls || ''}">${x.v}</b></div>`).join('')
+    ${items.length ? items.slice(0, 8).map(x => `<div class="row between small dash-due"><span class="truncate ${x.muted ? 'muted' : ''}"><span class="xs muted" style="display:inline-block;width:3.75rem">${new Date(x.d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>${esc(x.t)}${x.tag ? ` <span class="chip-mini ${x.tag === 'Overdue' ? 'neg' : ''}">${x.tag}</span>` : ''}</span><b class="${x.cls || ''}">${x.v}</b></div>`).join('')
       + (items.length > 8 ? `<p class="xs muted" style="margin:.375rem 0 0">+${items.length - 8} more</p>` : '')
       : '<p class="muted small">Nothing due in the next 30 days. Set up salary, bills and SIPs in Recurring.</p>'}</section>`;
 }

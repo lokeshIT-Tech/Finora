@@ -25,6 +25,14 @@ export const isInvest = r => r.category === 'Investment' && r.asset_id && S.get(
 export const canPrice = a => !!a && (isFund(a) || (!!a.ticker && /:/.test(a.ticker) && PX.sourceOf(a.ticker) !== 'CG' && !!S.getBackend()?.closes));
 /** The next date this SIP will really invest (dates already paid by hand are skipped). */
 export function nextSip(r) { const today = C.today(); for (const d of C.occurrences(r)) { if (r.end_date && d > r.end_date) return null; if (d >= today && d > (r.last_generated || '') && !paidByHand(r, d)) return d; } return null; }
+/** When a processing fund order should fill: the NAV date it waits for (the next weekday on or after the order date —
+ *  a holiday just moves it one more day) and when that NAV is out (AMFI publishes each NAV that evening, so by next morning). */
+export function navWait(date) {
+  const d = new Date(date + 'T00:00:00Z'); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
+  const navDay = d.toISOString().slice(0, 10), by = new Date(d); by.setUTCDate(by.getUTCDate() + 1);
+  const f = x => new Date(x + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return { navDay, text: `Waiting for ${navDay === date ? 'that day\'s' : f(navDay) + '\'s'} NAV · AMFI publishes it that night, so it fills by ${f(by.toISOString().slice(0, 10))} morning` };
+}
 /** Recurring investments that place their own orders. */
 export const isAuto = r => on(r.active) && !!isInvest(r) && canPrice(S.get('Assets', r.asset_id));
 export const planOf = r => { const m = String(r.tags || '').match(/sip:(\S+)/); return m ? S.get('SipPlan', m[1]) : null; };
@@ -69,7 +77,7 @@ export function place(o) {
   let tx_id = o.tx_id || '';
   // A fund purchase takes the money on the order date (the bank debit), even before units are allotted.
   if (o.kind === 'buy' && isFund(a) && Number(o.amount) > 0 && o.account_id && !tx_id)
-    tx_id = cash(o, a, -Number(o.amount), o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
+    tx_id = cash(o, a, -Number(o.amount) * (Number(o.fx) || C.fxRate(a.currency || 'INR')), o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
   const order = S.add('Orders', { asset_id: a.id, kind: o.kind, date: o.date, amount: o.amount || '', units: o.units || '', account_id: o.account_id || '', tx_id, note: o.note || '', source: o.source || '' });
   return { filled: false, order };
 }
@@ -101,8 +109,10 @@ export function fill(o, px) {
   if (o.id && S.get('Orders', o.id)) S.remove('Orders', o.id);
   return trade;
 }
+/** Cash entry in the account's own currency: `signed` is in rupees, a USD wallet gets dollars. */
 function cash(o, a, signed, desc) {
-  return S.add('Transactions', { date: o.date, type: signed < 0 ? 'Expense' : 'Income', category: signed < 0 ? 'Investment' : 'Investment Income', description: desc, amount: r2(Math.abs(signed)),
+  const accCur = S.get('Accounts', o.account_id)?.currency || 'INR';
+  return S.add('Transactions', { date: o.date, type: signed < 0 ? 'Expense' : 'Income', category: signed < 0 ? 'Investment' : 'Investment Income', description: desc, amount: r2(Math.abs(signed) / C.fxRate(accCur)),
     account_id: o.account_id, source: o.recurring_id ? 'Recurring' : 'One-off', recurring_id: o.recurring_id || '', tags: [o.tags, `asset:${a.id}`, 'order'].filter(Boolean).join(' ') }).id;
 }
 /** Cancel a pending order; its bank debit is removed too. */
@@ -119,7 +129,8 @@ export function run() {
     let placed = 0, filled = 0;
     for (const r of S.all('Recurring').filter(isAuto)) {
       const dates = C.dueDates(r); if (!dates.length) continue;
-      for (const date of dates) if (!paidByHand(r, date)) { place({ asset_id: r.asset_id, kind: 'buy', date, amount: Number(r.amount) || 0, account_id: r.account_id, source: `rec:${r.id}`, recurring_id: r.id, tags: r.tags, label: r.description }); placed++; }
+      const plan = planOf(r);   // a SIP-plan SIP uses the stepped-up amount of each date (compounding every year)
+      for (const date of dates) if (!paidByHand(r, date)) { place({ asset_id: r.asset_id, kind: 'buy', date, amount: plan ? instalment(plan, undefined, date) || Number(r.amount) || 0 : Number(r.amount) || 0, account_id: r.account_id, source: `rec:${r.id}`, recurring_id: r.id, tags: r.tags, label: r.description }); placed++; }
       S.update('Recurring', r.id, { last_generated: dates[dates.length - 1] });
     }
     for (const t of manualInvestments()) { place({ asset_id: t.asset, kind: 'buy', date: t.date, amount: Number(t.amount), account_id: t.account_id, tx_id: t.id, source: /\bsip:/.test(t.tags || '') ? 'sip' : 'manual' }); placed++; }
@@ -157,7 +168,8 @@ const sipTx = (t, p) => { const tags = String(t.tags || '').split(/\s+/); return
 export function periodOf(r, date) {
   const f = r.frequency || 'Monthly', d = new Date(date + 'T00:00:00Z'), iso = x => x.toISOString().slice(0, 10);
   if (f === 'Daily') return [date, date];
-  if (f === 'Weekly' || f === 'Fortnightly') { const s = new Date(d); s.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const e = new Date(s); e.setUTCDate(s.getUTCDate() + (f === 'Weekly' ? 6 : 13)); return [iso(s), iso(e)]; }
+  if (f === 'Fortnightly') { const s = new Date(d), e = new Date(d); s.setUTCDate(d.getUTCDate() - 7); e.setUTCDate(d.getUTCDate() + 7); return [iso(s), iso(e)]; }
+  if (f === 'Weekly') { const s = new Date(d); s.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const e = new Date(s); e.setUTCDate(s.getUTCDate() + 6); return [iso(s), iso(e)]; }
   const step = { Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Yearly: 12 }[f] || 1, m = d.getUTCMonth() - (d.getUTCMonth() % step);
   return [iso(new Date(Date.UTC(d.getUTCFullYear(), m, 1))), iso(new Date(Date.UTC(d.getUTCFullYear(), m + step, 0)))];
 }
@@ -181,7 +193,7 @@ export function nextStep(p, on = C.today()) {
 export const instalment = (p, budget = Number(S.setting('sip_budget')) || 0, on = C.today()) =>
   Math.round(budget * (Number(p.percent) || 0) / 100 / C.perMonth(planRule(p)) * Math.pow(1 + (Number(p.step_pct) || 0) / 100, stepsDone(p, on)));
 export const sipRecurring = p => S.all('Recurring').find(x => String(x.tags || '').includes(`sip:${p.id}`));
-export const hasSchedule = p => { const f = p.frequency || 'Monthly'; return f === 'Daily' || (['Weekly', 'Fortnightly'].includes(f) ? p.weekday !== '' && p.weekday != null : !!Number(p.sip_day) || p.sip_day === 'last'); };
+export const hasSchedule = p => { const f = p.frequency || 'Monthly'; return f === 'Daily' || f === 'Fortnightly' || (f === 'Weekly' ? p.weekday !== '' && p.weekday != null : !!Number(p.sip_day) || p.sip_day === 'last'); };
 /** Keep one Recurring entry per SIP-plan row that has a holding and a schedule. */
 export function syncPlans() {
   const plans = S.all('SipPlan'), recs = S.all('Recurring');

@@ -253,16 +253,20 @@ async function findRow(tab, key) {
   return idx < 1 ? -1 : idx + 1;
 }
 
-export async function insert(tab, obj) { await appendRows(tab, [toRow(tab, obj)]); }
-export async function insertMany(tab, objs) { await appendRows(tab, objs.map(o => toRow(tab, o))); }
+/** Before any write: know the sheet's real column order and make sure the tab exists (the app may have started offline). */
+async function ready(tab) { if (!headers[tab]?.length || !(tab in tabIds)) await ensureSchema(); }
+export async function insert(tab, obj) { await ready(tab); await appendRows(tab, [toRow(tab, obj)]); }
+export async function insertMany(tab, objs) { await ready(tab); await appendRows(tab, objs.map(o => toRow(tab, o))); }
 
 export async function update(tab, key, obj) {
+  await ready(tab);
   const row = await findRow(tab, key);
   if (row < 0) return insert(tab, obj);
   await writeRange(`${tab}!A${row}:${colLetter(toRow(tab, obj).length)}${row}`, [toRow(tab, obj)]);
 }
 
 export async function remove(tab, key) {
+  await ready(tab);
   const row = await findRow(tab, key);
   if (row < 0) return;
   if (!(tab in tabIds)) await ensureSchema();

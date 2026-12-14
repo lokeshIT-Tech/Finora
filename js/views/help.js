@@ -3,6 +3,7 @@
 import { esc } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
+import { BASICS, widget, bindWidget } from './learn.js';
 
 // [slug, title, one-line summary, intro, steps [[title, text]], questions [[q, a]]]
 const G = {
@@ -110,38 +111,95 @@ const A = [
       ['Charges and prices', 'Settings → Investing: refresh all prices and change the charge rates used for trades.']],
     [['Can I edit the sheet directly?', 'Yes, carefully. Don\'t rename the first row of any tab; Finora uses those headings.']]],
 ];
-const LEARN = ['welcome', 'accounts', 'entries', 'recurring', 'budgets', 'holdings', 'trades', 'sips', 'loans', 'networth', 'goals', 'allocation', 'notifications', 'data'];
+// The course: money basics first (for anyone new to personal finance), then how to use each part of Finora.
+const APP_LESSONS = ['welcome', 'accounts', 'entries', 'recurring', 'budgets', 'holdings', 'trades', 'sips', 'loans', 'networth', 'goals', 'allocation', 'calculators', 'notifications', 'data'];
 const bySlug = Object.fromEntries(A.map(x => [x[0], x]));
+const basic = Object.fromEntries(BASICS.map(x => [x[0], x]));
+const COURSE = [['Money basics', BASICS.map(x => x[0])], ['Using Finora', APP_LESSONS]];
+const ORDER = COURSE.flatMap(([, l]) => l);
+const titleOf = s => (basic[s] || bySlug[s])[1 + (basic[s] ? 0 : 1)];
+const sumOf = s => basic[s] ? basic[s][2] : bySlug[s][3];
 const readSet = () => { try { return new Set(JSON.parse(localStorage.getItem('mm_help_read') || '[]')); } catch { return new Set(); } };
 const markRead = s => { try { const r = readSet(); r.add(s); localStorage.setItem('mm_help_read', JSON.stringify([...r])); } catch { } };
 
 export function render(root, ctx) {
-  const a = ctx?.query?.get('a');
+  const q = ctx?.query, a = q?.get('a'), l = q?.get('l'), sec = q?.get('s');
+  if (l && (basic[l] || bySlug[l])) return lesson(root, l);
   if (a && bySlug[a]) return article(root, bySlug[a]);
-  const read = readSet(), done = LEARN.filter(s => read.has(s)).length, next = LEARN.find(s => !read.has(s)) || LEARN[0];
-  root.innerHTML = `<h1>How can we help?</h1><p class="muted">Step-by-step guides for everything in Finora.</p>
-    <label class="help-search">${lucide('search', 'icon-svg i16')}<input type="search" placeholder="Search the guides" aria-label="Search the guides"></label>
-    <div id="help-res" hidden></div>
-    <div id="help-home">
-    <section class="card learn"><div class="row between start"><div><p class="eyebrow" style="margin:0">New here?</p><h2 style="margin:.25rem 0">Learn Finora</h2>
-      <p class="small muted" style="margin:0">${LEARN.length} short lessons, in order, from your first account to SIPs and loans.</p></div><span class="learn-n">${done}/${LEARN.length}</span></div>
-      <div class="bar" style="height:6px;margin:.875rem 0"><span style="width:${done / LEARN.length * 100}%"></span></div>
-      <ol class="learn-list">${LEARN.map((s, i) => `<li><a href="#/more/help?a=${s}" class="${read.has(s) ? 'done' : ''}"><span class="learn-i">${read.has(s) ? icon('check', 'icon-svg i12') : i + 1}</span><span class="grow"><b>${esc(bySlug[s][2])}</b><span class="xs muted">${esc(bySlug[s][3])}</span></span>${icon('chevr', 'icon-svg i14 muted')}</a></li>`).join('')}</ol>
-      <a class="btn full" href="#/more/help?a=${next}">${done ? 'Continue' : 'Start'}: ${esc(bySlug[next][2])}</a></section>
-    ${Object.entries(G).map(([k, g]) => `<section class="card help-group"><div class="row" style="gap:.75rem;margin-bottom:.5rem"><span class="help-ic">${lucide(g.icon, 'icon-svg i16')}</span><div><b>${esc(g.name)}</b><p class="xs muted" style="margin:0">${esc(g.desc)}</p></div></div>
-      ${A.filter(x => x[1] === k).map(x => `<a class="help-link" href="#/more/help?a=${x[0]}"><span>${esc(x[2])}</span>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}</section>`).join('')}</div>`;
-  const q = root.querySelector('input[type=search]'), res = root.querySelector('#help-res'), home = root.querySelector('#help-home');
-  q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); home.hidden = !!t; res.hidden = !t; if (!t) return;
-    const hits = A.filter(x => JSON.stringify(x).toLowerCase().includes(t));
-    res.innerHTML = `<section class="card">${hits.length ? hits.map(x => `<a class="help-link" href="#/more/help?a=${x[0]}"><span><b style="font-weight:500">${esc(x[2])}</b><span class="xs muted" style="display:block">${esc(G[x[1]].name)} · ${esc(x[3])}</span></span>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('') : '<p class="muted small">No guide matches that. Try another word.</p>'}</section>`; });
+  if (sec === 'learn') return course(root);
+  if (sec === 'guides') return guides(root);
+  hub(root);
 }
 
-function article(root, [slug, group, title, sum, intro, steps, qa]) {
+/** Help home: the two sections side by side (stacked on phones) + search across everything. */
+function hub(root) {
+  const read = readSet(), done = ORDER.filter(s => read.has(s)).length;
+  root.innerHTML = `<h1>How can we help?</h1><p class="muted">Learn the basics, or find how to do something in Finora.</p>
+    <label class="help-search">${lucide('search', 'icon-svg i16')}<input type="search" placeholder="Search lessons and guides" aria-label="Search lessons and guides"></label>
+    <div id="help-res" hidden></div>
+    <div id="help-home" class="help-hub">
+      <a class="card help-big" href="#/more/help?s=learn"><span class="help-ic lg">${lucide('graduation-cap', 'icon-svg i20')}</span><div class="grow"><b>Learn Finora</b>
+        <p class="small muted" style="margin:.25rem 0 .5rem">${ORDER.length} short lessons: money basics (inflation, compounding, SIPs, insurance, tax…) and how to use every part of the app.</p>
+        <div class="bar" style="height:6px"><span style="width:${done / ORDER.length * 100}%"></span></div><span class="xs muted">${done ? `${done} of ${ORDER.length} done` : 'Start from lesson 1'}</span></div></a>
+      <a class="card help-big" href="#/more/help?s=guides"><span class="help-ic lg">${lucide('life-buoy', 'icon-svg i20')}</span><div class="grow"><b>Help center</b>
+        <p class="small muted" style="margin:.25rem 0 0">Step-by-step guides: where to find things and how to do them, with common questions.</p></div></a>
+    </div>`;
+  bindSearch(root);
+}
+
+function course(root) {
+  const read = readSet(), done = ORDER.filter(s => read.has(s)).length, next = ORDER.find(s => !read.has(s)) || ORDER[0];
+  let n = 0;
+  root.innerHTML = `<p class="small"><a href="#/more/help">${lucide('arrow-left', 'icon-svg i14')} Help</a></p>
+    <div class="row between start"><div><h1 style="margin:.25rem 0">Learn Finora</h1><p class="muted" style="margin:0">Read in order, or jump to any lesson. Each one takes 2–3 minutes.</p></div><span class="learn-n">${done}/${ORDER.length}</span></div>
+    <div class="bar" style="height:6px;margin:.875rem 0"><span style="width:${done / ORDER.length * 100}%"></span></div>
+    <a class="btn full" href="#/more/help?l=${next}" style="margin-bottom:1rem">${done ? 'Continue' : 'Start'}: ${esc(titleOf(next))}</a>
+    ${COURSE.map(([name, list]) => `<p class="eyebrow pad">${esc(name)}</p><section class="card"><ol class="learn-list">${list.map(s => { n++; return `<li><a href="#/more/help?l=${s}" class="${read.has(s) ? 'done' : ''}"><span class="learn-i">${read.has(s) ? icon('check', 'icon-svg i12') : n}</span><span class="grow"><b>${esc(titleOf(s))}</b><span class="xs muted">${esc(sumOf(s))}</span></span>${icon('chevr', 'icon-svg i14 muted')}</a></li>`; }).join('')}</ol></section>`).join('')}
+    ${done ? `<button class="btn ghost full" data-reset style="margin:.5rem 0 2rem">${lucide('rotate-ccw', 'icon-svg i14')} Reset my progress</button>` : ''}`;
+  root.querySelector('[data-reset]')?.addEventListener('click', () => { try { localStorage.removeItem('mm_help_read'); } catch { } course(root); });
+}
+
+function guides(root) {
+  root.innerHTML = `<p class="small"><a href="#/more/help">${lucide('arrow-left', 'icon-svg i14')} Help</a></p><h1 style="margin:.25rem 0">Help center</h1><p class="muted">Step-by-step guides for everything in Finora.</p>
+    <label class="help-search">${lucide('search', 'icon-svg i16')}<input type="search" placeholder="Search the guides" aria-label="Search the guides"></label>
+    <div id="help-res" hidden></div>
+    <div id="help-home">${Object.entries(G).map(([k, g]) => `<section class="card help-group"><div class="row" style="gap:.75rem;margin-bottom:.5rem"><span class="help-ic">${lucide(g.icon, 'icon-svg i16')}</span><div><b>${esc(g.name)}</b><p class="xs muted" style="margin:0">${esc(g.desc)}</p></div></div>
+      ${A.filter(x => x[1] === k).map(x => `<a class="help-link" href="#/more/help?a=${x[0]}"><span>${esc(x[2])}</span>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}</section>`).join('')}</div>`;
+  bindSearch(root);
+}
+
+function bindSearch(root) {
+  const q = root.querySelector('input[type=search]'), res = root.querySelector('#help-res'), home = root.querySelector('#help-home');
+  q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); home.hidden = !!t; res.hidden = !t; if (!t) return;
+    const hitsB = BASICS.filter(x => JSON.stringify(x).toLowerCase().includes(t)), hitsA = A.filter(x => JSON.stringify(x).toLowerCase().includes(t));
+    res.innerHTML = `<section class="card">${[...hitsB.map(x => [`?l=${x[0]}`, x[1], 'Lesson · ' + x[2]]), ...hitsA.map(x => [`?a=${x[0]}`, x[2], `${G[x[1]].name} · ${x[3]}`])]
+      .map(([h, tt, sub]) => `<a class="help-link" href="#/more/help${h}"><span><b style="font-weight:500">${esc(tt)}</b><span class="xs muted" style="display:block">${esc(sub)}</span></span>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('') || '<p class="muted small">Nothing matches that. Try another word.</p>'}</section>`; });
+}
+
+/** A lesson in the course: a money-basics lesson (with a chart to play with) or an app guide, with Previous / Next. */
+function lesson(root, slug) {
   markRead(slug);
-  const i = LEARN.indexOf(slug), prev = i > 0 ? bySlug[LEARN[i - 1]] : null, next = i >= 0 && i < LEARN.length - 1 ? bySlug[LEARN[i + 1]] : null;
-  root.innerHTML = `<p class="small"><a href="#/more/help">${lucide('arrow-left', 'icon-svg i14')} Help center</a> · <span class="muted">${esc(G[group].name)}${i >= 0 ? ` · Lesson ${i + 1} of ${LEARN.length}` : ''}</span></p>
+  const i = ORDER.indexOf(slug), prev = ORDER[i - 1], next = ORDER[i + 1], mod = COURSE.find(([, l]) => l.includes(slug))[0];
+  const nav = `<div class="help-nav2">${prev ? `<a class="hn prev" href="#/more/help?l=${prev}"><span class="xs muted">${lucide('arrow-left', 'icon-svg i12')} Previous</span><b>${esc(titleOf(prev))}</b></a>` : '<span></span>'}${next ? `<a class="hn next" href="#/more/help?l=${next}"><span class="xs">Next ${icon('chevr', 'icon-svg i12')}</span><b>${esc(titleOf(next))}</b></a>` : `<a class="hn next" href="#/more/help?s=learn"><span class="xs">Done</span><b>Course complete 🎉</b></a>`}</div>`;
+  const head = `<p class="small"><a href="#/more/help?s=learn">${lucide('arrow-left', 'icon-svg i14')} Learn Finora</a> · <span class="muted">${esc(mod)} · Lesson ${i + 1} of ${ORDER.length}</span></p>`;
+  if (basic[slug]) {
+    const [, title, , paras, w, keys] = basic[slug];
+    root.innerHTML = `<div class="lesson">${head}<h1 style="margin-top:.5rem">${esc(title)}</h1>${paras.map(p => `<p class="lesson-p">${esc(p)}</p>`).join('')}${widget(w)}
+      ${keys.length ? `<section class="card lesson-keys"><p class="eyebrow" style="margin:0 0 .375rem">Remember</p><ul>${keys.map(k => `<li>${esc(k)}</li>`).join('')}</ul></section>` : ''}${nav}</div>`;
+    return bindWidget(root);
+  }
+  const [, , title, , intro, steps, qa] = bySlug[slug];
+  root.innerHTML = `<div class="lesson">${head}<h1 style="margin-top:.5rem">${esc(title)}</h1><p class="muted">${esc(intro)}</p>
+    ${steps.length ? `<section class="card"><ol class="help-steps">${steps.map(([t, d]) => `<li><b>${esc(t)}</b><p>${esc(d)}</p></li>`).join('')}</ol></section>` : ''}
+    ${qa.length ? `<p class="eyebrow pad">Questions</p><section class="card help">${qa.map(([q, a]) => `<details><summary><b>${esc(q)}</b></summary><p>${esc(a)}</p></details>`).join('')}</section>` : ''}${nav}</div>`;
+}
+
+/** A Help-center guide (FinBoom style): steps, then questions, then the other guides in its topic. */
+function article(root, [slug, group, title, sum, intro, steps, qa]) {
+  const same = A.filter(x => x[1] === group && x[0] !== slug);
+  root.innerHTML = `<p class="small"><a href="#/more/help?s=guides">${lucide('arrow-left', 'icon-svg i14')} Help center</a> · <span class="muted">${esc(G[group].name)}</span></p>
     <h1 style="margin-top:.5rem">${esc(title)}</h1><p class="muted">${esc(intro)}</p>
     ${steps.length ? `<section class="card"><ol class="help-steps">${steps.map(([t, d]) => `<li><b>${esc(t)}</b><p>${esc(d)}</p></li>`).join('')}</ol></section>` : ''}
     ${qa.length ? `<p class="eyebrow pad">Questions</p><section class="card help">${qa.map(([q, a]) => `<details><summary><b>${esc(q)}</b></summary><p>${esc(a)}</p></details>`).join('')}</section>` : ''}
-    <div class="row gap help-nav">${prev ? `<a class="btn ghost grow" href="#/more/help?a=${prev[0]}">${lucide('arrow-left', 'icon-svg i14')} ${esc(prev[2])}</a>` : ''}${next ? `<a class="btn grow" href="#/more/help?a=${next[0]}">${esc(next[2])} ${icon('chevr', 'icon-svg i14')}</a>` : `<a class="btn grow" href="#/more/help">Back to the help center</a>`}</div>`;
+    ${same.length ? `<p class="eyebrow pad">More in ${esc(G[group].name)}</p><section class="card">${same.map(x => `<a class="help-link" href="#/more/help?a=${x[0]}"><span>${esc(x[2])}</span>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}</section>` : ''}`;
 }

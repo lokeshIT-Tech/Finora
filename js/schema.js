@@ -1,7 +1,7 @@
 // Data structure of the Google Sheet the app creates. Bump SCHEMA_VERSION when columns change.
 export const SCHEMA_VERSION = 2;
 export const TABS = {
-  Transactions: ["id", "date", "type", "category", "description", "amount", "account_id", "to_account_id", "tags", "source", "recurring_id", "notes", "exclude_reports", "created_at", "updated_at"],
+  Transactions: ["id", "date", "type", "category", "description", "amount", "account_id", "to_account_id", "tags", "source", "recurring_id", "notes", "exclude_reports", "created_at", "updated_at", "to_amount"],
   Accounts: ["id", "name", "type", "bank", "last4", "opening_balance", "balance_as_of", "currency", "emergency_fund", "exclude_allocation", "is_default", "credit_limit", "archived", "notes", "created_at", "updated_at", "color", "icon"],
   Assets: ["id", "name", "category", "asset_type", "units", "avg_price", "bought_on", "invested", "current_value", "currency", "ticker", "account_id", "geography", "count_monthly_investment", "emergency_fund", "exclude_allocation", "interest_rate", "maturity_date", "counterparty", "expected_back", "realized_gain", "status", "tags", "notes", "created_at", "updated_at", "last_price", "price_at", "details", "isin"],
   Liabilities: ["id", "name", "type", "lender", "currency", "outstanding", "interest_rate", "emi", "start_date", "principal", "due_date", "first_emi_date", "account_id", "status", "notes", "created_at", "updated_at", "account_no", "collateral", "auto_track", "repayment", "min_due", "bill_date"],

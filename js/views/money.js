@@ -94,7 +94,9 @@ function filteredTx() {
     big: (a, b) => b.amount - a.amount, small: (a, b) => a.amount - b.amount }[tstate.sort];
   return list.sort(by);
 }
-const signed = t => t.type === 'Income' ? Number(t.amount) : t.type === 'Expense' ? -Number(t.amount) : 0;
+/** True when the selection bar was already on screen (so it doesn't slide in again on every tap). */
+export const barStill = (k, n) => { const was = window.__bulk === k; window.__bulk = n ? k : ''; return was; };
+const signed = t => t.type === 'Income' ? C.txINR(t) : t.type === 'Expense' ? -C.txINR(t) : 0;
 
 function transactions(root) {
   state.month = state.month || C.ym();
@@ -128,9 +130,9 @@ function transactions(root) {
         <div class="chips-line"><span class="cat-chip ${x.type === 'Income' ? 'g' : x.type === 'Transfer' ? 'b' : 'a'}">${lucide(catStyle(cat, x.type)[0], 'icon-svg i12')} ${esc(x.type === 'Transfer' ? 'Transfer' : cat)}</span>
           <span class="acc-chip">${accEmoji(x.account_id)} ${esc(accName(x.account_id))}${x.type === 'Transfer' ? ' → ' + esc(accName(x.to_account_id)) : ''}</span>
           <span class="xs muted">${new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${x.source === 'Recurring' ? ' · ↻' : ''}${x.exclude_reports ? ' · not in reports' : ''}</span></div></div>
-      <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${inr(x.amount, { full: true }).replace('−', '')}</b></div>`; }).join('')}</section>`
+      <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${C.txLabel(x, inr)}</b></div>`; }).join('')}</section>`
     : `<section class="card center"><p class="muted">No transactions in this period.</p></section>`}
-  ${tstate.sel.size ? `<div class="bulk-bar"><div><b>${tstate.sel.size} selected</b><span class="xs ${selSum >= 0 ? 'pos' : 'neg'}">${selSum >= 0 ? '+' : '−'}${inr(Math.abs(selSum), { full: true })}</span></div>
+  ${tstate.sel.size ? `<div class="bulk-bar ${barStill('tx', tstate.sel.size) ? 'still' : ''}"><div><b>${tstate.sel.size} selected</b><span class="xs ${selSum >= 0 ? 'pos' : 'neg'}">${selSum >= 0 ? '+' : '−'}${inr(Math.abs(selSum), { full: true })}</span></div>
     <button class="btn ghost small" data-bulk>${icon('more')} Actions</button><button class="btn ghost small danger-ic" data-bulkdel aria-label="Delete selected">${icon('x')}</button><button class="icon-btn" data-clear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
 
   root.onclick = async e => {
@@ -362,8 +364,8 @@ function insightList(t, left, exp, spends) {
     ? { tone: 'green', icon: 'bulb', html: `<b>${pct(r)} invested this period.</b> Keep it consistent and let compounding do the rest.` }
     : { tone: 'amber', icon: 'bulb', html: `<b>Only ${pct(r)} of income was invested.</b> Aim for 20% or more; an automatic SIP right after payday makes it easy.` }); }
   if (exp.length && t.spending) { const [c, v] = exp[0]; if (v / t.spending >= 0.4) out.push({ tone: 'amber', icon: 'alert', html: `<b>${esc(c)} is ${pct(v / t.spending)} of your spending.</b> Tap to see every ${esc(c)} entry.`, go: `#/money?type=Expense&category=${encodeURIComponent(c)}` }); }
-  const big = [...spends].sort((a, b) => b.amount - a.amount)[0];
-  if (big && t.spending && big.amount / t.spending >= 0.25) out.push({ tone: 'blue', icon: 'bulb', html: `<b>One expense made up ${pct(big.amount / t.spending)} of spending:</b> ${esc(big.description || C.categoryOf(big))}, ${inr(big.amount)}.` });
+  const big = [...spends].sort((a, b) => C.txINR(b) - C.txINR(a))[0];
+  if (big && t.spending && C.txINR(big) / t.spending >= 0.25) out.push({ tone: 'blue', icon: 'bulb', html: `<b>One expense made up ${pct(big.amount / t.spending)} of spending:</b> ${esc(big.description || C.categoryOf(big))}, ${inr(big.amount)}.` });
   return out;
 }
 function periodRange() {
@@ -388,8 +390,8 @@ function insights(root) {
   const exp = C.spendByCategory(txs), inc = C.incomeByCategory(txs.filter(x => x.type === 'Income'));
   const exE = new Set(S.categories('expense').filter(c => c.exempt).map(c => c.name));
   const spends = txs.filter(x => x.type === 'Expense' && !exE.has(C.categoryOf(x)));
-  const rec = spends.filter(x => x.source === 'Recurring').reduce((s, x) => s + Number(x.amount), 0);
-  const biggest = [...spends].sort((a, b) => b.amount - a.amount).slice(0, 5);
+  const rec = spends.filter(x => x.source === 'Recurring').reduce((s, x) => s + C.txINR(x), 0);
+  const biggest = [...spends].sort((a, b) => C.txINR(b) - C.txINR(a)).slice(0, 5);
   const life = C.spendByCategory(S.all('Transactions').filter(x => !x.exclude_reports));
   const left = t.income - t.spending - t.invested;
   const lastExp = [...S.all('Transactions')].filter(x => x.type === 'Expense').sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -418,7 +420,7 @@ function insights(root) {
     <div class="stat-grid"><div><b>${inr(rec)}</b><span class="small muted"> ${pct(t.spending ? rec / t.spending : 0)} recurring · ${inr(rec / n)}/mo</span></div>
       <div><b>${inr(t.spending - rec)}</b><span class="small muted"> ${pct(t.spending ? (t.spending - rec) / t.spending : 0)} one-off</span></div></div>
     ${recEntries.length ? `<p class="eyebrow pad">From your recurring entries</p>${recEntries.map(r => `<div class="kv small"><span>${esc(r.description)} <span class="muted">· ${esc(r.category)}</span></span><span>${inr(r.amount, { full: true })}</span></div>`).join('')}` : ''}</section>
-  <section class="card"><p class="eyebrow">Biggest single expenses</p>${biggest.length ? `<ul class="list">${biggest.map((x, i) => `<li data-tx="${x.id}"><span class="qi">${i + 1}</span><div class="grow"><b>${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${esc(C.categoryOf(x))} · ${niceDate(x.date)}</span></div><b>${inr(x.amount, { full: true })}</b></li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>
+  <section class="card"><p class="eyebrow">Biggest single expenses</p>${biggest.length ? `<ul class="list">${biggest.map((x, i) => `<li data-tx="${x.id}"><span class="qi">${i + 1}</span><div class="grow"><b>${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${esc(C.categoryOf(x))} · ${niceDate(x.date)}</span></div><b>${C.txLabel(x, inr)}</b></li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>
   <details class="card"><summary><b>Lifetime totals</b> <span class="muted small">Everything since you started, by category</span></summary>
     ${life.map(([c, v]) => `<div class="kv small"><span>${esc(c)}</span><span>${inr(v)}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</details>`;
   root.onchange = null;
@@ -436,9 +438,9 @@ function insights(root) {
     if (e.target.closest('[data-insn]')) { state.insIdx = (state.insIdx || 0) + 1; return insights(root); }
     const ig = e.target.closest('[data-ins-go]'); if (ig) { const g = ig.dataset.insGo; nav(g ? g : `#/money?type=All&category=&from=${from}&to=${to}`); return; }
     const cat = e.target.closest('[data-cat]')?.dataset.cat;
-    if (cat) { const list = txs.filter(x => C.categoryOf(x) === cat).sort((a, b) => b.date.localeCompare(a.date)), sum = list.reduce((s, x) => s + Number(x.amount), 0);
+    if (cat) { const list = txs.filter(x => C.categoryOf(x) === cat).sort((a, b) => b.date.localeCompare(a.date)), sum = list.reduce((s, x) => s + C.txINR(x), 0);
       return sheet(cat, `<p class="muted small">${esc(label)} · ${list.length} entr${list.length === 1 ? 'y' : 'ies'} · <b>${inr(sum, { full: true })}</b></p>
-        <section class="card p0">${list.map(x => `<div class="tx-row" data-tx="${x.id}"><div class="grow"><div class="truncate">${esc(x.description || cat)}</div><span class="xs muted">${niceDate(x.date)}${x.account_id ? ' · ' + esc(S.get('Accounts', x.account_id)?.name || '') : ''}</span></div><b>${inr(x.amount, { full: true })}</b></div>`).join('')}</section>`,
+        <section class="card p0">${list.map(x => `<div class="tx-row" data-tx="${x.id}"><div class="grow"><div class="truncate">${esc(x.description || cat)}</div><span class="xs muted">${niceDate(x.date)}${x.account_id ? ' · ' + esc(S.get('Accounts', x.account_id)?.name || '') : ''}</span></div><b>${C.txLabel(x, inr)}</b></div>`).join('')}</section>`,
         { onMount(el, close) { el.onclick = ev => { const id = ev.target.closest('[data-tx]')?.dataset.tx; if (id) { close(); setTimeout(() => openTxForm(S.get('Transactions', id)), 260); } }; } }); }
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) openTxForm(S.get('Transactions', tx));
   };

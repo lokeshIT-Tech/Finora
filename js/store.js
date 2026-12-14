@@ -84,7 +84,7 @@ export function settingJSON(key, fallback) { try { return JSON.parse(setting(key
 
 // ── Writing ─────────────────────────────────────────────────────────
 const prefix = { Transactions: 'tx', Accounts: 'ac', Assets: 'as', Liabilities: 'li', Goals: 'go', Recurring: 're', Budgets: 'bu',
-  Snapshots: 'sn', SipPlan: 'sp', Trades: 'tr', Categories: 'cat', Rules: 'ru' };
+  Snapshots: 'sn', SipPlan: 'sp', Trades: 'tr', Categories: 'cat', Rules: 'ru', Orders: 'or', GoalPlans: 'gp' };
 export const newId = tab => `${prefix[tab] || 'id'}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 function applyLocal(op) {
@@ -153,6 +153,13 @@ export function flush() {
         status.state = q.length ? 'saving' : 'synced'; status.error = null; status.lastSync = new Date();
       } catch (e) {
         status.state = e.auth ? 'auth' : navigator.onLine ? 'error' : 'offline'; status.error = e.message;
+        // A change the sheet keeps refusing (not a network or sign-in problem) must not block everything behind it:
+        // after 5 tries it is set aside (kept on this device, listed in Settings → Data) and the rest carries on.
+        if (!e.auth && navigator.onLine && e.status >= 400 && e.status < 500 && e.status !== 429) {
+          op.tries = (op.tries || 0) + 1; q = readQueue(); if (q[0]) { q[0].tries = op.tries; writeQueue(q); }
+          if (op.tries >= 5) { const bad = JSON.parse(localStorage.getItem(`mm_failed_${cid()}`) || '[]'); bad.push({ ...op, error: e.message, at: new Date().toISOString() });
+            localStorage.setItem(`mm_failed_${cid()}`, JSON.stringify(bad.slice(-50))); q = readQueue().slice(1); writeQueue(q); continue; }
+        }
         break;
       }
     }
@@ -162,6 +169,12 @@ export function flush() {
 }
 
 window.addEventListener('online', () => flush());
+// Back from the background, or a connection that came back without an 'online' event: keep trying every minute.
+setInterval(() => { if (navigator.onLine && backend && readQueue().length && !flushing) flush(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine && backend && readQueue().length) flush(); });
+/** Changes the sheet refused 5 times (kept on this device). */
+export const failedOps = () => { try { return JSON.parse(localStorage.getItem(`mm_failed_${cid()}`) || '[]'); } catch { return []; } };
+export function retryFailed() { const bad = failedOps(); if (!bad.length) return; localStorage.removeItem(`mm_failed_${cid()}`); writeQueue([...readQueue(), ...bad.map(({ error, at, tries, ...op }) => op)]); flush(); }
 
 export function clearLocal() {
   if (!backend) return;

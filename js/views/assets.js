@@ -314,7 +314,7 @@ function ordersCard(a) {
   const fund = SE.isFund(a);
   return `<section class="card"><p class="label" style="margin-bottom:.25rem">Processing</p><p class="xs muted" style="margin:0 0 .25rem">Waiting for the ${fund ? 'NAV' : 'closing price'} of the order date. They fill on their own, usually the next morning.</p>
     ${list.map(o => `<div class="ord-row"><div class="grow"><span class="cat-chip ${o.kind === 'sell' ? 'neg' : 'pos'}">${o.kind === 'sell' ? 'Sell' : 'Buy'}</span> <span class="chip-proc">Processing</span>
-      <div class="xs muted" style="margin-top:.25rem">${niceDate(o.date)} · ${Number(o.amount) ? inr(o.amount, { full: true }) : Number(o.units).toLocaleString('en-IN', { maximumFractionDigits: 4 }) + ' units'}${String(o.source || '').startsWith('rec:') ? ' · SIP' : ''}</div></div>
+      <div class="xs muted" style="margin-top:.25rem">${niceDate(o.date)} · ${Number(o.amount) ? inr(o.amount, { full: true }) : Number(o.units).toLocaleString('en-IN', { maximumFractionDigits: 4 }) + ' units'}${String(o.source || '').startsWith('rec:') ? ' · SIP' : ''}</div>${fund ? `<div class="xs amber" style="margin-top:.125rem">${SE.navWait(o.date).text}</div>` : ''}</div>
       <button class="btn small ghost" data-ofill="${o.id}">Enter ${fund ? 'NAV' : 'price'}</button><button class="icon-btn" data-ocancel="${o.id}" aria-label="Cancel order">${icon('x', 'icon-svg i14')}</button></div>`).join('')}</section>`;
 }
 async function deleteTrade(tr) {
@@ -394,7 +394,7 @@ export function renderAssetPage(root, id) {
     ${fxCard}
     <section class="card"><p class="label" style="margin-bottom:.75rem">Details</p><div class="det-grid">${det.map(([k, x]) => `<div><span class="micro">${esc(k)}</span><p>${esc(x)}</p></div>`).join('')}</div></section>
     ${!tradable && !trades.some(t => t.note !== 'Opening position') ? '' : `<section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">Trades</p>${trades.map(t => `<div class="tx-row ${t.tx ? '' : 'tap'}" ${t.tx ? '' : `data-trow="${t.id}"`}><div class="grow"><span class="cat-chip ${t.kind === 'sell' || t.kind === 'repay' ? 'a' : t.kind === 'dividend' ? 'g' : 'b'}">${esc(t.kind.toUpperCase())}</span> <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()}</span>${t.note === 'Opening position' ? ' <span class="xs muted">· first purchase</span>' : ''}
-        <div class="xs muted" style="margin-top:.25rem">${Number(t.units) ? `${Number(t.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} × ${priv(Number(t.price))}` : ''}${foreignA && Number(t.fx_rate) ? ` · ₹${Number(t.fx_rate).toFixed(2)}/${esc(a.currency)}` : ''}${t.note && t.note !== 'Opening position' ? (Number(t.units) ? ' · ' : '') + esc(t.note) : ''}${t.account_id && S.get('Accounts', t.account_id) ? ' · ' + esc(S.get('Accounts', t.account_id).name) : ''}${Number(t.gain) ? ` · <span class="${t.gain >= 0 ? 'pos' : 'neg'}">${inr(t.gain, { sign: true })} realised</span>` : ''}${t.kind === 'buy' && Number(t.units) && pxNow && !privacy.hidden ? (() => { const pl = Number(t.units) * pxNow - (Number(t.amount) || 0); return ` · <span class="${pl >= 0 ? 'pos' : 'neg'}" data-tip="These units at today's price minus what you paid">${pl >= 0 ? '+' : '−'}${foreignA ? `${esc(a.currency)} ${Math.abs(pl).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : inr(Math.abs(pl))} P&amp;L</span>`; })() : ''}</div></div>
+        <div class="xs muted" style="margin-top:.25rem">${[Number(t.units) ? `${Number(t.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} × ${priv(Number(t.price))}` : '', foreignA && Number(t.fx_rate) ? `₹${Number(t.fx_rate).toFixed(2)}/${esc(a.currency)}` : '', t.note && t.note !== 'Opening position' ? esc(t.note) : '', t.account_id && S.get('Accounts', t.account_id) ? esc(S.get('Accounts', t.account_id).name) : '', Number(t.gain) ? `<span class="${t.gain >= 0 ? 'pos' : 'neg'}">${inr(t.gain, { sign: true })} realised</span>` : '', t.kind === 'buy' && Number(t.units) && pxNow && !privacy.hidden ? (() => { const pl = Number(t.units) * pxNow - (Number(t.amount) || 0); return `<span class="${pl >= 0 ? 'pos' : 'neg'}" data-tip="These units at today's price minus what you paid">${pl >= 0 ? '+' : '−'}${foreignA ? `${esc(a.currency)} ${Math.abs(pl).toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : inr(Math.abs(pl))} P&amp;L</span>`; })() : ''].filter(Boolean).join(' · ')}</div></div>
         <span style="text-align:right"><b>${foreignA ? priv(Number(t.amount) || 0) : inr(t.amount, { full: true })}</b>${foreignA && !privacy.hidden ? `<span class="xs muted" style="display:block">${inr((Number(t.amount) || 0) * (Number(t.fx_rate) || C.fxRate(a.currency)), { full: true })}</span>` : ''}</span>${t.tx ? '' : `<button class="icon-btn" data-trade="${t.id}" aria-label="Trade actions">${icon('more')}</button>`}</div>`).join('') || '<p class="xs muted" style="padding:0 1rem 1rem">No trades yet.</p>'}</section>`}
 `;
   root.onclick = async e => {
@@ -514,6 +514,7 @@ function tradeDetail(a, tr) {
 function editTrade(tr) {
   if (!tr) return;
   const a = S.get('Assets', tr.asset_id), isBuy = tr.kind === 'buy';
+  if (tr.kind === 'dividend' && a) return dividendForm(a, tr);   // amount, date, rate and account can all change
   sheet('Edit trade', `<form class="form" id="et"><p class="small muted" style="margin-top:0">${esc(tr.kind.toUpperCase())} · ${esc(a?.name || '')}</p>
     ${isBuy && Number(tr.units) ? `<label>Units<input name="units" type="number" step="any" value="${tr.units}"></label>` : ''}
     ${isBuy ? `<label>Total amount${a?.currency && a.currency !== 'INR' ? ` (${esc(a.currency)})` : ''}<input name="amount" type="number" step="any" value="${tr.amount}"></label>` : ''}
@@ -533,14 +534,35 @@ function editTrade(tr) {
   } });
 }
 
-function dividendForm(a) {
-  sheet('Record dividend', `<p class="page-sub center" style="margin-top:-.25rem">${esc(a.name)}</p><form class="form" id="df"><label>Amount received<input name="amount" type="number" step="any" required placeholder="0"></label>
-    <label>Credited to (optional)<select name="acc">${options(C.activeAccounts().map(x => [x.id, x.name]), '', { blank: 'No cash account' })}</select></label><label>Date<input name="date" type="date" value="${C.today()}"></label>
-    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Record dividend</button></div></form>`, { onMount(el, close) {
-    el.querySelector('#df').onsubmit = e => { e.preventDefault(); const f = e.target, amt = Number(f.amount.value); if (!(amt > 0)) return;
-      let txId = ''; if (f.acc.value) txId = S.add('Transactions', { date: f.date.value, type: 'Income', amount: amt, account_id: f.acc.value, category: 'Dividend', description: `Dividend · ${a.name}`, tags: `asset:${a.id}` }).id;
-      S.add('Trades', { asset_id: a.id, date: f.date.value, kind: 'dividend', amount: amt, account_id: f.acc.value, note: '', tx_id: txId });
-      S.update('Assets', a.id, { realized_gain: (Number(a.realized_gain) || 0) + amt }); close(); toast('Dividend recorded'); };
+function dividendForm(a, tr = null) {
+  // Amount in the holding's own currency (USD for Apple); the rate turns it into rupees, and the account gets it in its own currency.
+  const foreign = a.currency && a.currency !== 'INR', tx = tr?.tx_id && S.get('Transactions', tr.tx_id);
+  sheet(tr ? 'Edit dividend' : 'Record dividend', `<form class="form" id="df">
+    <label>Amount received${foreign ? ` (${esc(a.currency)})` : ''}<input name="amount" type="number" step="any" inputmode="decimal" required placeholder="0" value="${tr ? esc(tr.amount) : ''}"></label>
+    <label>Date<input name="date" type="date" value="${tr?.date || C.today()}" max="${C.today()}"></label>
+    ${foreign ? `<div class="fx-box"><div class="row between"><b class="small">Exchange rate</b><span class="xs muted" id="fx-src">${tr ? 'saved rate' : 'on this date'}</span></div>
+      <label class="amt-in" style="margin-top:.5rem"><span class="nowrap">1 ${esc(a.currency)} = ₹</span><input name="fx" inputmode="decimal" value="${Number(tr?.fx_rate) || C.fxRate(a.currency)}" aria-label="Exchange rate"></label>
+      <p class="xs muted" id="fx-inr" style="margin:.375rem 0 0"></p></div>` : ''}
+    <label>Credited to<select name="acc">${options(C.activeAccounts().map(x => [x.id, `${x.name}${x.currency && x.currency !== 'INR' ? ` (${x.currency})` : ''}`]), tr?.account_id || '', { blank: 'No bank account' })}</select></label>
+    <p class="xs muted" id="df-acc" style="margin:-.25rem 0 .5rem"></p>
+    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${tr ? 'Save' : 'Record dividend'}</button></div></form>`, { sub: a.name, onMount(el, close) {
+    const f = el.querySelector('#df'); let fxEdited = !!tr;
+    const rate = () => foreign ? Number(f.fx.value) || C.fxRate(a.currency) : 1;
+    const inAcc = () => { const acc = S.get('Accounts', f.acc.value), ac = acc?.currency || 'INR', amt = Number(f.amount.value) || 0; return { ac, v: Math.round(amt * rate() / C.fxRate(ac) * 100) / 100 }; };
+    const info = () => { const amt = Number(f.amount.value) || 0;
+      if (foreign) el.querySelector('#fx-inr').textContent = amt ? `${a.currency} ${amt.toLocaleString('en-IN', { maximumFractionDigits: 2 })} × ₹${rate()} = ${inr(amt * rate(), { full: true })}` : '';
+      const { ac, v } = inAcc(); el.querySelector('#df-acc').textContent = f.acc.value && amt ? `Adds ${ac === 'INR' ? inr(v, { full: true }) : `${ac} ${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`} to ${S.get('Accounts', f.acc.value).name}, and ${inr(amt * rate(), { full: true })} to income.` : ''; };
+    const fxLoad = async () => { if (!foreign || fxEdited) return; try { const v = await PX.fxOn(a.currency, f.date.value); if (!fxEdited) { f.fx.value = Math.round(v * 100) / 100; el.querySelector('#fx-src').textContent = `on ${niceDate(f.date.value)}`; info(); } } catch { } };
+    f.fx?.addEventListener('input', () => { fxEdited = true; el.querySelector('#fx-src').textContent = 'your rate'; info(); });
+    f.date.addEventListener('change', fxLoad); f.addEventListener('input', info); f.addEventListener('change', info); info(); fxLoad();
+    f.onsubmit = e => { e.preventDefault(); const amt = Number(f.amount.value); if (!(amt > 0)) return toast('Enter the amount', 'err');
+      const { v } = inAcc(), row = { date: f.date.value, type: 'Income', amount: v, account_id: f.acc.value, category: 'Dividend', description: `Dividend · ${a.name}`, tags: `asset:${a.id}` };
+      let txId = tr?.tx_id || '';
+      if (tx && f.acc.value) S.update('Transactions', tx.id, row); else if (tx) { S.remove('Transactions', tx.id); txId = ''; } else if (f.acc.value) txId = S.add('Transactions', row).id;
+      const t = { date: f.date.value, kind: 'dividend', amount: amt, account_id: f.acc.value, tx_id: txId, fx_rate: foreign ? rate() : '' };
+      const rg = (Number(a.realized_gain) || 0) + amt - (tr ? Number(tr.amount) || 0 : 0);
+      if (tr) S.update('Trades', tr.id, t); else S.add('Trades', { asset_id: a.id, note: '', ...t });
+      S.update('Assets', a.id, { realized_gain: rg }); close(); toast(tr ? 'Dividend updated' : 'Dividend recorded'); };
   } });
 }
 
@@ -616,7 +638,7 @@ export function renderAssets(el, cls) {
             <span class="a-val"><b>${inr(av)}</b><span class="xs ${loan ? 'muted' : av - ai >= 0 ? 'pos' : 'neg'}">${loan ? pct(ai ? 1 - av / ai : 0) + ' repaid' : pctTxt(av, ai)}</span></span><button class="icon-btn" data-amenu="${a.id}" aria-label="More">${icon('more')}</button></div>`; }).join('')}</div>` : ''}</section>`; }).join('')}
   ${!list.length ? `<section class="card center"><p class="big-icon">📈</p><b>Add your first asset</b><p class="muted">Investments, savings, property, gold, crypto. Anything you own counts toward your net worth.</p><button class="btn" data-add>Add asset</button></section>` : ''}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Past holdings</p><section class="a-table">${closed.map(a => `<div class="a-trow" data-asset="${a.id}"><span class="grow muted a-name">${esc(a.name)}</span><span class="${a.realized_gain >= 0 ? 'pos' : 'neg'} small">${inr(a.realized_gain, { sign: true })} realised</span></div>`).join('')}</section>` : ''}
-  ${state.sel.size ? `<div class="bulk-bar abulk"><span class="small" style="font-weight:500">${state.sel.size} selected</span><button class="hbtn" data-btag aria-label="Add tags">${lucide('tag', 'icon-svg i16')}</button><button class="hbtn" data-bcls aria-label="Change asset class">${lucide('layout-grid', 'icon-svg i16')}</button>
+  ${state.sel.size ? `<div class="bulk-bar abulk ${(() => { const was = window.__bulk === 'as'; window.__bulk = 'as'; return was; })() ? 'still' : ''}"><span class="small" style="font-weight:500">${state.sel.size} selected</span><button class="hbtn" data-btag aria-label="Add tags">${lucide('tag', 'icon-svg i16')}</button><button class="hbtn" data-bcls aria-label="Change asset class">${lucide('layout-grid', 'icon-svg i16')}</button>
     <button class="hbtn" data-bmore aria-label="More actions">${icon('more', 'icon-svg i16')}</button><button class="hbtn danger" data-bdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-bclear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
   el.onclick = async e => {
     const ck = e.target.closest('[data-check]');

@@ -88,7 +88,7 @@ function insights(el) {
 function allocation(el, view) {
   const sub = [['asset', 'Asset allocation'], ['geography', 'Geography'], ['sip', 'Monthly SIP plan']];
   const short = { asset: 'Allocation', geography: 'Geography', sip: 'SIP' };
-  el.innerHTML = `<div class="seg">${sub.map(([k]) => `<button data-v="${k}" class="${k === view ? 'on' : ''}">${short[k]}</button>`).join('')}</div><div id="av"></div>`;
+  el.innerHTML = `<div class="seg" data-swipe>${sub.map(([k]) => `<button data-v="${k}" class="${k === view ? 'on' : ''}">${short[k]}</button>`).join('')}</div><div id="av"></div>`;
   el.querySelector('.seg').onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) nav(`#/wealth?tab=allocation&view=${v}`, { replace: true }); };
   ({ asset: allocTabs, geography, sip })[view](el.querySelector('#av'));
 }
@@ -406,7 +406,7 @@ function sip(el) {
           ${Number(r.p.step_pct) ? `<div><span class="micro">Step-up</span><p>+${r.p.step_pct}% on ${niceDate(SE.nextStep(r.p))}</p></div>` : ''}
           ${val && val.put ? `<div><span class="micro">Through this SIP</span><p>${inr(val.put)} → <b class="${val.now >= val.put ? 'pos' : 'neg'}">${inr(val.now)}</b></p></div><div><span class="micro">Units bought</span><p>${val.u.toFixed(3)}</p></div>` : ''}</div>
         ${r.asset ? `<p class="micro" style="margin-top:.875rem">Instalments</p>${r.hist.length ? `<div class="sip-inst">${r.hist.slice(0, 8).map(t => `<div class="row between small"><span>${niceDate(t.date)}</span><span>${inr(Number(t.amount) || 0, { full: true })}</span>
-            <span class="xs ${t.state === 'processing' ? 'amber' : 'muted'}">${t.state === 'processing' ? 'Processing · NAV not out yet' : `${Number(t.units).toFixed(3)} u @ ₹${(Number(t.amount) / Number(t.units)).toFixed(2)}${t.nav_date && t.nav_date !== t.date ? ` (${niceDate(t.nav_date).replace(/ \d{4}$/, '')} NAV)` : ''}`}</span></div>`).join('')}</div>`
+            <span class="xs ${t.state === 'processing' ? 'amber' : 'muted'}">${t.state === 'processing' ? 'Processing · ' + SE.navWait(t.date).text.replace('Waiting for ', 'waits for ') : `${Number(t.units).toFixed(3)} u @ ₹${(Number(t.amount) / Number(t.units)).toFixed(2)}${t.nav_date && t.nav_date !== t.date ? ` (${niceDate(t.nav_date).replace(/ \d{4}$/, '')} NAV)` : ''}`}</span></div>`).join('')}</div>`
           : '<p class="xs muted">None yet. The first one is placed on the next SIP date.</p>'}` : ''}
         ${r.p.notes ? `<p class="small muted">${esc(r.p.notes)}</p>` : ''}
         <div class="row gap wrap" style="margin-top:.75rem">${cur && r.did < r.planned * 0.95 ? `<button class="btn small" data-sippay="${r.p.id}">Record payment</button>` : ''}<button class="btn ghost small" data-sipedit="${r.p.id}">${icon('pencil', 'icon-svg i12')} Edit</button></div></div>` : ''}</div>`; }).join('')}</section>`
@@ -533,7 +533,7 @@ function snapshots(el) {
         f.onsubmit = ev => { ev.preventDefault(); const A = Number(f.a.value) || 0, L = Number(f.l.value) || 0;
           if (S.all('Snapshots').some(x => x.date === f.date.value)) return toast('There is already a snapshot on that date', 'err');
           S.add('Snapshots', { date: f.date.value, net_worth: A - L, total_assets: A, total_liabilities: L, breakdown: '', note: f.note.value.trim() }); close(); toast('Past entry added'); }; } });
-    if ('auto' in ds) return menu(t, ['Off', 'Weekly', 'Biweekly', 'Monthly'].map(k => ({ label: { Off: 'Off', Weekly: 'Weekly · every Monday', Biweekly: 'Biweekly · alternate Mondays', Monthly: 'Monthly · 1st of the month' }[k],
+    if ('auto' in ds) return menu(t, ['Off', 'Daily', 'Weekly', 'Biweekly', 'Monthly', 'Quarterly', 'Yearly'].map(k => ({ label: { Off: 'Off', Daily: 'Daily', Weekly: 'Weekly · every Monday', Biweekly: 'Every 2 weeks · alternate Mondays', Monthly: 'Monthly · 1st of the month', Quarterly: 'Quarterly · 1 Jan, Apr, Jul, Oct', Yearly: 'Yearly · 1 January' }[k],
       icon: sched === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { S.setSetting('auto_snapshot', k); toast(k === 'Off' ? 'Auto snapshot off' : `Snapshots will be taken ${k.toLowerCase()} when you open the app`); } })));
     if (ds.sn) { snapUI.open = snapUI.open === ds.sn ? null : ds.sn; snapUI.tab = 'items'; return snapshots(el); }
     if (ds.stab) { snapUI.tab = ds.stab; return snapshots(el); }
@@ -544,11 +544,22 @@ function snapshots(el) {
   };
 }
 
-/** Takes a snapshot on schedule (Weekly / Biweekly / Monthly) when the app opens. */
+/** The latest scheduled snapshot date on or before `today`: Daily, Weekly (Mondays), Biweekly (alternate Mondays),
+ *  Monthly (1st), Quarterly (1 Jan / Apr / Jul / Oct), Yearly (1 Jan). */
+export function lastSnapDue(k, today = C.today()) {
+  const d = new Date(today + 'T00:00:00Z'), iso = x => x.toISOString().slice(0, 10);
+  if (k === 'Daily') return today;
+  if (k === 'Weekly' || k === 'Biweekly') { d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));            // this week's Monday
+    if (k === 'Biweekly' && Math.round((d - Date.UTC(2026, 0, 5)) / 6048e5) % 2) d.setUTCDate(d.getUTCDate() - 7);  // alternate Mondays from 5 Jan 2026
+    return iso(d); }
+  if (k === 'Monthly') return today.slice(0, 8) + '01';
+  if (k === 'Quarterly') return `${today.slice(0, 4)}-${String(Math.floor((Number(today.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, '0')}-01`;
+  if (k === 'Yearly') return today.slice(0, 4) + '-01-01';
+  return null;
+}
+/** Takes a snapshot when one is due on the schedule (on the date, or the first time the app opens after it). */
 export function autoSnapshot() {
   const k = S.setting('auto_snapshot'); if (!k || k === 'Off') return;
-  const last = C.snapshots().at(-1), today = new Date(C.today());
-  const gap = last ? (today - new Date(last.date)) / 864e5 : Infinity;
-  const due = k === 'Monthly' ? (!last || last.date.slice(0, 7) < C.today().slice(0, 7)) : gap >= (k === 'Weekly' ? 7 : 14);
-  if (due) { takeSnapshot('Auto snapshot', { silent: true }); }
+  const due = lastSnapDue(k), last = C.snapshots().at(-1);
+  if (due && (!last || last.date < due)) takeSnapshot('Auto snapshot', { silent: true });
 }

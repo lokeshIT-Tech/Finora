@@ -6,7 +6,7 @@ import * as C from '../calc.js';
 import { inr, esc, toast, options } from '../ui.js';
 import { icon } from '../icons.js';
 
-const ui = { tab: 'assets', aMode: 'broker', update: true, broker: 'Zerodha', defCls: 'Stocks & Equity', tMode: 'bank', bank: 'HDFC Bank', preview: null };
+const ui = { market: 'IN', tab: 'assets', aMode: 'broker', update: true, broker: 'Zerodha', defCls: 'Stocks & Equity', tMode: 'bank', bank: 'HDFC Bank', preview: null };
 
 const TILE = { Zerodha: ['#387ed1', 'Z'], Groww: ['#00d09c', 'G'], INDmoney: ['#000', 'IN'], Upstox: ['#6b2fa0', 'U'], 'ICICI Direct': ['#f37021', 'I'], CDSL: ['#0b4ea2', 'C'], 'Angel One': ['#e63946', 'A'],
   '5paisa': ['#0072bc', '5p'], Kuvera: ['#7b2ff7', 'K'], 'CAMS / KFintech': ['#1a6e8e', 'CAS'], Dhan: ['#d38c02', 'd'], 'Kotak Neo': ['#ed232a', 'K'], 'HDFC Securities': ['#004c8f', 'H'], Vested: ['#1abc9c', 'V'], 'Interactive Brokers': ['#d81b1b', 'IB'], 'Other / generic': ['#55514b', '•'],
@@ -24,7 +24,7 @@ const BROKERS = {
   'ICICI Direct': [['icicidirect.com → Portfolio → Equity (or Mutual Funds)', 'Use the Download / Export option', 'Save as Excel or CSV'], ''],
   'HDFC Securities': [['hdfcsec.com → Portfolio → Holdings', 'Export to Excel'], ''],
   Kuvera: [['kuvera.in → Portfolio', 'Use Download / Export on the holdings list'], 'If your account has no export, download a CAS from mfcentral.com instead.'],
-  INDmoney: [['INDmoney app → Investments → Stocks or Mutual funds', '⋯ menu → Export holdings'], ''],
+  INDmoney: [['Indian stocks & funds: INDmoney app → Investments → Stocks or Mutual funds → ⋯ → Export holdings', 'US stocks: INDmoney → US Stocks → ⋯ → Export / Reports', 'Pick "US stocks" above for the US file so values are read in $'], ''],
   '5paisa': [['5paisa → Portfolio → Holdings', 'Download'], ''],
   'Kotak Neo': [['Kotak Neo → Portfolio → Holdings', 'Download (CSV)'], ''],
   Vested: [['Vested → Portfolio', 'Download holdings (CSV)'], 'Values are in USD — we keep the currency and convert with live rates.'],
@@ -115,7 +115,7 @@ function findHeader(rows, keys) {
 const pick = (hs, ...alts) => { for (const a of alts) { const i = hs.findIndex(h => h === a); if (i >= 0) return i; } for (const a of alts) { const i = hs.findIndex(h => h.startsWith(a)); if (i >= 0) return i; } return -1; };
 
 // ── Asset parsing ───────────────────────────────────────────────────
-const A_NAME = ['instrument', 'symbol', 'stock', 'scrip name', 'scrip', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
+const A_NAME = ['instrument', 'symbol', 'ticker', 'stock', 'scrip name', 'scrip', 'stock name', 'scheme name', 'scheme', 'fund name', 'security name', 'security', 'company name', 'company', 'trading symbol', 'tradingsymbol', 'name', 'asset name', 'fund'];
 const A_QTY = ['qty', 'quantity', 'quantity available', 'available qty', 'total quantity', 'net qty', 'position', 'units', 'balance units', 'shares', 'no of shares', 'holding quantity', 'free quantity'];
 const A_AVG = ['avg cost', 'average price', 'avg price', 'average buy price', 'average cost', 'buy avg', 'buy average', 'avg buy price', 'purchase nav', 'avg nav', 'average nav', 'avg trading price', 'purchase price', 'price per unit'];
 const A_INV = ['invested', 'invested value', 'buy value', 'invested amount', 'cost value', 'total investment', 'purchase value', 'investment value', 'amount invested', 'total invested', 'cost basis', 'cost'];
@@ -123,6 +123,9 @@ const A_CUR = ['cur val', 'current value', 'closing value', 'market value', 'pre
 const A_LTP = ['ltp', 'closing price', 'previous closing price', 'prev close', 'current price', 'nav', 'last price', 'market price', 'current nav', 'close price', 'cmp', 'last traded price', 'mark price', 'close'];
 // Platforms whose exports are in another currency when the file has no currency column.
 const BROKER_CCY = { Vested: 'USD', 'Interactive Brokers': 'USD' };
+// Brokers with both Indian and US accounts (INDmoney, Groww…): which side the file is from. A "($)" in the headers settles it anyway.
+const TWO_MARKETS = new Set(['INDmoney', 'Groww', 'Dhan']);
+const fileCcy = hdr => /\(\$\)|usd/i.test(hdr.join(' ')) ? 'USD' : TWO_MARKETS.has(ui.broker) ? (ui.market === 'US' ? 'USD' : 'INR') : BROKER_CCY[ui.broker] || 'INR';
 const GEO = c => ({ INR: 'India', USD: 'USA', GBP: 'UK', EUR: 'Europe', JPY: 'Japan', HKD: 'Hong Kong', SGD: 'Singapore', CAD: 'Canada', AUD: 'Australia', CNY: 'China', TWD: 'Taiwan' }[c] || 'Global');
 function parseAssets(rows, defCls) {
   const hi = findHeader(rows, [A_NAME, A_QTY, A_AVG, A_INV, A_CUR, A_LTP, ['isin']]);
@@ -150,7 +153,7 @@ function parseAssets(rows, defCls) {
     else if (DEF_CLASS[cv] || DEF_CLASS[tv]) [cat, type] = DEF_CLASS[cv] || DEF_CLASS[tv];
     else [cat, type] = guessClass(name, isin, hint, fundFile, [cat, type]);
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
-      last_price: ltp || '', currency: c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : (BROKER_CCY[ui.broker] || 'INR'), bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
+      last_price: ltp || '', currency: c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : fileCcy(rows[hi].map(String)), bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
       ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '', isin: /^IN[EF]/i.test(isin) ? isin.toUpperCase() : '' });
   }
@@ -185,7 +188,7 @@ const TRADEBOOKS = {
   'ICICI Direct': [['icicidirect.com → Portfolio & Reports', 'Trade book (Equity) or Transaction statement (MF)', 'Download Excel / CSV']],
   'HDFC Securities': [['hdfcsec.com → Reports', 'Trade book / Transaction statement', 'Download Excel']],
   Kuvera: [['kuvera.in → Portfolio → Transactions', 'Download / Export']],
-  INDmoney: [['INDmoney → Investments → Stocks or Mutual funds', 'Transactions → Export']],
+  INDmoney: [['Indian stocks & funds: INDmoney → Investments → Stocks or Mutual funds → Transactions → Export', 'US stocks: INDmoney → US Stocks → Reports → Trades report (Excel)', 'Pick "US stocks" above for the US file: prices are in $ and each ticker (VOO, AAPL…) gets its live NASDAQ / NYSE price']],
   '5paisa': [['5paisa → Reports → Trade book', 'Download Excel']],
   'Kotak Neo': [['Kotak Neo → Reports → Trade book / Transaction statement', 'Download']],
   Vested: [['Vested → Account → Statements / Transactions', 'Download CSV'], 'US trades are in USD — the currency is kept and converted.'],
@@ -201,15 +204,16 @@ const TRADEBOOK = TRADEBOOKS.Zerodha;
  *  Date · (Exchange rate) · Invested amount · Units · Price — buys as negative amounts, no buy/sell column needed. */
 function parseTrades(rows, sheetName = '') {
   const keys = [['trade date', 'date', 'order execution time', 'transaction date', 'trade_date', 'execution date and time', 'execution date', 'order date', 'trade time'], ['trade type', 'type', 'buy sell', 'transaction type', 'side', 'action', 'order type', 'transaction description', 'transaction'], ['quantity', 'qty', 'units', 'shares'],
-    ['price', 'nav', 'trade price', 'rate', 'average price', 'execution price', 'share price', 'price per unit', 'share price unit'], ['symbol', 'tradingsymbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'company', 'instrument', 'security name', 'name', 'scrip']];
+    ['price', 'nav', 'trade price', 'rate', 'average price', 'execution price', 'share price', 'price per unit', 'share price unit'], ['symbol', 'ticker', 'tradingsymbol', 'stock name', 'scheme name', 'scheme', 'fund name', 'company', 'instrument', 'security name', 'name', 'scrip']];
   const hi = findHeader(rows, keys); if (hi < 0) throw new Error('Couldn\'t find trade columns. A tradebook needs date, buy/sell, quantity and price.');
   const hs = rows[hi].map(norm);
   const c = { date: pick(hs, ...keys[0]), side: pick(hs, ...keys[1]), qty: pick(hs, ...keys[2]), price: pick(hs, ...keys[3]), name: pick(hs, ...keys[4]), isin: pick(hs, 'isin'), amt: pick(hs, 'amount', 'value', 'trade value', 'invested amount', 'investment amount'),
-    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series'), st: pick(hs, 'order status', 'status'), ccy: pick(hs, 'currency'), fx: pick(hs, 'exchange rate', 'fx rate', 'conversion rate', 'exchange rate inr') };
+    id: pick(hs, 'trade id', 'trade_id', 'order id'), seg: pick(hs, 'segment', 'instrument type', 'series'), st: pick(hs, 'order status', 'status'), ccy: pick(hs, 'currency'), fee: pick(hs, 'commission', 'charges', 'brokerage', 'total charges', 'fees'), fx: pick(hs, 'exchange rate', 'fx rate', 'conversion rate', 'exchange rate inr') };
   if (c.date < 0 || c.qty < 0) throw new Error('Need at least a date and a quantity (units) column.');
   // No name column: the holding's name is the title above the table (first cell), else the tab name.
   const title = c.name < 0 ? (rows.slice(0, hi).flat().find(x => String(x ?? '').trim() && !/^\d/.test(String(x))) || sheetName) : '';
   if (c.name < 0 && !title) throw new Error('Need a name column (or the holding\'s name above the table).');
+  const dflCcy = fileCcy(rows[hi].map(String));
   const amtSigned = c.amt >= 0 && rows.slice(hi + 1, hi + 30).some(r => num(r[c.amt]) < 0);   // buys written as negative amounts
   const out = [];
   for (const r of rows.slice(hi + 1)) {
@@ -221,9 +225,9 @@ function parseTrades(rows, sheetName = '') {
     const kind = /^(b|buy|purchase|sip|bought|switch in|subscription)/.test(side) ? 'buy' : /^(s|sell|sold|redemption|redeem|switch out)/.test(side) ? 'sell' : null; if (!kind) continue;
     const q = Math.abs(num(r[c.qty])); let p = c.price >= 0 ? num(r[c.price]) : 0; const amt = c.amt >= 0 ? Math.abs(num(r[c.amt])) : 0; if (!p && amt && q) p = amt / q;
     const date = toIsoDate(r[c.date]); if (!q || !p || !date) continue;
-    const ccy = c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : c.fx >= 0 && num(r[c.fx]) > 1 ? 'USD' : (BROKER_CCY[ui.broker] || 'INR');
+    const ccy = c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : c.fx >= 0 && num(r[c.fx]) > 1 ? 'USD' : dflCcy;
     out.push({ name, isin: c.isin >= 0 && /^IN[EF]/i.test(String(r[c.isin])) ? String(r[c.isin]).trim().toUpperCase() : '', kind, units: q, price: p, date, tid: c.id >= 0 ? String(r[c.id] ?? '').trim() : '', seg: c.seg >= 0 ? String(r[c.seg] ?? '') : '',
-      ccy, fx: c.fx >= 0 ? Math.abs(num(r[c.fx])) || '' : '' });
+      ccy, fx: c.fx >= 0 ? Math.abs(num(r[c.fx])) || '' : '', fee: c.fee >= 0 ? Math.abs(num(r[c.fee])) || 0 : 0 });
   }
   return out;
 }
@@ -314,7 +318,7 @@ export async function render(root) {
       <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
       <section class="icard"><b>Upload tradebook</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 5,000 trades')}</div>
         <p class="xs muted" style="margin:0 0 .875rem">We read the date, buy/sell, quantity and price (or NAV) columns, so any broker's trade or transaction report works.</p>
-        <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', TRADEBOOKS, ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}</div>
+        <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', TRADEBOOKS, ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}${TWO_MARKETS.has(ui.broker) ? `<div style="margin-top:.875rem">${seg([['IN', 'Indian stocks & funds'], ['US', 'US stocks']], ui.market, 'mk', 'small')}</div>` : ''}</div>
         <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get the trade history from ${esc(ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}?</summary>${guide(TRADEBOOKS[ui.broker] || TRADEBOOK)}</details></section>`;
     else body = `${ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
         : '<div class="inote plain"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>'}
@@ -322,7 +326,7 @@ export async function render(root) {
       <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
       ${ui.aMode === 'broker' ? `<section class="icard"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
           <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
-          <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', BROKERS, ui.broker)}</div>
+          <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', BROKERS, ui.broker)}${TWO_MARKETS.has(ui.broker) ? `<div style="margin-top:.875rem">${seg([['IN', 'Indian stocks & funds'], ['US', 'US stocks']], ui.market, 'mk', 'small')}</div>` : ''}</div>
           <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.broker)}?</summary>${guide(BROKERS[ui.broker])}</details></section>`
       : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">Download our CSV template with example entries, fill it in, and upload it below.</p>
           <button class="btn ghost" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
@@ -354,10 +358,11 @@ export async function render(root) {
   const go = () => render(root);
   root.onclick = e => {
     const pk = e.target.closest('[data-pick]'); if (pk) return pickBrand(pk, pk.dataset.pick === 'broker' ? (ui.aMode === 'trades' ? TRADEBOOKS : BROKERS) : BANKS, pk.dataset.pick === 'broker' ? ui.broker : ui.bank, v => { ui[pk.dataset.pick] = v; go(); });
-    const t = e.target.closest('[data-tab],[data-am],[data-up],[data-tm],[data-tpl],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
+    const t = e.target.closest('[data-tab],[data-am],[data-mk],[data-up],[data-tm],[data-tpl],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
     const d = t.dataset;
     if (d.tab) { ui.tab = d.tab; ui.preview = null; return go(); }
     if (d.am) { ui.aMode = d.am; return go(); }
+    if (d.mk) { ui.market = d.mk; return go(); }
     if (d.up) { ui.update = d.up === '1'; return go(); }
     if (d.tm) { ui.tMode = d.tm; return go(); }
     if ('tpl' in d) return download('finora-assets-template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\nHDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,\nParag Parikh Flexi Cap Fund - Direct Growth,Equity,Equity Mutual Fund,250.5,62.4,15631,19200,INR,2023-06-01,,,\nSBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,\nGold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K\nPPF,Debt,PPF,,,250000,312000,INR,2019-04-01,7.1,2034-03-31,\n');
@@ -420,12 +425,14 @@ function findExisting(r, live) {
   if (r.isin) { const a = live.find(x => x.isin && x.isin.toUpperCase() === r.isin); if (a) return a; }
   const t = tokens(r.name); if (!t.length) return null;
   const sym = r.name.toUpperCase();
+  const byTicker = /^[A-Z0-9.&-]{1,12}$/.test(sym) && live.find(a => a.ticker && a.ticker.toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO)$/, '') === sym); if (byTicker) return byTicker;   // VOO ↔ NYSEARCA:VOO
   const initials = n => tokens(n).map(w => w[0]).join('');
   return live.find(a => normName(a.name) === t.join(' '))
     || (t.length === 1 && t[0].length >= 3 ? live.find(a => initials(a.name) === t[0] && tokens(a.name).length >= 3) : null)           // TSMC ↔ Taiwan Semiconductor Manufacturing Company
     || (live.find(a => { const u = tokens(a.name); return u.length === 1 && u[0].length >= 3 && initials(r.name) === u[0] && t.length >= 3; })) || live.find(a => a.ticker && a.ticker.toUpperCase().replace(/^.*:/, '').replace(/\.(NS|BO)$/, '') === sym)
     || live.find(a => { const u = tokens(a.name); if (u.length < 2 || t.length < 2) return false; const [s1, s2] = u.length <= t.length ? [u, t] : [t, u]; return s1.every(w => s2.includes(w)) && a.category === r.category; }) || null;
 }
+async function usList() { try { const r = await fetch('data/us.json'); return Object.fromEntries((await r.json()).map(x => [x[0], x])); } catch { return null; } }
 async function handle(file, go) {
   ui.busy = `Reading ${file.name}…`; ui.err = ''; go();
   try {
@@ -436,7 +443,7 @@ async function handle(file, go) {
       for (const sh of sheets) { try { trades.push(...parseTrades(sh.rows, sh.name)); } catch (e) { errs.push(`${sh.name}: ${e.message}`); } }
       if (!trades.length) throw new Error(errs[0] || 'No buy or sell trades found in that file.');
       if (trades.length > 5000) throw new Error('That file has more than 5,000 trades. Import one year at a time.');
-      ui.preview = { kind: 'trades', file: file.name, rows: planTrades(trades), n: trades.length };
+      ui.preview = { kind: 'trades', file: file.name, rows: planTrades(trades), n: trades.length, us: trades.some(t => t.ccy === 'USD') ? await usList() : null };
     } else if (ui.tab === 'assets') {
       let list = [], errs = [];
       for (const sh of sheets) { try { list.push(...parseAssets(sh.rows, ui.aMode === 'standard' ? ui.defCls : 'Stocks & Equity').rows.map(r => ({ ...r, _sheet: sheets.length > 1 ? sh.name : '' }))); } catch (e) { errs.push(e.message); } }
@@ -447,6 +454,7 @@ async function handle(file, go) {
       const live = S.all('Assets').filter(a => a.status !== 'closed');
       // Update mode: matching holdings are updated. Append mode: they'd be duplicates, so they start unticked.
       list.forEach(r => { const m = findExisting(r, live)?.id || ''; r._match = ui.update ? m : ''; r._dupe = !ui.update && !!m; r._on = !r._dupe; });
+      if (list.some(r => r.currency === 'USD')) { const us = await usList(); if (us) list.forEach(r => { const h = r.currency === 'USD' && !r._match && us[String(r.name).toUpperCase()]; if (h) { r.ticker = `${h[2]}:${h[0]}`; r.name = `${h[1]} (${h[0]})`; if (h[4] === 'F') r.asset_type = 'ETF'; } }); }
       ui.preview = { kind: 'assets', file: file.name, rows: list, sheets: sheets.length };
     } else {
       let list = [], errs = [];
@@ -467,7 +475,7 @@ function previewHtml(P) {
   if (P.kind === 'trades') {
     const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0);
     return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
-      <p class="small muted" style="margin:.25rem 0 .75rem">${P.n} trades in ${P.rows.length} holding${P.rows.length === 1 ? '' : 's'}. Untick any you don't want.</p>
+      <p class="small muted" style="margin:.25rem 0 .75rem">${P.n} trades in ${P.rows.length} holding${P.rows.length === 1 ? '' : 's'}${P.us ? '. Prices in US$; each ticker is linked to its live NASDAQ / NYSE price' : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Holding</span><span>Trades</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''} ${r.fresh.length ? '' : 'disabled'}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.asset ? S.get('Assets', r.asset)?.name || r.name : r.name)}</span>
         <span class="xs muted">${new Date(r.from).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} – ${new Date(r.to).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} · ${r.asset ? '<b style="color:var(--amber)">updates your holding</b>' : 'new holding'}${r.skipped ? ` · ${r.skipped} already in Finora` : ''}</span></span>
@@ -500,9 +508,11 @@ function doImport(go) {
       for (const g of list) {
         let id = g.asset, target = null;
         if (id) { const a = S.get('Assets', id); target = { units: a.units, invested: a.invested, avg_price: a.avg_price }; if (!a.isin && g.isin) S.update('Assets', id, { isin: g.isin }); }
-        else { const [category, asset_type] = guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg));
-          id = S.add('Assets', { name: g.name, isin: g.isin, category, asset_type, units: 0, invested: 0, current_value: 0, currency: g.ccy || 'INR', geography: GEO(g.ccy || 'INR'), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: g.from }).id; made++; }
-        for (const t of g.fresh) { S.add('Trades', { asset_id: id, date: t.date, kind: t.kind, units: t.units, price: t.price, amount: Math.round(t.units * t.price * 100) / 100, account_id: '', note: 'Imported from tradebook', fx_rate: t.fx || '' }); n++; }
+        else { let [category, asset_type] = guessClass(g.name, g.isin, g.seg, /mf|mutual/i.test(g.seg)), name = g.name, link = {};
+          const us = g.ccy === 'USD' && P.us?.[g.name.toUpperCase()];   // US ticker → its exchange, full name and live price (like NSE codes for Zerodha)
+          if (us) { name = `${us[1]} (${us[0]})`; link = { ticker: `${us[2]}:${us[0]}` }; if (us[4] === 'F') asset_type = 'ETF'; }
+          id = S.add('Assets', { ...link, name, isin: g.isin, category, asset_type, units: 0, invested: 0, current_value: 0, currency: g.ccy || 'INR', geography: GEO(g.ccy || 'INR'), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: g.from }).id; made++; }
+        for (const t of g.fresh) { S.add('Trades', { asset_id: id, date: t.date, kind: t.kind, units: t.units, price: t.price, amount: Math.round(t.units * t.price * 100) / 100, account_id: '', note: 'Imported from tradebook', fx_rate: t.fx || '', charges: t.fee || '' }); n++; }
         rebuildFromTrades(id, target);
       }
     });

@@ -246,7 +246,8 @@ input[type=checkbox] { accent-color: var(--brand); width: 1.125rem; height: 1.12
 .sheet::before { content: ''; display: block; width: 2.25rem; height: 4px; border-radius: 99px; background: var(--line); margin: .5rem auto .25rem; }
 .sheet-wrap.open .sheet { transform: none; }
 @media (min-width: 700px) { .sheet-wrap { align-items: center; } .sheet { border-radius: 16px; } .sheet::before { display: none; } }
-.sheet-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; background: var(--card); padding: .5rem 0; z-index: 1; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -.25rem; background: var(--card); margin: 0 -1.25rem; padding: .625rem 1.25rem .5rem; z-index: 5; box-shadow: 0 1px 0 transparent; transition: box-shadow .15s; }
+.sheet-head.stuck { box-shadow: 0 1px 0 var(--line); }
 .sheet-head h2 { font-size: 1rem; margin: 0; }
 .banner { display: block; width: calc(100% - 2rem); max-width: 54rem; margin: .25rem auto; background: var(--brand-weak); color: var(--brand); border: 0; border-radius: 10px; padding: .625rem; font-weight: 600; cursor: pointer; font-size: .875rem; }
 
@@ -264,7 +265,8 @@ input[type=checkbox] { accent-color: var(--brand); width: 1.125rem; height: 1.12
 /* charts */
 .chart { width: 100%; height: auto; display: block; margin: .375rem 0; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
-.chart .axis { fill: var(--muted); font-size: 9.5px; } .donut .axis { fill: var(--muted); font-size: 9px; }
+.chart .axis { fill: var(--muted); font-size: 10.5px; }
+.chart { touch-action: pan-y; }   /* slide a finger along a chart to read it; up/down still scrolls */ .donut .axis { fill: var(--muted); font-size: 9px; }
 .donut { width: 8.75rem; height: 8.75rem; flex: none; display: block; margin: 0 auto; }
 .donut-t { fill: var(--ink); font-size: 13px; font-weight: 600; }
 .legend { display: grid; gap: .375rem; flex: 1; min-width: 0; }
@@ -398,6 +400,7 @@ svg .hit, svg .hit-bar { cursor: crosshair; touch-action: pan-y; }
 .bulk-bar > div { display: flex; flex-direction: column; font-size: .8125rem; line-height: 1.2; margin-right: .25rem; }
 .bulk-bar .btn svg { width: .9rem; height: .9rem; } .danger-ic { color: var(--neg) !important; }
 body:has(.bulk-bar) .fab-main { display: none; }
+.bulk-bar.still { animation: none; }   /* already on screen: only its numbers change */
 .radio-list { display: grid; gap: .25rem; }
 .radio-list label { flex-direction: row !important; align-items: center; margin: 0 !important; gap: .5rem !important; color: var(--ink) !important; font-size: .875rem !important; font-weight: 400 !important; padding: .375rem 0; }
 .radio-list input { width: auto !important; min-height: 0 !important; accent-color: var(--brand); }
@@ -1018,8 +1021,9 @@ select.mini-in { width: auto; }
 @media (min-width: 900px) { .dash-grid { grid-template-columns: 1fr 1fr; } .dash-grid > .card:only-child, .dash-grid > .card:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .dash-cust { text-align: center; margin: 1.25rem 0 .5rem; }
 .dash-cust .arrow-link { display: inline-flex; align-items: center; gap: .375rem; }
-.dash-alloc { display: flex; gap: 1rem; align-items: center; }
-@media (max-width: 420px) { .dash-alloc { flex-direction: column; align-items: stretch; } .dash-alloc .donut-box { margin: 0 auto; } }
+.dash-alloc { display: flex; gap: 1.25rem; align-items: center; }
+.dash-alloc .pie-box { width: 10rem; flex: none; }
+@media (max-width: 480px) { .dash-alloc { flex-direction: column; align-items: stretch; gap: .75rem; } .dash-alloc .pie-box { width: 12.5rem; margin: 0 auto; } }
 .dash-pf { padding: .5rem 0; border-top: 1px solid var(--line); } .dash-pf:first-of-type { border-top: 0; padding-top: 0; }
 .bar { position: relative; } .bar .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); border-radius: 1px; }
 .dash-due { padding: .5rem 0; border-top: 1px solid var(--line); gap: .75rem; } .dash-due:first-of-type { border-top: 0; }
@@ -1180,3 +1184,26 @@ svg.pie .arc { cursor: pointer; transition: opacity .15s; } svg.pie:hover .arc:n
 #lf-recbox { margin-top: .625rem; }
 @media (pointer:coarse) { html, body { overflow-x: clip; } }
 .sw-ghost .subnav, .sw-ghost .sticky { position: static !important; }
+.ess-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; background: var(--soft); border-radius: 10px; padding: .625rem .75rem; margin: .5rem 0; }
+.status.muted { background: var(--soft); color: var(--muted); }
+#main { min-height: calc(100dvh - 7.5rem); }   /* short pages still fill the screen, so a swipe anywhere works */
+/* Settings: which settings belong to the profile and which to the whole app */
+h2 .scope { display: inline-block; vertical-align: middle; margin-left: .375rem; font-size: .6875rem; font-weight: 600; padding: .125rem .5rem; border-radius: 99px; background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); letter-spacing: 0; text-transform: none; }
+h2 .scope.app { background: var(--soft); color: var(--muted); }
+/* Help hub, course lessons and their try-it widgets */
+.help-hub { display: grid; gap: .75rem; }
+@media (min-width: 700px) { .help-hub { grid-template-columns: 1fr 1fr; } }
+.help-big { display: flex; gap: .875rem; align-items: flex-start; color: var(--ink); text-decoration: none; margin: 0; }
+.help-big b { font-size: 1.0625rem; }
+.help-ic.lg { width: 2.75rem; height: 2.75rem; border-radius: 12px; }
+.lesson-p { line-height: 1.6; font-size: .9375rem; margin: .625rem 0; }
+.lesson-keys ul { margin: 0; padding-left: 1.125rem; } .lesson-keys li { margin: .25rem 0; font-size: .875rem; }
+.lw-s { display: block; margin: .5rem 0 .75rem; font-size: .875rem; }
+.lw-s input[type=range] { width: 100%; margin-top: .375rem; accent-color: var(--brand); height: 1.75rem; }
+.lw-out .chart { margin-top: .25rem; }
+.lw-out p { line-height: 1.55; }
+.help-nav2 { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; margin: 1rem 0 2rem; }
+.help-nav2 .hn { display: flex; flex-direction: column; gap: .125rem; min-width: 0; padding: .75rem .875rem; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); text-decoration: none; }
+.help-nav2 .hn b { font-weight: 500; font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.help-nav2 .hn.next { background: var(--brand); border-color: var(--brand); color: #fff; text-align: right; } .help-nav2 .hn.next .xs { color: rgba(255,255,255,.85); }
+.lesson { max-width: 46rem; }

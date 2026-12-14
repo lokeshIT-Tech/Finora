@@ -10,6 +10,7 @@ import * as D from './dash.js';
 import * as CH from '../charges.js';
 import * as PX from '../prices.js';
 import * as SE from '../sipengine.js';
+import { current as curProfile } from './profiles.js';
 /** Hand reminders to the phone: due ones now, dated ones for the background check. */
 export function pushNow() {
   if (!PUSH.enabled()) return;
@@ -172,16 +173,16 @@ export function renderSettings(root, { query, app }) {
       ${url ? `<a class="btn ghost full" href="${url}" target="_blank" rel="noopener">${icon('sheet')} Open my Google Sheet ↗</a>` : ''}</section>
     <section class="card"><h2>Sync</h2><p class="small">Status: <b>${esc(S.status.state)}</b>${S.status.pending ? ` · ${S.status.pending} change(s) waiting` : ''}${S.status.lastSync ? ` · last synced ${S.status.lastSync.toLocaleTimeString()}` : ''}</p>
       ${S.status.error ? `<p class="neg small">${esc(S.status.error)}</p>` : ''}<button class="btn ghost full" data-a="sync">Sync now</button></section>
-    <section class="card"><h2>Install app</h2><p class="hint">Add Finora to your home screen for instant access. Opens like a native app with no browser tabs.</p>
+    <section class="card"><h2>Install app <span class="scope app">This device</span></h2><p class="hint">Add Finora to your home screen for instant access. Opens like a native app with no browser tabs.</p>
       <button class="btn ghost full" data-a="install">${icon('phone')} ${P.isInstalled() ? 'Already installed' : 'Install app'}</button></section>
     <section class="card"><button class="btn danger ghost full" data-a="out">${b.name === 'demo' ? 'Leave demo' : 'Sign out'}</button></section>`;
   if (tab === 'preferences') body = `
-    <section class="card"><h2>Appearance</h2>
+    <section class="card"><h2>Appearance <span class="scope app">All profiles</span></h2>
       <div class="seg">${[['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => `<button data-set-theme="${k}" class="${P.theme() === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="eyebrow pad">Text size</p><p class="hint">Make text throughout the app larger or smaller. Saved on this device.</p>
       <div class="size-pick">${P.SIZES.map(([z, l]) => `<button data-size="${z}" class="${P.textSize() === z ? 'on' : ''}" style="font-size:${14 * z}px">Aa<br><span class="small">${l}</span></button>`).join('')}</div>
       <div class="switch"><span>Hide totals (privacy mode)<span class="hint" style="display:block">Shows •••• instead of amounts</span></span><input type="checkbox" class="toggle" data-hide ${privacy.hidden ? 'checked' : ''}></div></section>
-    <section class="card"><h2>Reminders</h2><p class="hint">Shown under the bell at the top. Changes take effect immediately.</p>
+    <section class="card"><h2>Reminders <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">Shown under the bell at the top. Each profile has its own reminders.</p>
       ${[['Bills & money', [['recurring', 'Recurring payments due'], ['budget', 'Budget at 90% or over'], ['bigspend', 'Large expense added', 'bigspend_amt', 'Over ₹'], ['lowbal', 'Bank balance running low', 'lowbal_amt', 'Below ₹']]],
          ['Investing', [['sip', 'SIP coming up (days before: set in the SIP plan)'], ['orders', 'Orders processing and filled'], ['maturity', 'Deposit maturity & money owed to you'], ['prices', 'Prices not refreshed for 2 days']]],
          ['Loans', [['emi', 'EMIs due in 3 days'], ['card', 'Credit card payment due'], ['ff', 'Repay-by date for money borrowed']]],
@@ -190,30 +191,33 @@ export function renderSettings(root, { query, app }) {
       <div style="border-top:1px solid var(--line);margin-top:.5rem;padding-top:.5rem"><label class="switch"><span><b style="font-weight:500">${icon('bell', 'icon-svg i14')} Phone notifications</b><span class="hint" style="display:block;margin:0">Show these reminders in your phone's notification bar, like other apps. ${PUSH.supported() ? (Notification.permission === 'denied' ? '<b class="neg">Blocked</b> — allow notifications for this site in Chrome settings.' : 'With the app installed on Android, Chrome checks about twice a day even when Finora is closed.') : 'This browser can\'t show notifications.'}</span></span>
         <input type="checkbox" class="toggle" data-push ${PUSH.enabled() ? 'checked' : ''} ${PUSH.supported() ? '' : 'disabled'}></label>
         ${PUSH.enabled() ? '<button class="link small" data-pushtest>Send a test notification</button>' : ''}</div></section>
-    <section class="card"><h2>Currency</h2><p class="small">Totals are shown in <b>₹ INR</b>. Holdings in other currencies are converted with your rates.</p><a class="small" href="#/wealth?tab=allocation&view=geography">Set exchange rates →</a></section>`;
+    <section class="card"><h2>Currency <span class="scope">${esc(curProfile().name)} only</span></h2><p class="small">Totals are shown in <b>₹ INR</b>. Holdings in other currencies are converted with your rates.</p><a class="small" href="#/wealth?tab=allocation&view=geography">Set exchange rates →</a></section>`;
   if (tab === 'investing') { const c = CH.cfg(), at = PX.lastRefresh(), sips = S.all('Recurring').filter(r => String(r.tags || '').includes('sip:') || (r.category === 'Investment' && r.asset_id));
     const F = [['mf_stamp', 'Mutual fund stamp duty on purchases & SIPs', '%'], ['mf_stt_sell', 'STT on equity fund redemptions', '%'], ['exit_load', 'Default exit load on redemptions', '%'],
       ['stt_delivery', 'STT on shares, buy and sell (delivery)', '%'], ['etf_stt_sell', 'STT on ETF sells', '%'], ['stamp_delivery', 'Stamp duty on share / ETF buys', '%'],
       ['exch', 'Exchange transaction charge', '%'], ['sebi_per_cr', 'SEBI fee per crore', '₹'], ['gst', 'GST on brokerage + exchange + SEBI', '%'], ['brokerage', 'Brokerage per order', '₹'], ['dp_sell', 'DP charge per sell (per scrip)', '₹']];
     body = `
-    <section class="card"><h2>Prices</h2><p class="small">Mutual fund NAVs come from AMFI, shares and ETFs from Google Finance, crypto from CoinGecko. Prices refresh when you open the app (every 3 hours, sooner when a newer NAV should be out).</p>
+    <section class="card"><h2>Prices <span class="scope">${esc(curProfile().name)} only</span></h2><p class="small">Mutual fund NAVs come from AMFI, shares and ETFs from Google Finance, crypto from CoinGecko. Prices refresh when you open the app (every 3 hours, sooner when a newer NAV should be out).</p>
       <p class="hint">Last refreshed: <b>${at ? new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never'}</b> · latest NAV expected: ${niceDate(PX.expectedNavDate())}</p>
       <button class="btn ghost full" data-a="px">${icon('repeat')} Refresh all prices now</button>
       <a class="small" href="#/wealth?tab=allocation&view=geography">Exchange rates →</a></section>
-    <section class="card"><h2>SIPs &amp; orders</h2><p class="hint">SIPs linked to a holding invest on their own on each date. Every buy, sell or SIP fills at the NAV / closing price of its date; until that is published it shows as Processing (${SE.pending().length} now).</p>
+    <section class="card"><h2>SIPs &amp; orders <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">SIPs linked to a holding invest on their own on each date. Every buy, sell or SIP fills at the NAV / closing price of its date; until that is published it shows as Processing (${SE.pending().length} now).</p>
       <p class="small">${sips.length} recurring investment${sips.length === 1 ? '' : 's'}${sips.length ? ': ' + sips.slice(0, 4).map(r => esc(r.description)).join(', ') + (sips.length > 4 ? '…' : '') : ''}</p>
       <div class="row gap wrap"><a class="btn ghost small" href="#/wealth?tab=allocation&view=sip">SIP plan</a><a class="btn ghost small" href="#/money/recurring">Recurring payments</a><a class="btn ghost small" href="#/wealth?tab=allocation">Portfolios &amp; targets</a></div></section>
-    <section class="card"><h2>Charges &amp; taxes</h2><p class="hint">Added to every buy and sell you record, and shown so you can change them per trade. Defaults are India's statutory rates with a zero-brokerage broker (Zerodha-style).</p>
+    <section class="card"><h2>Charges &amp; taxes <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">Added to every buy and sell you record, and shown so you can change them per trade. Defaults are India's statutory rates with a zero-brokerage broker (Zerodha-style).</p>
       <label class="switch"><span>Work out charges on trades</span><input type="checkbox" class="toggle" data-ch-on ${c.apply === false ? '' : 'checked'}></label>
       <form id="chf" class="form ch-grid">${F.map(([k, l, u]) => `<label>${l}<span class="amt-in"><input name="${k}" inputmode="decimal" value="${c[k]}"><span class="xs muted">${u}</span></span></label>`).join('')}
         <div class="row gap" style="justify-content:flex-end"><button type="button" class="btn ghost" data-a="chreset">Reset to defaults</button><button class="btn">Save</button></div></form>
       <p class="xs muted">Example: a ₹751 SIP pays ₹${CH.charges({ asset_type: 'Equity Mutual Fund', currency: 'INR' }, 'buy', 751).total.toFixed(2)} stamp duty; selling ₹1,00,000 of shares costs ₹${CH.charges({ asset_type: 'Direct Stock', currency: 'INR' }, 'sell', 100000).total.toFixed(2)}.</p></section>`; }
   if (tab === 'data') body = `
-    <section class="card"><h2>Export data</h2><p class="hint">Download everything (accounts, holdings, trades, loans, goals, transactions…) whenever you like. Your data is yours.</p>
+    ${(() => { const bad = S.failedOps(), n = S.status.pending || 0; return bad.length || n ? `<section class="card"><h2>Syncing</h2>
+      ${n ? `<p class="small">${n} change${n === 1 ? '' : 's'} saved on this device, waiting to go to your Google Sheet. ${navigator.onLine ? 'Sending now…' : 'They go up as soon as you are online.'}</p>` : ''}
+      ${bad.length ? `<p class="small amber">${bad.length} change${bad.length === 1 ? ' was' : 's were'} refused by the sheet (for example a row deleted in the sheet by hand). They are kept on this device.</p><button class="btn ghost small" data-a="retryfail">Try again</button>` : ''}</section>` : ''; })()}
+    <section class="card"><h2>Export data <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">Download everything (accounts, holdings, trades, loans, goals, transactions…) whenever you like. Your data is yours.</p>
       <div class="exp-list">${b.name === 'google' ? `<button class="btn ghost full" data-a="xlsx">${icon('download')}<span>Excel workbook (.xlsx)<small>Every table, one file</small></span></button>` : ''}
       <button class="btn ghost full" data-a="csv">${icon('download')}<span>CSV<small>One table at a time</small></span></button>
       <button class="btn ghost full" data-a="json">${icon('download')}<span>JSON backup<small>Everything, for re-importing</small></span></button></div></section>
-    <section class="card"><h2>Reset data</h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
+    <section class="card"><h2>Reset data <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
       <button class="btn danger ghost full" data-a="reset">Reset data</button></section>`;
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
     <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? `<div id="dash-tab">${D.settingsHtml()}</div>` : body}`;
@@ -225,6 +229,7 @@ export function renderSettings(root, { query, app }) {
     const z = e.target.closest('[data-size]')?.dataset.size; if (z) { P.setTextSize(z); return app.rerender(); }
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'sync') { await S.refresh(); app.rerender(); }
+    if (a === 'retryfail') { S.retryFailed(); toast('Trying again'); app.rerender(); }
     if (a === 'px') { const bt = e.target.closest('button'); bt.disabled = true; bt.innerHTML = `${icon('repeat')} Refreshing…`;
       try { const r = await PX.refreshAll({ force: true }), n = C.activeAssets().filter(x => x.ticker).length;
         toast(r.updated ? `${r.updated} price${r.updated === 1 ? '' : 's'} updated${r.failed ? ` · ${r.failed} couldn't be fetched` : ''}` : r.failed ? `${r.failed} price${r.failed === 1 ? '' : 's'} couldn't be fetched` : `All ${n} prices checked: no change since the last close${[0, 6].includes(new Date().getDay()) ? ' (markets are closed today)' : ''}`); }

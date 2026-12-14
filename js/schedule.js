@@ -1,3 +1,4 @@
+// 15 days runs every 15 days from the start date; Daily runs every (business) day — neither needs a weekday.
 // The "how often, on which day" picker used by Recurring payments, SIPs and loan EMIs (laid out like Coin's SIP form):
 //   tap a frequency → Daily · Weekly · 15 days · Monthly · Quarterly · Half-yearly · Yearly
 //   then tap a weekday (Weekly / 15 days), or pick the date (Monthly), the month + date (Quarterly, Half-yearly, Yearly).
@@ -22,7 +23,7 @@ export function fields(r = {}, { freqs = FREQUENCIES, label = 'Frequency' } = {}
   return `<div class="sched" data-sk="${k}">
     <p class="flabel">${esc(label)}</p>
     <div class="chip-row" role="radiogroup" aria-label="${esc(label)}">${chips('frequency', freqs.map(x => [x, FREQ_LABEL[x] || x]), f)}</div>
-    <div data-sf="Weekly Fortnightly"><p class="flabel">On</p><div class="chip-row wd" role="radiogroup" aria-label="Weekday">${chips('weekday', [1, 2, 3, 4, 5, 6, 0].map(i => [i, WD[i]]), wd)}</div></div>
+    <div data-sf="Weekly"><p class="flabel">On</p><div class="chip-row wd" role="radiogroup" aria-label="Weekday">${chips('weekday', [1, 2, 3, 4, 5, 6, 0].map(i => [i, WD[i]]), wd)}</div></div>
     <div data-sf="Quarterly"><p class="flabel">Month of each quarter</p><div class="chip-row" role="radiogroup" aria-label="Month of the quarter">${chips('q_month', [1, 2, 3].map(i => [i, [0, 3, 6, 9].map(x => MON[x + i - 1].slice(0, 3)).join(' · ')]), ((mo - 1) % 3) + 1)}</div></div>
     <div class="sched-pair">
       <label data-sf="Half-yearly">Months<select name="h_month">${[1, 2, 3, 4, 5, 6].map(i => opt(i, `${MON[i - 1].slice(0, 3)} & ${MON[i + 5].slice(0, 3)}`, ((mo - 1) % 6) + 1)).join('')}</select></label>
@@ -45,7 +46,7 @@ export function bind(root, getStart = () => root.querySelector('[name=start_date
 /** { frequency, day, weekday, month, biz } from the form. */
 export function read(root) {
   const box = root.matches?.('.sched') ? root : root.querySelector('.sched') || root, v = n => val(box, n), f = v('frequency') || 'Monthly';
-  return { frequency: f, day: ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'].includes(f) ? v('day') : '', weekday: ['Weekly', 'Fortnightly'].includes(f) ? v('weekday') : '',
+  return { frequency: f, day: ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'].includes(f) ? v('day') : '', weekday: f === 'Weekly' ? v('weekday') : '',
     month: f === 'Quarterly' ? v('q_month') : f === 'Half-yearly' ? v('h_month') : f === 'Yearly' ? v('y_month') : '', biz: f === 'Daily' ? !!box.querySelector('[name=biz]')?.checked : '' };
 }
 /** The first date on or after `from` that the schedule falls on. */

@@ -26,12 +26,21 @@ export function txInRange(from, to, { includeExcluded = false } = {}) {
 }
 export const monthRange = ymStr => [monthStart(ymStr), `${ymStr}-31`];
 
+/** An entry's amount in rupees: entries are kept in their account's currency (a USD wallet keeps dollars), reports add up rupees. */
+export const txINR = t => (Number(t.amount) || 0) * fxRate(S.get('Accounts', t.account_id)?.currency || 'INR');
+/** How an entry's amount reads: "₹1,250", or "$20.00 · ₹1,690" for an account in another currency. */
+export function txLabel(t, inrFn) {
+  const cur = S.get('Accounts', t.account_id)?.currency || 'INR', a = Number(t.amount) || 0;
+  if (cur === 'INR') return inrFn(a, { full: true }).replace('−', '');
+  const sym = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', AED: 'AED ', SGD: 'S$', CAD: 'C$', AUD: 'A$', CHF: 'CHF ' }[cur] || cur + ' ';
+  return `${sym}${a.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}<span class="xs muted" style="font-weight:400"> · ${inrFn(a * fxRate(cur)).replace('−', '')}</span>`;
+}
 /** Income / spending / invested for a list of transactions. */
 export function totals(txs) {
   const exE = exemptSet('expense'), exI = exemptSet('income');
   let income = 0, spending = 0, invested = 0;
   for (const t of txs) {
-    const c = categoryOf(t), a = Number(t.amount) || 0;
+    const c = categoryOf(t), a = txINR(t);
     if (t.type === 'Income' && !exI.has(c)) income += a;
     if (t.type === 'Expense') {
       if (c === 'Investment') invested += a;
@@ -46,13 +55,13 @@ export function spendByCategory(txs) {
   const m = {};
   for (const t of txs) if (t.type === 'Expense') {
     const c = categoryOf(t); if (exE.has(c)) continue;
-    m[c] = (m[c] || 0) + (Number(t.amount) || 0);
+    m[c] = (m[c] || 0) + txINR(t);
   }
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
 export function incomeByCategory(txs) {
   const m = {};
-  for (const t of txs) if (t.type === 'Income') { const c = categoryOf(t); m[c] = (m[c] || 0) + (Number(t.amount) || 0); }
+  for (const t of txs) if (t.type === 'Income') { const c = categoryOf(t); m[c] = (m[c] || 0) + txINR(t); }
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
 
@@ -66,7 +75,8 @@ export function accountFlows(acc) {
     if (t.account_id === acc.id) {
       if (t.type === 'Income') inflow += a; else outflow += a;     // Expense and Transfer-out
     }
-    if (t.type === 'Transfer' && t.to_account_id === acc.id) inflow += a;
+    // a transfer into an account in another currency lands as to_amount (e.g. ₹84,500 out → $1,000 in)
+    if (t.type === 'Transfer' && t.to_account_id === acc.id) inflow += Number(t.to_amount) > 0 ? Number(t.to_amount) : a;
   }
   return { inflow, outflow, balance: (Number(acc.opening_balance) || 0) + inflow - outflow };
 }
@@ -150,7 +160,7 @@ export function allocation() {
 export function investedInMonth(ymStr) {
   const [from, to] = monthRange(ymStr);
   let v = 0;
-  for (const t of txInRange(from, to)) if (t.type === 'Expense' && categoryOf(t) === 'Investment') v += Number(t.amount) || 0;
+  for (const t of txInRange(from, to)) if (t.type === 'Expense' && categoryOf(t) === 'Investment') v += txINR(t);
   const linked = new Set(S.all('Transactions').map(t => (t.tags || '').match(/asset:(\S+)/)?.[1]).filter(Boolean));
   for (const a of S.all('Assets')) if (a.count_monthly_investment && !linked.has(a.id) && a.bought_on >= from && a.bought_on <= to) v += assetInvested(a);
   return v;
@@ -168,10 +178,11 @@ const dowOf = s => new Date(s + 'T00:00:00Z').getUTCDay();
 export function* occurrences(r) {
   const f = r.frequency || 'Monthly', s = r.start_date; if (!s) return;
   if (f === 'Daily') { for (let d = s, i = 0; i < 20000; d = plusDays(d, 1), i++) if (!(isTrue(r.biz) && [0, 6].includes(dowOf(d)))) yield d; return; }
-  if (f === 'Weekly' || f === 'Fortnightly') {
+  if (f === 'Fortnightly') { for (let d = s, i = 0; i < 3000; d = plusDays(d, 15), i++) yield d; return; }   // every 15 days from the start
+  if (f === 'Weekly') {
     const wd = r.weekday === '' || r.weekday == null ? dowOf(s) : Number(r.weekday); let d = s;
     while (dowOf(d) !== wd) d = plusDays(d, 1);
-    for (let i = 0; i < 5000; i++, d = plusDays(d, f === 'Weekly' ? 7 : 14)) yield d; return;
+    for (let i = 0; i < 5000; i++, d = plusDays(d, 7)) yield d; return;
   }
   const step = STEP[f] || 1, day = r.day === 'last' ? 31 : Number(r.day) || Number(s.slice(8, 10));
   let y = Number(s.slice(0, 4)), m = Number(s.slice(5, 7)) - 1;
@@ -191,14 +202,14 @@ export function scheduleText(r) {
   const mo = Number(r.month) || (r.start_date ? Number(r.start_date.slice(5, 7)) : 1);
   if (f === 'Daily') return isTrue(r.biz) ? 'Every business day (Mon–Fri)' : 'Every day';
   if (f === 'Weekly') return `Every ${WD[wd]}`;
-  if (f === 'Fortnightly') return `Every other ${WD[wd]}`;
+  if (f === 'Fortnightly') return `Every 15 days${r.start_date ? `, from ${new Date(r.start_date + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''}`;
   if (f === 'Monthly') return `Every month on the ${nth(day)}`;
   if (f === 'Quarterly') { const k = ((mo - 1) % 3); return `Every quarter on the ${nth(day)} of ${[0, 3, 6, 9].map(x => MON[x + k]).join(' / ')}`; }
   if (f === 'Half-yearly') { const k = ((mo - 1) % 6); return `Every 6 months on the ${nth(day)} of ${MON[k]} / ${MON[k + 6]}`; }
   return `Every year on ${day === 'last' ? 'the last day of' : day} ${MON[(mo - 1) % 12]}`;
 }
 /** How many times a month it falls, on average. */
-export const perMonth = r => ({ Daily: isTrue(r.biz) ? 21.7 : 30.4, Weekly: 52 / 12, Fortnightly: 26 / 12, Monthly: 1, Quarterly: 1 / 3, 'Half-yearly': 1 / 6, Yearly: 1 / 12 })[r.frequency || 'Monthly'] ?? 1;
+export const perMonth = r => ({ Daily: isTrue(r.biz) ? 21.7 : 30.4, Weekly: 52 / 12, Fortnightly: 365 / 15 / 12, Monthly: 1, Quarterly: 1 / 3, 'Half-yearly': 1 / 6, Yearly: 1 / 12 })[r.frequency || 'Monthly'] ?? 1;
 /** All occurrences from the start (or after last generated) up to `upTo`. */
 export function dueDates(r, upTo = today()) {
   if (!r.active || r.active === 'FALSE' || !r.start_date) return [];

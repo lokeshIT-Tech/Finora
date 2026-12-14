@@ -1,6 +1,6 @@
 // Offline support: cache the app files so it opens without internet. Data sync is handled by the app.
-const CACHE = 'finora-v43';
-const FILES = ["./", "index.html", "manifest.webmanifest", "css/app.css", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "js/app.js", "js/backend-demo.js", "js/backend-google.js", "js/calc.js", "js/caticons.js", "js/cats.js", "js/config.js", "js/iconlib.js", "js/icons.js", "js/nav.js", "js/prefs.js", "js/prices.js", "js/push.js", "js/schema.js", "js/store.js", "js/types.js", "js/ui.js", "js/views/accounts.js", "js/views/assets.js", "js/views/calculators.js", "js/views/catmanager.js", "js/views/essentials.js", "js/views/goals.js", "js/views/importer.js", "js/views/loans.js", "js/views/menu.js", "js/views/money.js", "js/views/more.js", "js/views/overview.js", "js/views/profiles.js", "js/views/txform.js", "js/views/wealth.js", "js/views/planner.js", "js/views/dash.js", "js/portfolios.js", "js/charges.js", "js/sipengine.js", "js/swipe.js", "js/views/help.js", "js/schedule.js"];
+const CACHE = 'finora-v44';
+const FILES = ["./", "index.html", "manifest.webmanifest", "css/app.css", "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "js/app.js", "js/backend-demo.js", "js/backend-google.js", "js/calc.js", "js/caticons.js", "js/cats.js", "js/config.js", "js/iconlib.js", "js/icons.js", "js/nav.js", "js/prefs.js", "js/prices.js", "js/push.js", "js/schema.js", "js/store.js", "js/types.js", "js/ui.js", "js/views/accounts.js", "js/views/assets.js", "js/views/calculators.js", "js/views/catmanager.js", "js/views/essentials.js", "js/views/goals.js", "js/views/importer.js", "js/views/loans.js", "js/views/menu.js", "js/views/money.js", "js/views/more.js", "js/views/overview.js", "js/views/profiles.js", "js/views/txform.js", "js/views/wealth.js", "js/views/planner.js", "js/views/dash.js", "js/portfolios.js", "js/charges.js", "js/sipengine.js", "js/swipe.js", "js/views/help.js", "js/schedule.js", "icons/badge-96.png", "js/views/learn.js"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'finora-data').map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {
@@ -23,7 +23,7 @@ self.addEventListener('periodicsync', e => { if (e.tag === 'finora-reminders') e
 async function checkReminders() {
   const c = await caches.open('finora-data'), r = await c.match('reminders.json'); if (!r) return;
   const { upcoming = [], shown = [] } = await r.json(), s = new Set(shown), today = new Date().toISOString().slice(0, 10);
-  for (const n of upcoming) if (n.date <= today && !s.has(n.k)) { await self.registration.showNotification(n.t, { body: n.d, tag: n.k, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { h: n.h } }); s.add(n.k); }
+  for (const n of upcoming) if (n.date <= today && !s.has(n.k)) { await self.registration.showNotification(n.t, { body: n.d, tag: n.k, icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { h: n.h } }); s.add(n.k); }
   await c.put('reminders.json', new Response(JSON.stringify({ upcoming, shown: [...s].slice(-300) })));
 }
 self.addEventListener('notificationclick', e => {
