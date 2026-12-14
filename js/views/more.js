@@ -118,13 +118,23 @@ export function renderMoneySettings(root) {
       <p class="xs muted" style="margin:0">Separate with commas to send several descriptions to the same category. Matching ignores capitals.</p>
       <button class="btn full" data-addrule disabled>${icon('plus', 'icon-svg i14')} Add rule</button></form>
       ${list.length ? `<div class="ms-list">${list.map(r => `<div class="ms-row"><span class="grow ms-words">${String(r.contains).split(',').map(w => w.trim()).filter(Boolean).map(w => `<span class="ms-w">${esc(w)}</span>`).join('')}</span><span class="ms-arrow">→</span><span class="ms-cat">${catBadge(r.category, T('rules'), 'sm')}<span class="truncate">${esc(r.category)}</span></span><button type="button" class="icon-btn sm" data-delrule="${r.id}" aria-label="Delete rule">${lucide('trash-2', 'icon-svg i14')}</button></div>`).join('')}</div>
-        <button type="button" class="btn ghost full" data-apply style="margin-top:.75rem">Apply to existing ${K('rules')} entries without a category</button>`
+        <button type="button" class="btn ghost full" data-apply style="margin-top:.75rem">Apply to uncategorised entries</button>`
       : `<div class="ms-empty">No ${K('rules')} rules yet. Add one above and new entries and your next import will use it.</div>`}
       <p class="xs muted" style="margin:.75rem 0 0">When you type a description in a new entry, a matching rule fills the category for you.</p>`; };
-  const budget = () => { const list = S.categories(K('budget')), off = list.filter(c => c.exempt).length;
-    return `${seg('budget')}<p class="small" style="margin:.75rem 0 .25rem">${off ? `<b>${off}</b> ${K('budget')} categor${off === 1 ? 'y is' : 'ies are'} left out of your ${K('budget') === 'income' ? 'income' : 'spending'} totals.` : `Every ${K('budget')} category counts in your totals.`}</p>
-      <p class="xs muted" style="margin:0 0 .5rem">Switch off money moving between your own pockets (investments, card bills, transfers, refunds) so it doesn't inflate budgets, insights and your savings rate.</p>
-      <div class="ms-list">${list.map(c => `<div class="ms-row ${c.exempt ? 'off' : ''}">${catBadge(c.name, T('budget'), 'sm')}<span class="grow truncate">${esc(c.name)}</span><span class="xs muted">${c.exempt ? 'Excluded' : 'Counted'}</span><input type="checkbox" class="toggle" data-ex="${c.id}" ${c.exempt ? '' : 'checked'} aria-label="Count ${esc(c.name)}"></div>`).join('')}</div>`; };
+  // Budget rules, as in FinBoom: three cards inside — exempt expense categories, exempt income categories, custom categories.
+  const DEF_EX = new Set(['Investment', 'Credit Card Payment', 'Self Transfer']);
+  const sub = (k, title, summary, body) => `<div class="ms-sub ${ms.open.has(k) ? 'open' : ''}"><button type="button" class="ms-subhead" data-open="${k}" aria-expanded="${ms.open.has(k)}"><span class="grow"><b>${title}</b>${ms.open.has(k) ? '' : `<span>${summary}</span>`}</span>${icon('chev', 'icon-svg i16 ms-chev')}</button>${ms.open.has(k) ? `<div class="ms-subbody">${body}</div>` : ''}</div>`;
+  const exList = kind => { const list = S.categories(kind), ex = list.filter(c => c.exempt);
+    const sorted = [...ex.sort((a, b) => a.name.localeCompare(b.name)), ...list.filter(c => !c.exempt).sort((a, b) => a.name.localeCompare(b.name))];
+    return [ex.length ? `${ex.length} exempt: ${ex.map(c => c.name).join(', ')}` : 'None exempt',
+      `<p class="small muted" style="margin:0 0 .75rem">Exempt categories won't count toward your ${kind} totals, averages, or charts in insights.</p>
+      <div class="ms-checks">${sorted.map(c => `<label class="ms-check"><input type="checkbox" data-ex="${c.id}" ${c.exempt ? 'checked' : ''}><span>${esc(c.name)}</span>${DEF_EX.has(c.name) ? '<span class="xs muted">default</span>' : ''}</label>`).join('')}</div>`]; };
+  const budget = () => { const [es, eb] = exList('expense'), [is, ib] = exList('income'), custom = S.categories().filter(c => c.custom);
+    return `${sub('exE', 'Exempt Expense Categories', esc(es), eb)}${sub('exI', 'Exempt Income Categories', esc(is), ib)}
+      ${sub('cust', 'Custom Categories', custom.length ? esc(custom.map(c => c.name).join(', ')) : 'None yet. Add your own income or expense categories.',
+        `<p class="small muted" style="margin:0 0 .75rem">Add your own income or expense categories.</p>
+        <form class="ms-addcat" id="ms-cat"><select name="kind" aria-label="Type"><option value="expense">Expense</option><option value="income">Income</option></select><input name="name" placeholder="Category name" autocomplete="off" aria-label="Category name"><button class="btn ghost" data-addcat disabled>${icon('plus', 'icon-svg i14')} Add</button></form>
+        ${custom.length ? `<div class="ms-list">${custom.map(c => `<div class="ms-row">${catBadge(c.name, c.kind === 'income' ? 'Income' : 'Expense', 'sm')}<span class="grow truncate">${esc(c.name)}</span><span class="xs muted">${c.kind === 'income' ? 'Income' : 'Expense'}</span><button type="button" class="icon-btn sm" data-delcat="${c.id}" aria-label="Delete ${esc(c.name)}">${lucide('trash-2', 'icon-svg i14')}</button></div>`).join('')}</div>` : '<p class="small muted" style="margin:.75rem 0 0">No custom categories yet.</p>'}`)}`; };
   const nRules = S.all('Rules').length, nEx = S.categories().filter(c => c.exempt).length, nCustom = S.categories().filter(c => c.custom).length;
   root.innerHTML = `<h1>Money settings</h1><p class="muted">Recurring, categories &amp; rules</p>
   <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a class="on" href="#/money/settings">Settings</a></nav>
@@ -132,6 +142,11 @@ export function renderMoneySettings(root) {
   ${card('cats', 'Custom categories', `Hide built-ins or add your own for income and expense${nCustom ? ` · ${nCustom} of your own` : ''}`, cats)}
   ${card('rules', 'Categorisation rules', `Send matching descriptions to a category on every entry and import${nRules ? ` · ${nRules} rule${nRules === 1 ? '' : 's'}` : ''}`, rules)}
   ${card('budget', 'Budget rules', `Categories excluded from spending totals${nEx ? ` · ${nEx} excluded` : ''}`, budget)}`;
+  const fc = root.querySelector('#ms-cat');
+  if (fc) { const ok = () => { fc.querySelector('[data-addcat]').disabled = !fc.name.value.trim(); }; fc.addEventListener('input', ok);
+    fc.onsubmit = e => { e.preventDefault(); const name = fc.name.value.trim(), kind = fc.kind.value; if (!name) return;
+      if (S.categories(kind).some(c => c.name.toLowerCase() === name.toLowerCase())) return toast(`“${name}” already exists`, 'err');
+      S.add('Categories', { name, kind, custom: true, hidden: false, exempt: false, sort_order: S.categories(kind).length + 1 }); toast(`“${name}” added`); }; }
   const f = root.querySelector('#ms-rule');
   if (f) { const ok = () => { f.querySelector('[data-addrule]').disabled = !(f.contains.value.trim() && f.category.value); }; f.addEventListener('input', ok); f.addEventListener('change', ok);
     f.onsubmit = e => { e.preventDefault(); const words = f.contains.value.split(',').map(w => w.trim().toLowerCase()).filter(Boolean); if (!words.length || !f.category.value) return;
@@ -142,6 +157,8 @@ export function renderMoneySettings(root) {
     const o = e.target.closest('[data-open]')?.dataset.open; if (o) { ms.open.has(o) ? ms.open.delete(o) : ms.open.add(o); return renderMoneySettings(root); }
     const kd = e.target.closest('[data-kind]')?.dataset.kind; if (kd) { const [k, v] = kd.split(':'); ms.kind[k] = v; return renderMoneySettings(root); }
     if (e.target.closest('[data-catman]')) return import('./catmanager.js').then(m => m.openCatManager(K('cats'), () => renderMoneySettings(root)));
+    const dc = e.target.closest('[data-delcat]')?.dataset.delcat; if (dc) { const c = S.get('Categories', dc), n = S.all('Transactions').filter(t => t.category === c?.name).length;
+      confirmBox(n ? `Delete “${c.name}”? ${n} entr${n === 1 ? 'y keeps' : 'ies keep'} the name but it won't be in the picker.` : `Delete “${c.name}”?`, 'Delete').then(y => { if (y) { S.remove('Categories', dc); toast('Deleted'); } }); return; }
     const dr = e.target.closest('[data-delrule]')?.dataset.delrule; if (dr) { S.remove('Rules', dr); toast('Rule deleted'); return; }
     if (e.target.closest('[data-apply]')) { let n = 0;
       S.bulk(() => S.all('Transactions').filter(t => !t.category && t.type === T('rules')).forEach(t => { const c = C.ruleFor(t.description, t.type); if (c) { S.update('Transactions', t.id, { category: c }); n++; } }));
@@ -149,5 +166,5 @@ export function renderMoneySettings(root) {
   };
   root.onchange = e => { const h = e.target.dataset.hide, x = e.target.dataset.ex;
     if (h) S.update('Categories', h, { hidden: !e.target.checked });
-    if (x) S.update('Categories', x, { exempt: !e.target.checked }); };
+    if (x) S.update('Categories', x, { exempt: e.target.closest('.ms-check') ? e.target.checked : !e.target.checked }); };
 }
