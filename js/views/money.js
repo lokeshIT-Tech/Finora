@@ -34,7 +34,7 @@ export function render(root, { sub, query }) {
 // ── Review & generate due recurring entries ─────────────────────────
 export function dueBanner() {
   const due = C.pendingRecurring().filter(d => !SE.isAuto(d.r));
-  return due.length ? `<div class="banner-due"><span>↻ ${due.length} recurring entr${due.length > 1 ? 'ies' : 'y'} pending</span><button class="btn small" data-review>Review &amp; generate</button></div>` : '';
+  return due.length ? `<div class="banner-due"><span class="row" style="gap:.375rem">${lucide('calendar-clock', 'icon-svg i14')} ${due.length} recurring entr${due.length > 1 ? 'ies' : 'y'} pending</span><button class="btn small" data-review>Review &amp; generate</button></div>` : '';
 }
 export function reviewRecurring() {
   const due = C.pendingRecurring().filter(d => !SE.isAuto(d.r)).sort((a, b) => a.date.localeCompare(b.date));
@@ -129,7 +129,7 @@ function transactions(root) {
       <div class="grow"><div class="truncate" style="font-weight:500">${esc(x.description || cat)}</div>
         <div class="chips-line"><span class="cat-chip ${x.type === 'Income' ? 'g' : x.type === 'Transfer' ? 'b' : 'a'}">${lucide(catStyle(cat, x.type)[0], 'icon-svg i12')} ${esc(x.type === 'Transfer' ? 'Transfer' : cat)}</span>
           <span class="acc-chip">${accEmoji(x.account_id)} ${esc(accName(x.account_id))}${x.type === 'Transfer' ? ' → ' + esc(accName(x.to_account_id)) : ''}</span>
-          <span class="xs muted">${new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${x.source === 'Recurring' ? ' · ↻' : ''}${x.exclude_reports ? ' · not in reports' : ''}</span></div></div>
+          <span class="xs muted">${new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${x.source === 'Recurring' ? ` · ${lucide('calendar-clock', 'icon-svg i12')} recurring` : ''}${x.exclude_reports ? ' · not in reports' : ''}</span></div></div>
       <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${C.txLabel(x, inr)}</b></div>`; }).join('')}</section>`
     : `<section class="card center"><p class="muted">No transactions in this period.</p></section>`}
   ${tstate.sel.size ? `<div class="bulk-bar ${barStill('tx', tstate.sel.size) ? 'still' : ''}"><div><b>${tstate.sel.size} selected</b><span class="xs ${selSum >= 0 ? 'pos' : 'neg'}">${selSum >= 0 ? '+' : '−'}${inr(Math.abs(selSum), { full: true })}</span></div>
@@ -506,7 +506,7 @@ function recurring(root) {
   <section class="card stat-grid"><div><p class="eyebrow">Monthly in</p><p class="mid pos">${inr(mIn)}</p></div><div><p class="eyebrow">Monthly out</p><p class="mid neg">${inr(mOut)}</p></div>
     <div><p class="eyebrow">Active</p><p class="mid">${list.filter(r => r.active).length} of ${list.length}</p></div></section>
   ${list.length ? `<section class="card flush"><ul class="list">${list.map(r => { const nx = C.nextDue(r), auto = SE.isAuto(r), due = C.dueDates(r).length;
-    return `<li data-rec="${r.id}"><span class="qi ${r.type === 'Income' ? 'pos' : 'neg'}">↻</span><div class="grow ${r.active ? '' : 'muted'}"><b>${esc(r.description)}</b>${String(r.tags || '').includes('sip:') ? ' <span class="chip-mini">SIP plan</span>' : auto ? ' <span class="chip-mini">Auto</span>' : ''}
+    return `<li data-rec="${r.id}">${catBadge(r.category || (r.type === 'Income' ? 'Salary' : 'Other'), r.type)}<div class="grow ${r.active ? '' : 'muted'}"><b>${esc(r.description)}</b>${String(r.tags || '').includes('sip:') ? ' <span class="chip-mini">SIP plan</span>' : auto ? ' <span class="chip-mini">Auto</span>' : ''}
       <span class="muted small">${esc(C.scheduleText(r))} · ${esc(r.category)}${r.active ? (due ? (auto ? '' : ` · <span class="neg">${due} due</span>`) : nx ? ' · next ' + niceDate(nx) : '') : ' · paused'}</span></div>
       <div style="text-align:right"><b>${inr(r.amount, { full: true })}</b><button class="link small" data-toggle="${r.id}" style="display:block;margin-left:auto">${r.active ? 'Pause' : 'Resume'}</button></div></li>`; }).join('')}</ul></section>`
     : `<section class="card center"><p class="muted">No recurring entries yet. Add rent, salary or a subscription once, then confirm it each time it falls due.</p></section>`}

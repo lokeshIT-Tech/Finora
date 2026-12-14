@@ -54,7 +54,7 @@ export function openGoalForm(existing = null, preset = {}) {
       <label id="gf-infl">Inflation (% a year)<input name="inflation" type="number" step="any" value="${esc(mode === 'today' ? (g.inflation || 8) : '')}"><span class="hint" style="margin:0">Use 8% if unsure</span></label></div>
     <label>SIP you already run for it (₹ a month, optional)<input name="monthly_contribution" type="number" step="any" min="0" value="${esc(g.monthly_contribution)}" placeholder="0"></label>
     <label>Count savings from<select name="track_by" id="gf-tb">${options([['Manual', 'An amount I enter'], ['Linked', 'Specific holdings or accounts'], ...ASSET_CLASSES.map(c => [c, 'All my ' + c]), ['Net Worth', 'My whole net worth']], g.track_by || 'Manual')}</select></label>
-    <label id="gf-saved">Saved so far (₹)<input name="saved_manual" type="number" step="any" value="${esc(g.saved_manual)}" placeholder="0"></label>
+    <label id="gf-saved">Saved so far, today (₹)<input name="saved_manual" type="number" step="any" value="${esc(g.saved_manual)}" placeholder="0"><span class="hint" style="margin:0">The monthly SIP below is added to this every month from today, so progress moves by itself.</span></label>
     <fieldset id="gf-links" style="border:0;padding:0;margin:0"><div class="plan-hlist" style="max-height:12rem">${linkables.map(([id, n, v]) => `<label class="check"><input type="checkbox" name="ln_${id}" ${linked.has(id) ? 'checked' : ''}><span class="grow truncate">${esc(n)}</span><span class="xs muted">${inr(v)}</span></label>`).join('') || '<p class="hint">Add assets or accounts first.</p>'}</div></fieldset>
     <div class="plan-prev" id="gf-prev"></div>
     <label>Notes<input name="notes" value="${esc(g.notes)}" placeholder="Optional"></label>
@@ -97,6 +97,7 @@ export function openGoalForm(existing = null, preset = {}) {
       e.preventDefault();
       const d = read(); if (!d.target_date) { toast('Add the years or a target date', 'err'); f.years.focus(); return; }
       if (!d.template) d.template = 'Other';
+      if (!existing || Number(existing.saved_manual || 0) !== Number(d.saved_manual || 0) || !existing.saved_as_of) d.saved_as_of = C.today();   // the day this "saved so far" was true
       if (existing) S.update('Goals', existing.id, d); else S.add('Goals', d);
       close(); toast(existing ? `Saved ${d.name}` : `Created ${d.name}`);
     };
@@ -121,6 +122,7 @@ export function goalCard(g) {
       <span class="badge-st ${p.status === 'Off track' ? 'off' : 'on'}">${esc(p.status)}</span></div>
     <div class="row between xs" style="margin-top:.75rem"><span class="muted">Savings</span><span><b>${pct(Math.max(0, p.savePct))}</b> <span class="muted">${inr(p.current)} of ${inr(p.target)}</span></span></div>
     ${p.target > p.current ? `<div class="xs muted" style="text-align:right;margin-top:-.125rem">${inr(p.target - p.current)} still to invest</div>` : ''}
+    ${g.track_by === 'Manual' && p.sinceSaved && Number(g.monthly_contribution) ? `<div class="xs muted" style="margin-top:.125rem">Includes ${inr(Number(g.monthly_contribution))}/mo × ${p.sinceSaved} month${p.sinceSaved > 1 ? 's' : ''} since you entered ${inr(p.saved)}</div>` : ''}
     <div class="bar" style="height:6px;margin:.25rem 0 .5rem"><span style="width:${sp * 100}%;background:${p.tone === 'pos' ? 'var(--pos)' : 'var(--brand)'}" data-tip="Saved ${inr(p.current)} of ${inr(p.target)}"></span></div>
     <div class="row between xs"><span class="muted">Time</span><span><b>${pct(p.timePct)}</b> <span class="muted">${esc(timeLeft(g.target_date)) || '—'}</span></span></div>
     <div class="bar" style="height:6px;margin:.25rem 0 .625rem"><span style="width:${p.timePct * 100}%;background:var(--muted)" data-tip="${pct(p.timePct)} of the time gone"></span></div>

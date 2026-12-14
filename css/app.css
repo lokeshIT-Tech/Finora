@@ -1294,3 +1294,6 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .how-bands { display: flex; flex-wrap: wrap; gap: .25rem .875rem; font-size: .75rem; color: var(--muted); }
 .how-bands span { display: inline-flex; align-items: center; gap: .3rem; } .how-bands i { width: .5rem; height: .5rem; border-radius: 50%; }
 .how-tip { display: flex; gap: .75rem; padding: .75rem .875rem; border-top: 1px solid var(--line); } .how-tip:first-child { border-top: 0; } .how-tip b { font-weight: 500; font-size: .875rem; }
+.ess-typed { padding: .625rem .75rem; border-radius: 10px; background: color-mix(in srgb, #d4a20b 12%, var(--card)); }
+.lw-split { display: flex; height: 14px; border-radius: 99px; overflow: hidden; gap: 2px; margin: .25rem 0 .5rem; } .lw-split span { display: block; }
+.lw-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 2px; margin-right: .4rem; }

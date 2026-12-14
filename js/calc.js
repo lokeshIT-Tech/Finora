@@ -272,16 +272,29 @@ export function monthsLeft(date) {
   if (d < 0) { m--; d += 30.44; }
   return Math.max(0, m + d / 30.44);
 }
+/** Whole months from a past date to today (0 for today or a future date). */
+export function monthsSince(date) {
+  const a = new Date(String(date).slice(0, 10) + 'T00:00:00Z'), b = new Date(today() + 'T00:00:00Z');
+  if (!(a < b)) return 0; let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth(); if (b.getUTCDate() < a.getUTCDate()) m--; return Math.max(0, m);
+}
 export function goalStatus(g) {
   const w = wealth();
-  let current;
-  if (g.track_by === 'Manual') current = Number(g.saved_manual) || 0;
+  let current, sinceSaved = 0;
+  const fx = fxRate(g.currency || 'INR');   // goals in another currency are compared in rupees
+  const rr = (Number(g.expected_return) || 0) / 1200, sip = Number(g.monthly_contribution) || 0;
+  if (g.track_by === 'Manual') {
+    // "Saved so far" is what you had on the day you typed it; the SIP you run for the goal keeps adding to it every month
+    // since then (with the expected return), so progress moves without you editing the goal each month.
+    const asOf = String(g.saved_as_of || g.updated_at || g.created_at || today()).slice(0, 10), m = monthsSince(asOf);
+    const base = (Number(g.saved_manual) || 0) * fx, n = Math.floor(m);
+    current = rr ? base * Math.pow(1 + rr, n) + sip * (Math.pow(1 + rr, n) - 1) / rr : base + sip * n; sinceSaved = n;
+  }
   else if (g.track_by === 'Net Worth') current = w.netWorth;
   else if (g.track_by === 'Linked') { const ids = String(g.linked_ids || '').split(',').filter(Boolean);
     current = ids.reduce((s, id) => { const a = S.get('Assets', id); if (a) return s + assetValue(a); const ac = S.get('Accounts', id); return s + (ac ? Math.max(0, accountBalance(ac)) : 0); }, 0); }
   else current = allocation().by[g.track_by] || w.byClass[g.track_by] || 0;
   const months = monthsLeft(g.target_date);
-  const target = (Number(g.target_amount) || 0) * Math.pow(1 + (Number(g.inflation) || 0) / 100, months / 12);
+  const target = (Number(g.target_amount) || 0) * fx * Math.pow(1 + (Number(g.inflation) || 0) / 100, months / 12);
   const r = (Number(g.expected_return) || 0) / 1200;
   const grow = (pv, pmt, n) => r ? pv * Math.pow(1 + r, n) + pmt * (Math.pow(1 + r, n) - 1) / r : pv + pmt * n;
   const projected = grow(current, Number(g.monthly_contribution) || 0, months);
@@ -293,7 +306,7 @@ export function goalStatus(g) {
   }
   const pct = target ? Math.min(1, current / target) : 0;
   const status = current >= target ? 'Done' : projected >= target ? 'On track' : 'Off track';
-  return { current, target, months, projected, needed, pct, status };
+  return { current, target, months, projected, needed, pct, status, sinceSaved, saved: g.track_by === 'Manual' ? (Number(g.saved_manual) || 0) * fx : current };
 }
 
 // ── Snapshots ───────────────────────────────────────────────────────

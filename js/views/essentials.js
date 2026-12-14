@@ -42,7 +42,8 @@ function model() {
   const dr = w.assets ? w.liabilities / w.assets : (w.liabilities ? 1 : 0), drS = !hasLiab && !noLiab ? -1 : !hasLiab ? 2 : dr <= 0.1 ? 2 : dr <= 0.3 ? 1 : 0;
   const checks = [efS, srS, termS, healthS, drS], answered = checks.filter(x => x >= 0);
   const score = answered.length >= MIN_CHECKS ? Math.round(answered.reduce((a, b) => a + b, 0) * 10 / (answered.length * 2) * 10) / 10 : null;
-  return { age, income, expense, savings, ef, efItems, efHow, cands, chosen, runway, efS, sr, srS, term, idealTerm, termS, deps, health, hMin, hGood, healthS, dr, drS, score, answered: answered.length, noTerm, noHealth, noLiab, hasLiab, w,
+  const typed = ['profile_monthly_income', 'profile_monthly_expense', 'profile_monthly_savings'].filter(k => num(k) != null);
+  return { typed, age, income, expense, savings, ef, efItems, efHow, cands, chosen, runway, efS, sr, srS, term, idealTerm, termS, deps, health, hMin, hGood, healthS, dr, drS, score, answered: answered.length, noTerm, noHealth, noLiab, hasLiab, w,
     auto: { income: e.autoIncome, expense: e.autoExpense } };
 }
 
@@ -115,6 +116,7 @@ export function render(root) {
 
   ${card('sr', '💰', 'Savings rate', m.srS, m.srS < 0 ? '–' : pct(m.sr), m.srS < 0 ? 'Needs your monthly income (add income or fill the profile)' : `${inr(m.savings)} of ${inr(m.income)} a month`,
     scale(m.sr / 0.8, ['0', '20%', '50%', '80%+'], colorOf(m.srS)) + (() => { const all = C.activeAccounts(), on = all.filter(a => !isOn(a.exclude_savings));
+      if (m.typed.length) return `<div class="ess-count ess-typed"><span class="xs">Using the ${m.typed.map(k => k.split('_').pop()).join(' / ')} you typed in your financial profile, so account choices don't change this.</span><button type="button" class="btn small ghost" data-useacc>Use my accounts</button></div>`;
       return `<div class="ess-count"><span class="xs muted">${on.length === all.length ? 'All accounts counted' : `${on.length} of ${all.length} accounts counted`}</span><button type="button" class="btn small ghost" data-sr-change>${icon('pencil', 'icon-svg i12')} Edit what counts</button></div>`; })() + `<p class="xs muted" style="margin:.5rem 0 0">Time to financial independence at this rate: <b>${Number.isFinite(fi) ? (fi < 3 ? 'under 3' : fi.toFixed(fi < 10 ? 1 : 0)) + ' years' : 'never'}</b></p>`,
     `<p class="label" style="margin-top:.25rem">Monthly budget breakdown</p>
     <div class="split" style="margin:.5rem 0">${m.income ? `<span style="flex:${m.expense};background:var(--neg)" data-tip="Expenses ${inr(m.expense)}"></span><span style="flex:${m.savings};background:var(--pos)" data-tip="Savings ${inr(m.savings)}"></span><span style="flex:${Math.max(0, m.income - m.expense - m.savings)};background:var(--line)" data-tip="Unassigned"></span>` : ''}</div>
@@ -146,6 +148,7 @@ export function render(root) {
     if (e.target.closest('[data-ef-change]')) return efSheet(m);
     if (e.target.closest('[data-sr-change]')) return srSheet();
     if (e.target.closest('[data-how]')) return howSheet(model());
+    if (e.target.closest('[data-useacc]')) { S.bulk(() => ['profile_monthly_income', 'profile_monthly_expense', 'profile_monthly_savings'].forEach(k => { if (S.setting(k) !== '' && S.setting(k) != null) S.setSetting(k, ''); })); toast('Now worked out from your accounts'); return; }
     const none = e.target.closest('[data-none]')?.dataset.none; if (none) { S.setSetting(none, 'yes'); toast('Saved'); return; }
     const undo = e.target.closest('[data-undo]')?.dataset.undo; if (undo) { S.setSetting(undo, ''); return; }
     const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) { ui.edit.add(ed); ui.open.delete(ed); render(root); root.querySelector(`[data-set="${ed}_cover"] [data-amt]`)?.focus(); return; }
@@ -244,6 +247,7 @@ function srSheet() {
   const grp = (title, list) => pkGroup(title, list.map(a => pkRow(a.id, ACC_IC[a.type] || 'landmark', a.name, a.type, null, isCounted(a))));
   sheet('Savings rate', `<div class="pk">
     <div class="pk-sum"><span class="xs muted">Accounts counted</span><b id="pk-tot"></b></div>
+    ${['profile_monthly_income', 'profile_monthly_expense', 'profile_monthly_savings'].some(k => num(k) != null) ? '<p class="small ess-typed" style="margin:.75rem 0 0">Your financial profile has income or expense typed in, and those numbers are used instead. Tap <b>Use my accounts</b> on the Savings rate card for these switches to take effect.</p>' : ''}
     <p class="hint" style="margin:.75rem 0 0">Income and expenses in the switched-on accounts make up your savings rate. Switch off, say, a business account or a family member's card. Entries without an account always count.</p>
     ${grp('Bank & cash accounts', all.filter(a => !['Credit card', 'Broker'].includes(a.type)))}${grp('Credit cards', all.filter(a => a.type === 'Credit card'))}${grp('Broker accounts', all.filter(a => a.type === 'Broker'))}
     ${all.length ? '' : '<p class="muted small">No accounts yet.</p>'}
