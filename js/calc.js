@@ -393,3 +393,39 @@ export function loanPrepay(T, extra, every = 0, mode = 'tenure') {
     if (every && bal > 0.5 && (k - T.past) % every === 0) take(extra); }
   return { months: k, saved: T.interest - interest, interest, paid, end: lastDate, emi };
 }
+
+
+// ── Emergency fund: one answer for "does this count?", shared by Essentials and the switch on each account / holding.
+// Until you choose, Finora counts the suggested ones (bank and cash accounts, FDs, liquid and debt funds). Once you flip any
+// switch or save the Essentials list, exactly the switched-on ones count (ef_mode = manual), even if that is none.
+const EF_LIQUID = new Set(['Savings Account', 'Cash', 'Bank FD', 'Corporate FD', 'Recurring Deposit', 'Liquid Fund', 'Debt Mutual Fund', 'Arbitrage Fund']);
+export const efOn = v => v === true || v === 'TRUE' || v === 'true';
+export function efPool() {
+  return [...activeAccounts().filter(a => a.type !== 'Credit card').map(a => ({ id: a.id, kind: a.type, name: a.name, group: 'Accounts', v: Math.max(0, accountBalance(a) * fxRate(a.currency)), flag: efOn(a.emergency_fund), auto: a.type !== 'Broker', tab: 'Accounts' })),
+    ...activeAssets().filter(a => a.asset_type !== 'Loan Given').map(a => { const liquid = a.category === 'Cash & Savings' || EF_LIQUID.has(a.asset_type);
+      return { id: a.id, kind: a.asset_type, name: a.name, group: liquid ? 'Liquid investments' : 'Other investments', v: assetValue(a), flag: efOn(a.emergency_fund), auto: liquid, tab: 'Assets' }; })];
+}
+export function efChosen(pool = efPool()) {
+  const legacy = String(S.setting('ef_ids') || '').split(',').filter(Boolean);
+  if (legacy.length) return { items: pool.filter(c => legacy.includes(c.id)), how: 'chosen by you', manual: true };
+  const picked = pool.filter(c => c.flag);
+  return S.setting('ef_mode') === 'manual' || picked.length ? { items: picked, how: 'chosen by you', manual: true } : { items: pool.filter(c => c.auto), how: 'suggested', manual: false };
+}
+/** Is this account / holding counted in the emergency fund right now? For a new one (no id yet), what it would be by default. */
+export function efCounts(id, kind = { tab: 'Accounts', type: 'Bank account' }) {
+  const pool = efPool(), ch = efChosen(pool);
+  if (id && pool.some(c => c.id === id)) return ch.items.some(c => c.id === id);
+  if (ch.manual) return false;
+  return kind.tab === 'Accounts' ? !['Broker', 'Credit card'].includes(kind.type) : kind.category === 'Cash & Savings' || EF_LIQUID.has(kind.asset_type);
+}
+/** Switch one account / holding in or out. The first switch turns the current (suggested) list into your own choice, so
+ *  everything else that was counted stays counted. */
+export function setEmergency(id, on) {
+  const pool = efPool(), ch = efChosen(pool);
+  S.bulk(() => {
+    if (!ch.manual || String(S.setting('ef_ids') || '')) { for (const c of ch.items) if (!c.flag) S.update(c.tab, c.id, { emergency_fund: true }); if (S.setting('ef_ids')) S.setSetting('ef_ids', ''); }
+    if (S.setting('ef_mode') !== 'manual') S.setSetting('ef_mode', 'manual');
+    const tab = S.get('Accounts', id) ? 'Accounts' : 'Assets', row = S.get(tab, id);
+    if (row && efOn(row.emergency_fund) !== on) S.update(tab, id, { emergency_fund: on });
+  });
+}

@@ -96,7 +96,7 @@ export function openAssetForm(existing = null, preset = {}) {
       <label>Tags<input name="tags" value="${esc(a.tags)}" placeholder="comma, separated"></label>
       <label>Notes<input name="notes" value="${esc(a.notes)}"></label>
       <label class="switch">Exclude from allocation<input type="checkbox" class="toggle" name="exclude_allocation" ${a.exclude_allocation ? 'checked' : ''}></label>
-      <label class="switch">Part of emergency fund<input type="checkbox" class="toggle" name="emergency_fund" ${a.emergency_fund ? 'checked' : ''}></label>
+      <label class="switch">Part of emergency fund<input type="checkbox" class="toggle" name="emergency_fund" ${C.efCounts(existing?.id, { tab: 'Assets', category: a.category, asset_type: a.asset_type }) ? 'checked' : ''}></label>
     </details>
     <div class="entry-actions">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="button" class="btn ghost grow" data-saveadd>Save &amp; Add</button>'}<button class="btn grow">Save</button></div>
   </form>`, { onMount(el, close) {
@@ -199,14 +199,17 @@ export function openAssetForm(existing = null, preset = {}) {
       if (split && !el.querySelector('#af-split-w').hidden) dd.alloc = split; else delete dd.alloc;
       d.details = Object.keys(dd).length ? JSON.stringify(dd) : '';
       const paid = fd.paid_from;
-      if (existing) { S.update('Assets', existing.id, d); toast('Asset updated'); }
+      const ef = !!d.emergency_fund && d.emergency_fund !== 'false'; delete d.emergency_fund;   // applied through the shared emergency-fund rule
+      let saved;
+      if (existing) { S.update('Assets', existing.id, d); saved = existing.id; toast('Asset updated'); }
       else {
-        const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 });
+        const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 }); saved = row.id;
         const fxR = d.currency && d.currency !== 'INR' ? Number(fd.fx) || C.fxRate(d.currency) : '';
         const txId = paidFrom(paid, Number(d.invested), d.bought_on || C.today(), row, undefined, fxR || undefined)?.id || '';
         S.add('Trades', { asset_id: row.id, date: d.bought_on || C.today(), kind: 'buy', units: d.units || '', price: d.avg_price || '', amount: Number(d.invested) || 0, account_id: paid || '', note: 'Opening position', tx_id: txId, fx_rate: fxR });
         toast('Asset added successfully');
       }
+      if (ef !== C.efCounts(saved)) C.setEmergency(saved, ef);
       close();
       if (again) setTimeout(() => openAddPicker('asset'), 280);
     };

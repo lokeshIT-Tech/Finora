@@ -8,7 +8,6 @@ import { icon } from '../icons.js';
 
 const ui = { open: new Set(), profile: false, edit: new Set() };
 const MIN_CHECKS = 3;   // the score needs at least this many real answers: one answered check out of five says nothing about your health
-const LIQUID_TYPES = new Set(['Savings Account', 'Cash', 'Bank FD', 'Corporate FD', 'Recurring Deposit', 'Liquid Fund', 'Debt Mutual Fund', 'Arbitrage Fund']);
 const ST = { 2: ['Perfect', 'ok'], 1: ['Good', 'warn'], 0: ['Risky', 'bad'], [-1]: ['Not answered', 'muted'], [-2]: ['Needs your expenses', 'muted'] };
 const num = k => { const v = S.setting(k); return v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v); };
 
@@ -20,21 +19,7 @@ function yearsToFI(r) {
   return 2.5;
 }
 
-const isOn = v => v === true || v === 'TRUE' || v === 'true';
-/** Everything that could back an emergency fund: your accounts (not credit cards) and holdings. `auto` marks the ones
- *  counted when you haven't chosen: savings/cash accounts, cash & savings, FDs/RDs and liquid or debt funds. */
-function efPool() {
-  return [...C.activeAccounts().filter(a => a.type !== 'Credit card').map(a => ({ id: a.id, kind: a.type, name: a.name, group: 'Accounts', v: Math.max(0, C.accountBalance(a) * C.fxRate(a.currency)), flag: isOn(a.emergency_fund), auto: a.type !== 'Broker', tab: 'Accounts' })),
-    ...C.activeAssets().filter(a => a.asset_type !== 'Loan Given').map(a => { const liquid = a.category === 'Cash & Savings' || LIQUID_TYPES.has(a.asset_type);
-      return { id: a.id, kind: a.asset_type, name: a.name, group: liquid ? 'Liquid investments' : 'Other investments', v: C.assetValue(a), flag: isOn(a.emergency_fund), auto: liquid, tab: 'Assets' }; })];
-}
-/** What counts now: what you picked (the "emergency fund" switch on accounts and holdings), else the auto-detected ones. */
-function efChosen(pool) {
-  const legacy = String(S.setting('ef_ids') || '').split(',').filter(Boolean);
-  if (legacy.length) return { items: pool.filter(c => legacy.includes(c.id)), how: 'chosen by you' };
-  const picked = pool.filter(c => c.flag);
-  return picked.length ? { items: picked, how: 'chosen by you' } : { items: pool.filter(c => c.auto), how: 'auto-detected' };
-}
+const isOn = C.efOn, efPool = C.efPool, efChosen = C.efChosen;
 
 function model() {
   const e = C.essentials(), w = C.wealth();
@@ -210,9 +195,9 @@ function efSheet(m) {
     const tot = () => { const on = ids(), v = m.cands.filter(c => on.has(c.id)).reduce((s2, c) => s2 + c.v, 0);
       el.querySelector('#pk-tot').textContent = inr(v, { full: true }); el.querySelector('#pk-mo').textContent = `${on.size} selected${m.expense ? ` · ${(v / m.expense).toFixed(1)} months of expenses` : ''}`; };
     el.addEventListener('change', tot); tot();
-    const save = on => S.bulk(() => { if (S.setting('ef_ids')) S.setSetting('ef_ids', '');
+    const save = (on, manual = true) => S.bulk(() => { if (S.setting('ef_ids')) S.setSetting('ef_ids', ''); if ((S.setting('ef_mode') || '') !== (manual ? 'manual' : '')) S.setSetting('ef_mode', manual ? 'manual' : '');
       for (const c of m.cands) { const x = on.has(c.id); if (x !== c.flag) S.update(c.tab, c.id, { emergency_fund: x }); } });
-    el.querySelector('[data-auto]').onclick = () => { save(new Set()); close(); toast('Using suggested'); };
+    el.querySelector('[data-auto]').onclick = () => { save(new Set(), false); close(); toast('Using suggested'); };
     el.querySelector('[data-save]').onclick = () => { save(ids()); close(); toast('Emergency fund updated'); };
   } });
 }
