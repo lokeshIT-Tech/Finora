@@ -153,6 +153,8 @@ async function delLoan(l) { if (await confirmBox(`Delete ${l.name}? Recorded pay
 
 // ── List ────────────────────────────────────────────────────────────
 export function renderLiabilities(el, act = null) {
+  // Redraws (open a loan, change the sort) keep using the page header's button slot, so Export / Add never appear twice.
+  if (act) renderLiabilities.act = act; else if (renderLiabilities.act?.isConnected) act = renderLiabilities.act;
   const list = S.all('Liabilities');
   const active = list.filter(l => l.status !== 'closed'), closed = list.filter(l => l.status === 'closed');
   const cards = C.activeAccounts().filter(a => a.type === 'Credit card').map(a => ({ a, bal: C.accountBalance(a) })).filter(x => x.bal < 0);
