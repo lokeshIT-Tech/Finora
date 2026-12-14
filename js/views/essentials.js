@@ -100,7 +100,7 @@ export function render(root) {
         <label>Monthly savings<input name="profile_monthly_savings" type="number" step="any" value="${esc(S.setting('profile_monthly_savings'))}" placeholder="auto: income − expense"></label></div>
       <p class="neg xs" id="pf-err" ${invalid ? '' : 'hidden'}>Income should be ≥ expense + savings</p>
       <p class="hint">Blank fields use your average from the last 3 months of transactions.</p><button class="btn full">Save profile</button></form>` : ''}</section>
-  <section class="card ess-score"><span class="label">Overall score</span><div class="row between" style="align-items:flex-end"><p class="big" style="margin:.25rem 0 0">${m.score == null ? '–' : m.score}<span class="muted" style="font-size:1.125rem">/10</span></p><b class="${m.score == null ? 'muted' : m.score >= 7 ? 'pos' : m.score >= 4 ? 'amber' : 'neg'}">${label}</b></div>
+  <section class="card ess-score"><div class="row between"><span class="label">Overall score</span><button type="button" class="ess-info" data-how aria-label="How is this calculated?">!</button></div><div class="row between" style="align-items:flex-end"><p class="big" style="margin:.25rem 0 0">${m.score == null ? '–' : m.score}<span class="muted" style="font-size:1.125rem">/10</span></p><b class="${m.score == null ? 'muted' : m.score >= 7 ? 'pos' : m.score >= 4 ? 'amber' : 'neg'}">${label}</b></div>
     <p class="xs muted" style="margin:.25rem 0 0">${m.answered === 5 ? 'All 5 checks answered.' : m.answered < MIN_CHECKS ? `${m.answered} of 5 checks answered. Answer at least ${MIN_CHECKS} below to see your score.` : `${m.answered} of 5 checks answered. The score uses only those; answer the rest for a full score.`}</p>
     <div class="ess-dots">${[['Emergency', m.efS], ['Savings', m.srS], ['Term', m.termS], ['Health', m.healthS], ['Debt', m.drS]].map(([n, s]) => `<span data-tip="${n}: ${ST[s][0]}"><i style="background:${colorOf(s)}"></i>${n}</span>`).join('')}</div></section>
   ${!m.expense ? `<section class="card"><b>Monthly expense data needed</b><p class="muted small" style="margin:.25rem 0 0">Add a few expenses or fill in your financial profile to calculate these checks.</p></section>` : ''}
@@ -145,6 +145,7 @@ export function render(root) {
     if (e.target.closest('[data-profile]')) { ui.profile = !ui.profile; return render(root); }
     if (e.target.closest('[data-ef-change]')) return efSheet(m);
     if (e.target.closest('[data-sr-change]')) return srSheet();
+    if (e.target.closest('[data-how]')) return howSheet(model());
     const none = e.target.closest('[data-none]')?.dataset.none; if (none) { S.setSetting(none, 'yes'); toast('Saved'); return; }
     const undo = e.target.closest('[data-undo]')?.dataset.undo; if (undo) { S.setSetting(undo, ''); return; }
     const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) { ui.edit.add(ed); ui.open.delete(ed); render(root); root.querySelector(`[data-set="${ed}_cover"] [data-amt]`)?.focus(); return; }
@@ -202,6 +203,42 @@ function efSheet(m) {
   } });
 }
 /** Savings rate: which accounts' income and expenses count (the "Count in savings rate" switch on each account). */
+/** "How is this calculated?": the formula behind each check, its thresholds, where your numbers stand, and what to do next. */
+function howSheet(m) {
+  const st = x => `<span class="status ${(ST[x] || ST[-1])[1]}">${(ST[x] || ST[-1])[0]}</span>`;
+  const mo = v => `${(Math.round(v * 10) / 10).toLocaleString('en-IN')} month${v === 1 ? '' : 's'}`;
+  const tips = [];
+  if (m.efS === -1) tips.push(['life-buoy', 'Add your monthly expenses', 'Log a month of spending or fill your financial profile, so the emergency fund can be measured.']);
+  else if (m.efS < 2) tips.push(['life-buoy', `Build your emergency fund to ${inr(m.expense * 6)}`, `You have ${mo(m.runway)} of expenses. ${inr(Math.max(0, m.expense * 6 - m.ef))} more in a savings account, sweep FD or liquid fund gets you to 6 months.`]);
+  if (m.srS === -1) tips.push(['piggy-bank', 'Add your income', 'Log your salary (or fill the profile) to measure your savings rate.']);
+  else if (m.srS < 2) tips.push(['piggy-bank', 'Save 30% of income', `You save ${pct(m.sr)}. Saving ${inr(Math.max(0, m.income * 0.3 - m.savings))} more a month reaches 30%; an automatic SIP on salary day makes it easy.`]);
+  if (m.termS === -1) tips.push(['shield-check', 'Answer the term insurance check', 'Add your cover, or tell Finora you don\'t have one.']);
+  else if (m.termS < 2 && !(m.noTerm && !m.income && !m.expense)) tips.push(['shield-check', m.term ? 'Raise your term cover' : 'Get a term plan', m.expense ? `Ideal cover is ${inr(m.idealTerm)}${m.term ? `; you have ${inr(m.term)}` : ''}. A pure term plan is the cheapest way to get it.` : 'A pure term plan of 10–15 × your yearly income protects your family if you\'re not there.']);
+  if (m.healthS === -1) tips.push(['heart-pulse', 'Answer the health insurance check', 'Add your cover, or tell Finora you don\'t have one.']);
+  else if (m.healthS < 2) tips.push(['heart-pulse', `Take health cover to ${inr(m.hGood)}`, `${m.health ? `You have ${inr(m.health)}. ` : ''}A cheap super top-up is the easiest way to raise it.`]);
+  if (m.drS === -1) tips.push(['scale', 'Answer the debt check', 'Add your loans and card dues, or confirm you have none.']);
+  else if (m.drS < 2) tips.push(['scale', 'Bring debt under 10% of assets', `Your debt is ${pct(m.dr)} of what you own. Clear credit cards and personal loans first: they cost the most.`]);
+  const row = (ic, name, x, formula, bands, now) => `<div class="how-row"><div class="row between" style="gap:.5rem"><span class="how-n">${lucide(ic, 'icon-svg i16')} <b>${name}</b></span>${st(x)}</div>
+    <p class="small" style="margin:.375rem 0 .25rem">${formula}</p><div class="how-bands">${bands.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('')}</div>${now ? `<p class="xs muted" style="margin:.375rem 0 0">You: ${now}</p>` : ''}</div>`;
+  const G = 'var(--pos)', A = '#d4a20b', R = 'var(--neg)';
+  sheet('How Essentials works', `<div class="how">
+    <div class="pk-sum"><span class="xs muted">Your score</span><b>${m.score == null ? '–' : m.score}<span class="muted" style="font-size:.9rem;font-weight:500">/10</span></b><span class="xs muted">${m.answered} of 5 checks answered</span></div>
+    <p class="pk-h">The overall score</p>
+    <p class="small" style="margin:0">Five checks, each worth <b>2 points</b> for Perfect, <b>1</b> for Good and <b>0</b> for Risky. The score is the points you got out of the points possible, scaled to 10. Checks you haven't answered are left out, and the score appears once <b>at least ${MIN_CHECKS}</b> are answered.</p>
+    <p class="small muted" style="margin:.5rem 0 0">Example: Perfect + Perfect + Good = 5 of 6 points = <b>8.3/10</b>.</p>
+    <p class="pk-h">Each check</p>
+    <div class="pk-card how-list">
+      ${row('life-buoy', 'Emergency fund', m.efS, 'Money you can reach quickly ÷ your monthly expenses = months you could live on it.', [[G, '6+ months'], [A, '3–6'], [R, 'under 3']], m.efS === -1 ? '' : `${inr(m.ef)} ÷ ${inr(m.expense)} = ${mo(m.runway)}`)}
+      ${row('piggy-bank', 'Savings rate', m.srS, '(Income − expenses) ÷ income, from the accounts you count for it.', [[G, '30%+'], [A, '20–30%'], [R, 'under 20%']], m.srS === -1 ? '' : `${inr(m.savings)} ÷ ${inr(m.income)} = ${pct(m.sr)}`)}
+      ${row('shield-check', 'Term insurance', m.termS, 'Ideal cover = 25 × yearly expenses − your net worth. Without expenses yet, 10 × yearly income is used.', [[G, 'at or above ideal'], [A, 'half of it or more'], [R, 'less, or none']], m.term == null ? '' : `${inr(m.term)} cover${m.expense ? ` vs ideal ${inr(m.idealTerm)}` : ''}`)}
+      ${row('heart-pulse', 'Health insurance', m.healthS, `Family cover compared with ₹5 L minimum and ₹10 L good${m.deps >= 2 ? ' (×1.5 as you cover 2+ dependents)' : ''}.`, [[G, `${inr(m.hGood)}+`], [A, `${inr(m.hMin)}+`], [R, 'less, or none']], m.health == null ? '' : `${inr(m.health)} cover`)}
+      ${row('scale', 'Debt ratio', m.drS, 'Everything you owe ÷ everything you own. Confirming "no loans" counts as no debt.', [[G, 'under 10%'], [A, '10–30%'], [R, 'over 30%']], m.drS === -1 ? '' : m.hasLiab ? `${inr(m.w.liabilities)} ÷ ${inr(m.w.assets)} = ${pct(m.dr)}` : 'No loans or card dues')}
+    </div>
+    <p class="pk-h">${tips.length ? 'How to improve' : 'Nothing to fix'}</p>
+    ${tips.length ? `<div class="pk-card">${tips.map(([ic, t, d]) => `<div class="how-tip"><span class="pk-ic">${lucide(ic, 'icon-svg i16')}</span><div><b>${esc(t)}</b><p class="xs muted" style="margin:.125rem 0 0">${esc(d)}</p></div></div>`).join('')}</div>` : '<p class="small muted" style="margin:0">Every check is Perfect. Keep it that way: review once a year, or when your income, family or loans change.</p>'}
+    <p class="hint" style="margin-top:1rem">The score updates by itself as your accounts, spending, holdings and loans change. These are common rules of thumb for India, not financial advice.</p>
+    <div class="pk-foot"><button type="button" class="btn grow" data-close>Got it</button></div></div>`);
+}
 function srSheet() {
   const all = C.activeAccounts(), isCounted = a => !isOn(a.exclude_savings);
   const grp = (title, list) => pkGroup(title, list.map(a => pkRow(a.id, ACC_IC[a.type] || 'landmark', a.name, a.type, null, isCounted(a))));

@@ -1286,3 +1286,11 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .et-head { display: flex; align-items: center; gap: .5rem; min-width: 0; margin: -.25rem 0 .25rem; }
 .et-total { display: flex; justify-content: space-between; align-items: baseline; padding: .75rem .875rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
 .et-total b { font-size: 1.0625rem; }
+/* Essentials: "how it's calculated" */
+.ess-info { width: 1.625rem; height: 1.625rem; border-radius: 50%; border: 1.5px solid var(--muted); background: none; color: var(--muted); font: 700 .875rem/1 inherit; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.ess-info:hover, .ess-info:focus-visible { border-color: var(--brand); color: var(--brand); }
+.how-row { padding: .875rem; border-top: 1px solid var(--line); } .how-row:first-child { border-top: 0; }
+.how-n { display: inline-flex; align-items: center; gap: .375rem; }
+.how-bands { display: flex; flex-wrap: wrap; gap: .25rem .875rem; font-size: .75rem; color: var(--muted); }
+.how-bands span { display: inline-flex; align-items: center; gap: .3rem; } .how-bands i { width: .5rem; height: .5rem; border-radius: 50%; }
+.how-tip { display: flex; gap: .75rem; padding: .75rem .875rem; border-top: 1px solid var(--line); } .how-tip:first-child { border-top: 0; } .how-tip b { font-weight: 500; font-size: .875rem; }
