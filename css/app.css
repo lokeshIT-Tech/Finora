@@ -1255,3 +1255,7 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .fl-sec { margin: 1rem 0 0; } .fl-sec:first-child { margin-top: 0; }
 .fl-foot { position: sticky; bottom: calc(-1.25rem - env(safe-area-inset-bottom)); display: flex; gap: .625rem; margin: 1rem -1.25rem calc(-1.25rem - env(safe-area-inset-bottom)); padding: .75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); z-index: 4; }
 .cc-head > span { white-space: nowrap; flex: none; } .cc-head .eyebrow { min-width: 0; }
+.ess-count { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .375rem .75rem; margin-top: .75rem; }
+/* Sheets never pan sideways: anything a little too wide (colour or icon grids) is clipped instead of making the whole form slide left and right */
+.sheet { overflow-x: hidden; overscroll-behavior: contain; }
+.sheet .form, .sheet form { max-width: 100%; min-width: 0; }

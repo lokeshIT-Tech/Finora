@@ -20,7 +20,7 @@ const money = (a, v) => (a.currency && a.currency !== 'INR') ? `${a.currency} ${
 
 export function openAccountForm(existing = null, preset = {}) {
   const a = existing || { type: preset.type || 'Bank account', name: '', bank: '', last4: '', opening_balance: '', currency: 'INR', balance_as_of: C.today(),
-    emergency_fund: false, exclude_allocation: false, notes: '', color: '', icon: '' };
+    emergency_fund: false, exclude_allocation: false, exclude_savings: false, notes: '', color: '', icon: '' };
   sheet(existing ? 'Edit Account' : 'Add Account', `<form id="acf" class="form">
     ${existing?.is_default ? `<p class="note">⭐ This is your default account. To change it, set another account as default.</p>` : ''}
     <p class="flabel">Type *</p>
@@ -46,10 +46,11 @@ export function openAccountForm(existing = null, preset = {}) {
     <div class="tog-card">
       ${existing?.is_default ? '' : `<label class="switch"><span><b>${icon('star', 'icon-svg i14')} Set as default account</b><span class="hint">Pre-selected when adding expenses or income.</span></span><input type="checkbox" class="toggle" name="make_default"></label>`}
       <label class="switch"><span><b>${lucide('shield', 'icon-svg i14')} Part of emergency fund</b><span class="hint">Counts toward your runway in Essentials.</span></span><input type="checkbox" class="toggle" name="emergency_fund" ${a.emergency_fund ? 'checked' : ''}></label>
+      <label class="switch"><span><b>${lucide('piggy-bank', 'icon-svg i14')} Count in savings rate</b><span class="hint">Its income and expenses count toward your savings rate in Essentials.</span></span><input type="checkbox" class="toggle" name="count_savings" ${[true, 'TRUE', 'true'].includes(a.exclude_savings) ? '' : 'checked'}></label>
       <label class="switch"><span><b>${icon('eyeoff', 'icon-svg i14')} Exclude from allocation</b><span class="hint">Still counts toward net worth, but ignored in allocation %.</span></span><input type="checkbox" class="toggle" name="exclude_allocation" ${a.exclude_allocation ? 'checked' : ''}></label></div>
     <label>Note<input name="notes" value="${esc(a.notes)}"></label>
     <div class="row gap"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${existing ? 'Save Changes' : 'Add Account'}</button></div>
-  </form>`, { center: true, onMount(el, close) {
+  </form>`, { center: innerWidth >= 700, onMount(el, close) {
     bindColorFields(el);
     el.querySelector('#acc-icmore').onclick = () => pickIcon({ color: el.querySelector('#acf [name=color]').value, title: 'Account icon' }, n => {
       const wrap = el.querySelector('#acc-ic'), v = 'i:' + n; let r = wrap.querySelector(`input[value="${v}"]`);
@@ -85,7 +86,7 @@ export function openAccountForm(existing = null, preset = {}) {
       const d = formData(f);
       d.opening_balance = Number(d.opening_balance) || 0; d.credit_limit = d.credit_limit ? Number(d.credit_limit) : '';
       if (!providerKind(d.type)) d.bank = d.bank || '';
-      const mk = d.make_default; delete d.make_default;
+      const mk = d.make_default; delete d.make_default; d.exclude_savings = !f.count_savings.checked; delete d.count_savings;
       let row;
       if (existing) { S.update('Accounts', existing.id, d); row = existing; }
       else row = S.add('Accounts', { ...d, archived: false, is_default: !S.all('Accounts').some(x => x.is_default && !x.archived) });
@@ -201,6 +202,7 @@ function detail(root, id) {
   : `<p class="label" style="margin:1.25rem 0 .5rem">Settings</p><section class="card" style="padding:.25rem 1rem">
       <label class="switch"><span><b style="font-weight:500">${icon('star', 'icon-svg i14')} Default account</b><span class="hint" style="display:block;margin:0">Pre-selected when adding expenses or income.${a.is_default ? ' Set another account as default to change it.' : ''}</span></span><input type="checkbox" class="toggle" data-set="is_default" ${a.is_default ? 'checked' : ''} ${a.is_default ? 'disabled' : ''}></label>
       <label class="switch"><span><b style="font-weight:500">${lucide('shield', 'icon-svg i14')} Part of emergency fund</b><span class="hint" style="display:block;margin:0">Counts toward your runway in Essentials.</span></span><input type="checkbox" class="toggle" data-set="emergency_fund" ${a.emergency_fund ? 'checked' : ''}></label>
+      <label class="switch"><span><b style="font-weight:500">${lucide('piggy-bank', 'icon-svg i14')} Count in savings rate</b><span class="hint" style="display:block;margin:0">Its income and expenses count toward your savings rate in Essentials.</span></span><input type="checkbox" class="toggle" data-set="count_savings" ${[true, 'TRUE', 'true'].includes(a.exclude_savings) ? '' : 'checked'}></label>
       <label class="switch"><span><b style="font-weight:500">${icon('eyeoff', 'icon-svg i14')} Exclude from allocation</b><span class="hint" style="display:block;margin:0">Still counts toward net worth, but ignored in allocation %.</span></span><input type="checkbox" class="toggle" data-set="exclude_allocation" ${a.exclude_allocation ? 'checked' : ''}></label></section>
     <div class="row gap" style="margin-top:1rem"><button class="btn ghost grow" data-archive>${a.archived ? 'Unarchive' : 'Archive'}</button><button class="btn danger ghost grow" data-del>Delete account</button></div>`}`;
   root.onclick = e => {
@@ -218,7 +220,7 @@ function detail(root, id) {
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) openTxForm(S.get('Transactions', tx));
   };
   root.onchange = e => { const k = e.target.dataset.set; if (!k) return;
-    if (k === 'is_default') setDefault(a); else S.update('Accounts', id, { [k]: e.target.checked }); };
+    if (k === 'is_default') setDefault(a); else if (k === 'count_savings') S.update('Accounts', id, { exclude_savings: !e.target.checked }); else S.update('Accounts', id, { [k]: e.target.checked }); };
 }
 
 /** Download entries as a CSV file (opens in Excel / Google Sheets). */

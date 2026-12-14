@@ -20,25 +20,34 @@ function yearsToFI(r) {
   return 2.5;
 }
 
-function liquidCandidates() {
-  return [...C.activeAssets().filter(a => a.category === 'Cash & Savings' || LIQUID_TYPES.has(a.asset_type)).map(a => ({ id: a.id, name: a.name, kind: a.asset_type, v: C.assetValue(a), auto: true })),
-    ...C.activeAccounts().filter(a => a.type !== 'Credit card' && a.type !== 'Broker').map(a => ({ id: a.id, name: a.name, kind: a.type, v: Math.max(0, C.accountBalance(a) * C.fxRate(a.currency)), auto: true })),
-    ...C.activeAssets().filter(a => a.emergency_fund && !(a.category === 'Cash & Savings' || LIQUID_TYPES.has(a.asset_type))).map(a => ({ id: a.id, name: a.name, kind: a.asset_type, v: C.assetValue(a), auto: true }))];
+const isOn = v => v === true || v === 'TRUE' || v === 'true';
+/** Everything that could back an emergency fund: your accounts (not credit cards) and holdings. `auto` marks the ones
+ *  counted when you haven't chosen: savings/cash accounts, cash & savings, FDs/RDs and liquid or debt funds. */
+function efPool() {
+  return [...C.activeAccounts().filter(a => a.type !== 'Credit card').map(a => ({ id: a.id, kind: a.type, name: a.name, group: 'Accounts', v: Math.max(0, C.accountBalance(a) * C.fxRate(a.currency)), flag: isOn(a.emergency_fund), auto: a.type !== 'Broker', tab: 'Accounts' })),
+    ...C.activeAssets().filter(a => a.asset_type !== 'Loan Given').map(a => { const liquid = a.category === 'Cash & Savings' || LIQUID_TYPES.has(a.asset_type);
+      return { id: a.id, kind: a.asset_type, name: a.name, group: liquid ? 'Liquid investments' : 'Other investments', v: C.assetValue(a), flag: isOn(a.emergency_fund), auto: liquid, tab: 'Assets' }; })];
+}
+/** What counts now: what you picked (the "emergency fund" switch on accounts and holdings), else the auto-detected ones. */
+function efChosen(pool) {
+  const legacy = String(S.setting('ef_ids') || '').split(',').filter(Boolean);
+  if (legacy.length) return { items: pool.filter(c => legacy.includes(c.id)), how: 'chosen by you' };
+  const picked = pool.filter(c => c.flag);
+  return picked.length ? { items: picked, how: 'chosen by you' } : { items: pool.filter(c => c.auto), how: 'auto-detected' };
 }
 
 function model() {
   const e = C.essentials(), w = C.wealth();
   const age = num('profile_age'), income = num('profile_monthly_income') ?? e.autoIncome, expense = num('profile_monthly_expense') ?? e.autoExpense;
   const savings = num('profile_monthly_savings') ?? Math.max(0, income - expense);
-  const chosen = String(S.setting('ef_ids') || '').split(',').filter(Boolean);
-  const cands = liquidCandidates(), efItems = chosen.length ? cands.filter(c => chosen.includes(c.id)) : cands;
+  const cands = efPool(), { items: efItems, how: efHow } = efChosen(cands), chosen = efItems.map(c => c.id);
   const ef = efItems.reduce((s, c) => s + c.v, 0), runway = expense ? ef / expense : 0;
   // A check is scored only when there is something to judge: real numbers, or an answer you gave (no loans, no policy).
   const efS = !expense ? -1 : runway >= 6 ? 2 : runway >= 3 ? 1 : 0;
   const sr = income ? savings / income : 0, srS = !income ? -1 : sr >= 0.3 ? 2 : sr >= 0.2 ? 1 : 0;
   const noTerm = S.setting('term_none') === 'yes', noHealth = S.setting('health_none') === 'yes';
   const term = num('term_cover') ?? (noTerm ? 0 : null), idealTerm = Math.max(0, 25 * expense * 12 - w.netWorth);
-  const termS = term == null ? -1 : !expense && !noTerm ? -2 : idealTerm <= 0 && term > 0 ? 2 : term >= idealTerm && term > 0 ? 2 : term >= idealTerm / 2 && term > 0 ? 1 : 0;
+  const termS = term == null ? -1 : noTerm ? 0 : !expense ? (income ? (term >= 120 * income ? 2 : term >= 60 * income ? 1 : 0) : term > 0 ? 1 : 0) :   /* no expenses yet: 10× yearly income is the usual yardstick */ idealTerm <= 0 && term > 0 ? 2 : term >= idealTerm && term > 0 ? 2 : term >= idealTerm / 2 && term > 0 ? 1 : 0;
   const deps = num('health_dependents') ?? 0, health = num('health_cover') ?? (noHealth ? 0 : null);
   const hMin = 500000 * (deps >= 2 ? 1.5 : 1), hGood = 1000000 * (deps >= 2 ? 1.5 : 1);
   const healthS = health == null ? -1 : health >= hGood ? 2 : health >= hMin ? 1 : 0;
@@ -47,7 +56,7 @@ function model() {
   const dr = w.assets ? w.liabilities / w.assets : (w.liabilities ? 1 : 0), drS = !hasLiab && !noLiab ? -1 : !hasLiab ? 2 : dr <= 0.1 ? 2 : dr <= 0.3 ? 1 : 0;
   const checks = [efS, srS, termS, healthS, drS], answered = checks.filter(x => x >= 0);
   const score = answered.length >= MIN_CHECKS ? Math.round(answered.reduce((a, b) => a + b, 0) * 10 / (answered.length * 2) * 10) / 10 : null;
-  return { age, income, expense, savings, ef, efItems, cands, chosen, runway, efS, sr, srS, term, idealTerm, termS, deps, health, hMin, hGood, healthS, dr, drS, score, answered: answered.length, noTerm, noHealth, noLiab, hasLiab, w,
+  return { age, income, expense, savings, ef, efItems, efHow, cands, chosen, runway, efS, sr, srS, term, idealTerm, termS, deps, health, hMin, hGood, healthS, dr, drS, score, answered: answered.length, noTerm, noHealth, noLiab, hasLiab, w,
     auto: { income: e.autoIncome, expense: e.autoExpense } };
 }
 
@@ -110,16 +119,17 @@ export function render(root) {
     <div class="ess-dots">${[['Emergency', m.efS], ['Savings', m.srS], ['Term', m.termS], ['Health', m.healthS], ['Debt', m.drS]].map(([n, s]) => `<span data-tip="${n}: ${ST[s][0]}"><i style="background:${colorOf(s)}"></i>${n}</span>`).join('')}</div></section>
   ${!m.expense ? `<section class="card"><b>Monthly expense data needed</b><p class="muted small" style="margin:.25rem 0 0">Add a few expenses or fill in your financial profile to calculate these checks.</p></section>` : ''}
 
-  ${card('ef', '🛟', 'Emergency fund', m.efS, m.efS < 0 ? '–' : `${m.runway.toFixed(1)} months`, m.efS < 0 ? 'Needs your monthly expense (add expenses or fill the profile)' : `${inr(m.ef)} in liquid assets`,
-    scale(m.runway / 12, ['0', '3m', '6m', '12m+'], colorOf(m.efS)),
+  ${card('ef', '🛟', 'Emergency fund', m.efS, m.efS < 0 ? '–' : `${m.runway.toFixed(1)} months`, m.efS < 0 ? 'Needs your monthly expense (add expenses or fill the profile)' : `${inr(m.ef)} counted`,
+    scale(m.runway / 12, ['0', '3m', '6m', '12m+'], colorOf(m.efS)) + `<div class="ess-count"><span class="xs muted">${m.efItems.length} item${m.efItems.length === 1 ? '' : 's'} counted · ${m.efHow} · ${inr(m.ef)}</span><button type="button" class="btn small ghost" data-ef-change>${icon('pencil', 'icon-svg i12')} Edit what counts</button></div>`,
     `<p class="small">Based on <b>${inr(m.expense)}</b> monthly expenses:</p>
     ${[3, 6, 12].map(k => `<div class="kv small"><span>${k} months</span><span>${inr(m.expense * k)} ${m.ef >= m.expense * k ? '<span class="pos">✓</span>' : `<span class="xs neg">gap ${inr(m.expense * k - m.ef)}</span>`}</span></div>`).join('')}
-    <div class="row between" style="margin-top:.75rem"><span class="label">Counted assets · ${m.chosen.length ? 'chosen by you' : 'auto-detected'}</span><button class="link xs" data-ef-change>Change</button></div>
+    <div class="row between" style="margin-top:.75rem"><span class="label">Counted · ${m.efHow}</span><button class="link xs" data-ef-change>Edit</button></div>
     ${m.efItems.map(c => `<div class="kv small"><span class="truncate">${esc(c.name)} <span class="xs muted">${esc(c.kind)}</span></span><span>${inr(c.v)}</span></div>`).join('') || '<p class="xs muted">No liquid assets found. Add a savings account, FD or liquid fund.</p>'}
     <p class="hint">Keep 6 months of expenses in cash & savings, FDs/RDs or liquid/debt funds you can reach within days. Don't count equity: it can fall just when you need it.</p>`)}
 
   ${card('sr', '💰', 'Savings rate', m.srS, m.srS < 0 ? '–' : pct(m.sr), m.srS < 0 ? 'Needs your monthly income (add income or fill the profile)' : `${inr(m.savings)} of ${inr(m.income)} a month`,
-    scale(m.sr / 0.8, ['0', '20%', '50%', '80%+'], colorOf(m.srS)) + `<p class="xs muted" style="margin:.5rem 0 0">Time to financial independence at this rate: <b>${Number.isFinite(fi) ? (fi < 3 ? 'under 3' : fi.toFixed(fi < 10 ? 1 : 0)) + ' years' : 'never'}</b></p>`,
+    scale(m.sr / 0.8, ['0', '20%', '50%', '80%+'], colorOf(m.srS)) + (() => { const all = C.activeAccounts(), on = all.filter(a => !isOn(a.exclude_savings));
+      return `<div class="ess-count"><span class="xs muted">${on.length === all.length ? 'All accounts counted' : `${on.length} of ${all.length} accounts counted`}</span><button type="button" class="btn small ghost" data-sr-change>${icon('pencil', 'icon-svg i12')} Edit what counts</button></div>`; })() + `<p class="xs muted" style="margin:.5rem 0 0">Time to financial independence at this rate: <b>${Number.isFinite(fi) ? (fi < 3 ? 'under 3' : fi.toFixed(fi < 10 ? 1 : 0)) + ' years' : 'never'}</b></p>`,
     `<p class="label" style="margin-top:.25rem">Monthly budget breakdown</p>
     <div class="split" style="margin:.5rem 0">${m.income ? `<span style="flex:${m.expense};background:var(--neg)" data-tip="Expenses ${inr(m.expense)}"></span><span style="flex:${m.savings};background:var(--pos)" data-tip="Savings ${inr(m.savings)}"></span><span style="flex:${Math.max(0, m.income - m.expense - m.savings)};background:var(--line)" data-tip="Unassigned"></span>` : ''}</div>
     <div class="kv small"><span>Income</span><b>${inr(m.income)}</b></div><div class="kv small"><span>Expenses</span><span class="neg">${inr(m.expense)} · ${pct(m.income ? m.expense / m.income : 0)}</span></div><div class="kv small"><span>Savings</span><span class="pos">${inr(m.savings)} · ${pct(m.sr)}</span></div>
@@ -148,6 +158,7 @@ export function render(root) {
     const op = e.target.closest('[data-open]')?.dataset.open; if (op) { ui.open.has(op) ? ui.open.delete(op) : ui.open.add(op); return render(root); }
     if (e.target.closest('[data-profile]')) { ui.profile = !ui.profile; return render(root); }
     if (e.target.closest('[data-ef-change]')) return efSheet(m);
+    if (e.target.closest('[data-sr-change]')) return srSheet();
     const none = e.target.closest('[data-none]')?.dataset.none; if (none) { S.setSetting(none, 'yes'); toast('Saved'); return; }
     const undo = e.target.closest('[data-undo]')?.dataset.undo; if (undo) { S.setSetting(undo, ''); return; }
     const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) { ui.edit.add(ed); ui.open.delete(ed); render(root); root.querySelector(`[data-set="${ed}_cover"] [data-amt]`)?.focus(); return; }
@@ -178,14 +189,31 @@ export function render(root) {
   }
 }
 
+/** Emergency fund: tick any accounts and holdings (several at once). Saved as the "Part of emergency fund" switch on each,
+ *  so it is the same choice you see when you add or edit an account. Untick everything to go back to auto-detect. */
 function efSheet(m) {
-  const sel = new Set(m.chosen.length ? m.chosen : m.cands.map(c => c.id));
-  sheet('Emergency fund assets', `<p class="hint" style="margin-top:0">Pick what you could reach within a few days. Auto-detect counts savings, cash, FDs/RDs and liquid or debt funds.</p>
-    <form class="form" id="efs">${m.cands.map(c => `<label class="check"><input type="checkbox" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''}> <span class="grow">${esc(c.name)} <span class="xs muted">${esc(c.kind)}</span></span><span class="small">${inr(c.v)}</span></label>`).join('') || '<p class="muted">No liquid assets yet.</p>'}
+  const sel = new Set(m.chosen), groups = ['Accounts', 'Liquid investments', 'Other investments'];
+  sheet('What counts as emergency fund', `<p class="hint" style="margin-top:0">Pick everything you could reach within a few days. You can pick as many as you like.</p>
+    <form class="form" id="efs">${groups.map(g => { const list = m.cands.filter(c => c.group === g); return list.length ? `<p class="micro fl-sec">${g}</p><div class="fl-list">${list.map(c => `<label class="fl-row ${sel.has(c.id) ? 'on' : ''}"><input type="checkbox" value="${c.id}" ${sel.has(c.id) ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(c.name)}</span><span class="xs muted">${esc(c.kind)}${c.auto ? ' · suggested' : ''}</span></span><span class="small nowrap">${inr(c.v)}</span></label>`).join('')}</div>` : ''; }).join('') || '<p class="muted small">Add a savings account, FD or liquid fund first.</p>'}
+    <p class="small" id="efs-t" style="margin:.75rem 0 0"></p>
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-auto>Use auto-detect</button><button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
-    const f = el.querySelector('#efs');
-    el.querySelector('[data-auto]').onclick = () => { S.setSetting('ef_ids', ''); close(); toast('Using auto-detected assets'); };
-    f.onsubmit = e => { e.preventDefault(); const ids = [...f.querySelectorAll('input:checked')].map(i => i.value);
-      S.setSetting('ef_ids', ids.length === m.cands.length ? '' : ids.join(',') || 'none'); close(); toast('Emergency fund updated'); };
+    const f = el.querySelector('#efs'), tot = () => { const ids = [...f.querySelectorAll('input:checked')].map(i => i.value); el.querySelector('#efs-t').innerHTML = `Counted: <b>${inr(m.cands.filter(c => ids.includes(c.id)).reduce((s2, c) => s2 + c.v, 0))}</b>${m.expense ? ` · ${(m.cands.filter(c => ids.includes(c.id)).reduce((s2, c) => s2 + c.v, 0) / m.expense).toFixed(1)} months of expenses` : ''}`; };
+    f.addEventListener('change', e => { e.target.closest('.fl-row')?.classList.toggle('on', e.target.checked); tot(); }); tot();
+    const save = ids => S.bulk(() => { if (S.setting('ef_ids')) S.setSetting('ef_ids', '');
+      for (const c of m.cands) { const on = ids.has(c.id); if (on !== c.flag) S.update(c.tab, c.id, { emergency_fund: on }); } });
+    el.querySelector('[data-auto]').onclick = () => { save(new Set()); close(); toast('Using auto-detect'); };
+    f.onsubmit = e => { e.preventDefault(); save(new Set([...f.querySelectorAll('input:checked')].map(i => i.value))); close(); toast('Emergency fund updated'); };
+  } });
+}
+/** Savings rate: which accounts' income and expenses count (the "Count in savings rate" switch on each account). */
+function srSheet() {
+  const all = C.activeAccounts();
+  sheet('What counts for savings rate', `<p class="hint" style="margin-top:0">Income and expenses in the ticked accounts make up your savings rate. Untick, say, a business account or a family member's card.</p>
+    <form class="form" id="srs"><div class="fl-list">${all.map(a => { const on = !isOn(a.exclude_savings); return `<label class="fl-row ${on ? 'on' : ''}"><input type="checkbox" value="${a.id}" ${on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(a.name)}</span><span class="xs muted">${esc(a.type)}</span></span></label>`; }).join('') || '<p class="muted small">No accounts yet.</p>'}</div>
+    <p class="hint">Entries without an account always count. You can also set this on each account.</p>
+    <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save</button></div></form>`, { onMount(el, close) {
+    const f = el.querySelector('#srs'); f.addEventListener('change', e => e.target.closest('.fl-row')?.classList.toggle('on', e.target.checked));
+    f.onsubmit = e => { e.preventDefault(); const on = new Set([...f.querySelectorAll('input:checked')].map(i => i.value));
+      S.bulk(() => all.forEach(a => { const ex = !on.has(a.id); if (ex !== isOn(a.exclude_savings)) S.update('Accounts', a.id, { exclude_savings: ex }); })); close(); toast('Savings rate updated'); };
   } });
 }

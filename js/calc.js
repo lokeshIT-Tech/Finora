@@ -324,7 +324,10 @@ export function essentials() {
   const m = ym();
   const months = [1, 2, 3].map(k => addMonths(m, -k)).filter(x => S.all('Transactions').some(t => t.date.startsWith(x)));
   const n = Math.max(1, months.length);
-  const sum = months.reduce((acc, x) => { const t = totals(txInRange(...monthRange(x))); acc.income += t.income; acc.spending += t.spending; acc.invested += t.invested; return acc; }, { income: 0, spending: 0, invested: 0 });
+  // Savings rate counts only accounts marked "Count in savings rate" (all by default); entries with no account always count.
+  const off = new Set(S.all('Accounts').filter(a => [true, 'TRUE', 'true'].includes(a.exclude_savings)).map(a => a.id));
+  const counted = t => !off.size || !t.account_id || !off.has(t.account_id);
+  const sum = months.reduce((acc, x) => { const t = totals(txInRange(...monthRange(x)).filter(counted)); acc.income += t.income; acc.spending += t.spending; acc.invested += t.invested; return acc; }, { income: 0, spending: 0, invested: 0 });
   const num = k => { const v = S.setting(k); return v === '' ? null : Number(v); };
   const income = num('profile_monthly_income') ?? sum.income / n;
   const expense = num('profile_monthly_expense') ?? sum.spending / n;
