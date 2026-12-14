@@ -1259,3 +1259,14 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 /* Sheets never pan sideways: anything a little too wide (colour or icon grids) is clipped instead of making the whole form slide left and right */
 .sheet { overflow-x: hidden; overscroll-behavior: contain; }
 .sheet .form, .sheet form { max-width: 100%; min-width: 0; }
+/* Centred dialogs with a subtitle: title and subtitle line up with the fields below */
+.sheet-wrap.center .sheet-head { padding-left: 2.75rem; padding-right: 2.75rem; }
+.sheet-wrap.center .sheet-head:has(.sheet-sub) { text-align: left; align-items: flex-start; padding-left: 1.25rem; }
+/* Adjust balance */
+.adj-now { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; padding: .75rem .875rem; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.adj-now b { font-size: 1.0625rem; }
+.adj .amt-in { display: flex; align-items: center; gap: .5rem; margin-top: .375rem; } .adj .amt-in input { flex: 1; min-width: 0; font-size: 1.125rem; font-weight: 600; }
+.adj-diff { margin: -.25rem 0 0; } .adj-btns { margin-top: .5rem; }
+/* Asset groups (FinBoom): one-line names that end in "…" */
+.a-grow .a-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.adj .amt-in input, .adj .amt-in input:focus { border: 0 !important; box-shadow: none !important; outline: 0; padding: 0; height: 100%; background: none; }

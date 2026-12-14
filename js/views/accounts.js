@@ -102,13 +102,22 @@ export function setDefault(a) {
 }
 
 function adjust(a) {
-  sheet('Adjust balance', `<form class="form" id="adjf"><label>Actual balance right now<input name="bal" type="number" step="any" value="${Math.round(C.accountBalance(a) * 100) / 100}" required></label>
-    <p class="hint">Sets your current balance to this amount. New transactions you add will adjust it from here.</p><div class="row gap" style="justify-content:flex-end;margin-top:.75rem"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Save</button></div></form>`, { center: true, sub: a.name, onMount(el, close) {
-    el.querySelector('#adjf').onsubmit = e => {
+  const cur = C.accountBalance(a), ccy = a.currency || 'INR', sym = ccy === 'INR' ? '₹' : ccy;
+  sheet('Adjust balance', `<form class="form adj" id="adjf">
+    <div class="adj-now"><span class="xs muted">Balance in Finora now</span><b>${money(a, cur)}</b></div>
+    <label>Actual balance right now<span class="amt-in"><span>${esc(sym)}</span><input name="bal" type="number" step="any" inputmode="decimal" value="${Math.round(cur * 100) / 100}" required aria-label="Actual balance"></span></label>
+    <p class="small adj-diff" id="adj-d"></p>
+    <p class="hint">Use this when your bank app shows a different balance. Finora starts this account from the new amount today; your past entries stay as they are.</p>
+    <div class="row gap adj-btns"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save balance</button></div></form>`, { center: innerWidth >= 700, sub: a.name, onMount(el, close) {
+    const f = el.querySelector('#adjf'), d = el.querySelector('#adj-d');
+    const show = () => { const v = Number(f.bal.value), diff = Math.round((v - cur) * 100) / 100;
+      d.innerHTML = !f.bal.value || !diff ? '<span class="muted">No change</span>' : `<span class="${diff > 0 ? 'pos' : 'neg'}">${diff > 0 ? '+' : '−'}${money(a, Math.abs(diff))}</span> <span class="muted">${diff > 0 ? 'more' : 'less'} than Finora shows</span>`; };
+    f.bal.addEventListener('input', show); show(); setTimeout(() => { f.bal.focus(); f.bal.select(); }, 250);
+    f.onsubmit = e => {
       e.preventDefault();
-      const target = Number(e.target.bal.value), d = C.today();
-      const todayFlows = C.accountFlows({ ...a, balance_as_of: d, opening_balance: 0 }).balance;
-      S.update('Accounts', a.id, { opening_balance: target - todayFlows, balance_as_of: d });
+      const target = Number(f.bal.value), day = C.today();
+      const todayFlows = C.accountFlows({ ...a, balance_as_of: day, opening_balance: 0 }).balance;
+      S.update('Accounts', a.id, { opening_balance: target - todayFlows, balance_as_of: day });
       close(); toast('Balance updated');
     };
   } });

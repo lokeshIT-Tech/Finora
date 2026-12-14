@@ -568,7 +568,7 @@ function dividendForm(a, tr = null) {
   } });
 }
 
-const state = { cls: null, f: {}, q: '', view: localStorage.getItem('mm_aview') || 'grid', sort: 'value-d', search: false, open: new Set(), sel: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
+const state = { cls: null, f: {}, q: '', view: (() => { try { if (!localStorage.getItem('mm_aview_v2')) { localStorage.setItem('mm_aview_v2', '1'); localStorage.setItem('mm_aview', 'grid'); } } catch {} return localStorage.getItem('mm_aview') || 'grid'; })()   /* grouped view (FinBoom) is the default once; the toggle still remembers your choice */, sort: 'value-d', search: false, open: new Set(), sel: new Set(), closed: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
 const SORTS = [['value-d', 'Value: high → low'], ['value-a', 'Value: low → high'], ['gain-d', 'Gain %: high → low'], ['gain-a', 'Gain %: low → high'], ['invested-d', 'Invested: high → low'], ['name-a', 'Name: A → Z'], ['region-a', 'Region: A → Z']];
 function sorted(list) {
   const g = a => { const i = C.assetInvested(a); return i ? (C.assetValue(a) - i) / i : 0; };
@@ -605,7 +605,7 @@ export function renderAssets(el, cls) {
     setLayer('as-sel', state.sel.size > 0, () => { state.sel.clear(); renderAssets(live); });
     setLayer('as-search', state.search || !!state.q, () => { const h = document.querySelector('[data-hsx]'); h ? h.click() : (state.search = false, state.q = '', renderAssets(live)); });
   });
-  if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); replaceRoute('#/wealth'); }
+  if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.closed.delete(cls); replaceRoute('#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
   const classes = [...new Set(active.map(a => a.category))];
@@ -633,7 +633,7 @@ export function renderAssets(el, cls) {
         return `<div class="a-trow" data-asset="${a.id}">${chk(a)}<span class="grow a-name">${esc(a.name)}${a.ids?.length > 1 ? ` <span class="cnt">${a.ids.length}</span>` : ''}</span><span class="a-val"><b>${inr(v, { full: true })}</b><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} (${pctTxt(v, i)})</span></span></div>`; }).join('')}
       <div class="a-tfoot">${shown.length} asset${shown.length === 1 ? '' : 's'}</div></section>`
   : Object.entries(groups).sort((x, y) => y[1].reduce((s2, a) => s2 + val(a), 0) - x[1].reduce((s2, a) => s2 + val(a), 0)).map(([cat, items]) => {
-      const v = items.reduce((s2, a) => s2 + val(a), 0), i = items.reduce((s2, a) => s2 + inv(a), 0), op = state.open.has(cat);
+      const v = items.reduce((s2, a) => s2 + val(a), 0), i = items.reduce((s2, a) => s2 + inv(a), 0), op = !state.closed.has(cat);   // groups start open, like FinBoom
       return `<section class="a-grp ${op ? 'open' : ''}"><button class="a-ghead" data-grp="${esc(cat)}">${icon('chev', 'icon-svg i16 chev')}<span class="tt-ic" style="color:${CLASS_COLORS[cat]};background:color-mix(in srgb, ${CLASS_COLORS[cat] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[cat] || 'circle-dashed')}</span>
         <span class="t">${esc(cat)}</span><span class="count">${items.length}</span><b class="ml-auto">${inr(v)}</b><span class="g ${v - i >= 0 ? 'pos' : 'neg'}">${icon(v - i >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')} ${pctTxt(v, i)}</span></button>
         ${op ? `<div class="a-gbody">${items.map(a => { const av = val(a), ai = inv(a), loan = a.asset_type === 'Loan Given';
@@ -649,7 +649,7 @@ export function renderAssets(el, cls) {
     if (e.target.closest('[data-checkall]')) { const ids = shown.flatMap(a => a.ids || [a.id]); const all = ids.every(id => state.sel.has(id)); ids.forEach(id => all ? state.sel.delete(id) : state.sel.add(id)); return patchRender(el, renderAssets); }
     const b = e.target.closest('button');
     if (b?.hasAttribute('data-add')) return openAddPicker('asset');
-    if (b?.dataset.grp) { state.open.has(b.dataset.grp) ? state.open.delete(b.dataset.grp) : state.open.add(b.dataset.grp); return renderAssets(el); }
+    if (b?.dataset.grp) { state.closed.has(b.dataset.grp) ? state.closed.delete(b.dataset.grp) : state.closed.add(b.dataset.grp); return renderAssets(el); }
     if (b?.hasAttribute('data-sort')) return menu(b, SORTS.map(([k, l]) => ({ label: l, icon: state.sort === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { state.sort = k; renderAssets(el); } })));
     if (b?.hasAttribute('data-filters')) return filterSheet(active, classes, el);
     if (b?.hasAttribute('data-bclear')) { state.sel.clear(); return renderAssets(el); }
