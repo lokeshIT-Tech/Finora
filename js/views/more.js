@@ -2,7 +2,9 @@ import { nav } from '../nav.js';
 // More: settings, categories, rules, data export, sign out.
 import * as S from '../store.js';
 import { esc, sheet, options, formData, toast, confirmBox } from '../ui.js';
-import { catBadge } from '../caticons.js';
+import { catBadge, lucide } from '../caticons.js';
+import * as C from '../calc.js';
+import { icon } from '../icons.js';
 import * as goals from './goals.js';
 import { replaceRoute } from '../nav.js';
 import * as essentials from './essentials.js';
@@ -99,25 +101,53 @@ async function renderActivity(root) {
   };
 }
 
-/** Money → Settings: recurring, categories, rules, budget rules. */
+/** Money → Settings (FinBoom layout): Recurring, then three cards that open in place — Custom categories,
+ *  Categorisation rules and Budget rules — each with its own Expense / Income switch. */
+const ms = { open: new Set(['rules']), kind: { cats: 'expense', rules: 'expense', budget: 'expense' } };
 export function renderMoneySettings(root) {
-  const exE = S.categories('expense').filter(c => c.exempt).map(c => c.name), exI = S.categories('income').filter(c => c.exempt).map(c => c.name);
-  const custom = S.categories().filter(c => c.custom);
-  root.innerHTML = `<h1>Money settings</h1><p class="muted">Recurring, categories &amp; budget rules</p>
+  const K = k => ms.kind[k], T = k => K(k) === 'income' ? 'Income' : 'Expense';
+  const seg = k => `<div class="ms-seg" role="tablist">${['expense', 'income'].map(x => `<button type="button" data-kind="${k}:${x}" class="${K(k) === x ? 'on' : ''}" role="tab" aria-selected="${K(k) === x}">${x === 'expense' ? 'Expense' : 'Income'}</button>`).join('')}</div>`;
+  const card = (k, title, sub, body) => `<section class="card ms-card ${ms.open.has(k) ? 'open' : ''}"><button type="button" class="ms-head" data-open="${k}" aria-expanded="${ms.open.has(k)}"><span class="grow"><b>${title}</b><span>${sub}</span></span>${icon('chev', 'icon-svg i16 ms-chev')}</button>${ms.open.has(k) ? `<div class="ms-body">${body()}</div>` : ''}</section>`;
+  const used = {}; S.all('Transactions').forEach(t => { if (t.category) used[t.category] = (used[t.category] || 0) + 1; });
+  const cats = () => { const list = S.categories(K('cats'));
+    return `${seg('cats')}<div class="ms-list">${list.map(c => `<div class="ms-row ${c.hidden ? 'off' : ''}">${catBadge(c.name, T('cats'), 'sm')}<span class="grow"><span class="truncate" style="display:block">${esc(c.name)}</span><span class="xs muted">${c.custom ? 'Your category' : 'Built-in'} · ${used[c.name] || 0} entr${used[c.name] === 1 ? 'y' : 'ies'}</span></span><span class="xs muted">${c.hidden ? 'Hidden' : 'Shown'}</span><input type="checkbox" class="toggle" data-hide="${c.id}" ${c.hidden ? '' : 'checked'} aria-label="Show ${esc(c.name)}"></div>`).join('')}</div>
+      <button type="button" class="btn ghost full" data-catman style="margin-top:.75rem">${icon('plus', 'icon-svg i14')} Add, rename or restyle ${K('cats')} categories</button>`; };
+  const rules = () => { const list = S.all('Rules').filter(r => (r.type || 'Expense') === T('rules')), names = S.categories(K('rules')).filter(c => !c.hidden).map(c => c.name);
+    return `${seg('rules')}<form class="ms-form" id="ms-rule"><input name="contains" autocomplete="off" placeholder="e.g. ${K('rules') === 'income' ? 'salary, payroll, acme corp' : 'netflix, spotify, hbo'}" aria-label="Description contains">
+      <select name="category" aria-label="Category"><option value="">Category</option>${options(names, '')}</select>
+      <p class="xs muted" style="margin:0">Separate with commas to send several descriptions to the same category. Matching ignores capitals.</p>
+      <button class="btn full" data-addrule disabled>${icon('plus', 'icon-svg i14')} Add rule</button></form>
+      ${list.length ? `<div class="ms-list">${list.map(r => `<div class="ms-row"><span class="grow ms-words">${String(r.contains).split(',').map(w => w.trim()).filter(Boolean).map(w => `<span class="ms-w">${esc(w)}</span>`).join('')}</span><span class="ms-arrow">→</span><span class="ms-cat">${catBadge(r.category, T('rules'), 'sm')}<span class="truncate">${esc(r.category)}</span></span><button type="button" class="icon-btn sm" data-delrule="${r.id}" aria-label="Delete rule">${lucide('trash-2', 'icon-svg i14')}</button></div>`).join('')}</div>
+        <button type="button" class="btn ghost full" data-apply style="margin-top:.75rem">Apply to existing ${K('rules')} entries without a category</button>`
+      : `<div class="ms-empty">No ${K('rules')} rules yet. Add one above and new entries and your next import will use it.</div>`}
+      <p class="xs muted" style="margin:.75rem 0 0">When you type a description in a new entry, a matching rule fills the category for you.</p>`; };
+  const budget = () => { const list = S.categories(K('budget')), off = list.filter(c => c.exempt).length;
+    return `${seg('budget')}<p class="small" style="margin:.75rem 0 .25rem">${off ? `<b>${off}</b> ${K('budget')} categor${off === 1 ? 'y is' : 'ies are'} left out of your ${K('budget') === 'income' ? 'income' : 'spending'} totals.` : `Every ${K('budget')} category counts in your totals.`}</p>
+      <p class="xs muted" style="margin:0 0 .5rem">Switch off money moving between your own pockets (investments, card bills, transfers, refunds) so it doesn't inflate budgets, insights and your savings rate.</p>
+      <div class="ms-list">${list.map(c => `<div class="ms-row ${c.exempt ? 'off' : ''}">${catBadge(c.name, T('budget'), 'sm')}<span class="grow truncate">${esc(c.name)}</span><span class="xs muted">${c.exempt ? 'Excluded' : 'Counted'}</span><input type="checkbox" class="toggle" data-ex="${c.id}" ${c.exempt ? '' : 'checked'} aria-label="Count ${esc(c.name)}"></div>`).join('')}</div>`; };
+  const nRules = S.all('Rules').length, nEx = S.categories().filter(c => c.exempt).length, nCustom = S.categories().filter(c => c.custom).length;
+  root.innerHTML = `<h1>Money settings</h1><p class="muted">Recurring, categories &amp; rules</p>
   <nav class="subnav"><a href="#/money">Transactions</a><a href="#/money/budget">Budget</a><a href="#/money/insights">Insights</a><a class="on" href="#/money/settings">Settings</a></nav>
-  <section class="card flush"><ul class="list nav-list">
-    <li><a href="#/money/recurring"><b>Recurring payments</b><span class="muted small" style="display:block">Rent, salary and bills that repeat. You confirm each one when it's due · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></a></li>
-    <li><button data-act="cats"><b>Categories</b><span class="muted small" style="display:block">Add, rename, reorder, merge — choose icons and colours</span></button></li>
-    <li><button data-act="rules"><b>Categorisation rules</b><span class="muted small" style="display:block">Send matching descriptions to a category · ${S.all('Rules').length} rules</span></button></li>
-    <li><button data-act="budget"><b>Budget rules</b><span class="muted small" style="display:block">Choose which categories count in spending and income totals</span></button></li>
-  </ul></section>
-  <section class="card"><p class="eyebrow">Exempt expense categories</p><p class="small">${exE.length ? `${exE.length} exempt: ${esc(exE.join(', '))}` : 'None exempt'}</p>
-    <p class="eyebrow" style="margin-top:10px">Exempt income categories</p><p class="small">${exI.length ? esc(exI.join(', ')) : 'None exempt'}</p>
-    <p class="eyebrow" style="margin-top:10px">Custom categories</p><p class="small">${custom.length ? esc(custom.map(c => c.name).join(', ')) : 'None yet. Add your own income or expense categories.'}</p></section>`;
+  <a class="card ms-card ms-link" href="#/money/recurring"><span class="grow"><b>Recurring payments</b><span>Rent, salary, bills and SIPs that repeat · ${S.all('Recurring').filter(r => r.active).length} of ${S.all('Recurring').length} active</span></span>${icon('chevr', 'icon-svg i16 muted')}</a>
+  ${card('cats', 'Custom categories', `Hide built-ins or add your own for income and expense${nCustom ? ` · ${nCustom} of your own` : ''}`, cats)}
+  ${card('rules', 'Categorisation rules', `Send matching descriptions to a category on every entry and import${nRules ? ` · ${nRules} rule${nRules === 1 ? '' : 's'}` : ''}`, rules)}
+  ${card('budget', 'Budget rules', `Categories excluded from spending totals${nEx ? ` · ${nEx} excluded` : ''}`, budget)}`;
+  const f = root.querySelector('#ms-rule');
+  if (f) { const ok = () => { f.querySelector('[data-addrule]').disabled = !(f.contains.value.trim() && f.category.value); }; f.addEventListener('input', ok); f.addEventListener('change', ok);
+    f.onsubmit = e => { e.preventDefault(); const words = f.contains.value.split(',').map(w => w.trim().toLowerCase()).filter(Boolean); if (!words.length || !f.category.value) return;
+      const have = new Set(S.all('Rules').filter(r => (r.type || 'Expense') === T('rules')).flatMap(r => String(r.contains).split(',').map(w => w.trim().toLowerCase())));
+      const dup = words.filter(w => have.has(w)); if (dup.length) return toast(`Already in a rule: ${dup.join(', ')}`, 'err');
+      S.add('Rules', { contains: words.join(', '), category: f.category.value, type: T('rules') }); toast('Rule added'); }; }
   root.onclick = e => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'cats') import('./catmanager.js').then(m => m.openCatManager('expense'));
-    if (act === 'rules') rulesSheet();
-    if (act === 'budget') budgetRules(() => renderMoneySettings(root));
+    const o = e.target.closest('[data-open]')?.dataset.open; if (o) { ms.open.has(o) ? ms.open.delete(o) : ms.open.add(o); return renderMoneySettings(root); }
+    const kd = e.target.closest('[data-kind]')?.dataset.kind; if (kd) { const [k, v] = kd.split(':'); ms.kind[k] = v; return renderMoneySettings(root); }
+    if (e.target.closest('[data-catman]')) return import('./catmanager.js').then(m => m.openCatManager(K('cats'), () => renderMoneySettings(root)));
+    const dr = e.target.closest('[data-delrule]')?.dataset.delrule; if (dr) { S.remove('Rules', dr); toast('Rule deleted'); return; }
+    if (e.target.closest('[data-apply]')) { let n = 0;
+      S.bulk(() => S.all('Transactions').filter(t => !t.category && t.type === T('rules')).forEach(t => { const c = C.ruleFor(t.description, t.type); if (c) { S.update('Transactions', t.id, { category: c }); n++; } }));
+      toast(n ? `${n} entr${n === 1 ? 'y' : 'ies'} categorised` : 'No uncategorised entries matched'); }
   };
+  root.onchange = e => { const h = e.target.dataset.hide, x = e.target.dataset.ex;
+    if (h) S.update('Categories', h, { hidden: !e.target.checked });
+    if (x) S.update('Categories', x, { exempt: !e.target.checked }); };
 }

@@ -1,6 +1,6 @@
 // Add / edit an expense or income (grouped rows, category grid, calculator, repeat), a transfer, or several entries at once.
 import * as S from '../store.js';
-import { today, categoryOf, activeAccounts, accountBalance } from '../calc.js';
+import { today, categoryOf, ruleFor, activeAccounts, accountBalance } from '../calc.js';
 import * as C2 from '../calc.js';
 import { sheet, esc, options, toast, confirmBox, menu, inr } from '../ui.js';
 import { icon } from '../icons.js';
@@ -120,11 +120,13 @@ export function openTxForm(existing = null, defaults = {}) {
     ${existing ? '' : `<p class="center" style="margin-top:.75rem"><button type="button" class="link small" data-bulk>Add several at once →</button></p>`}
   </form>`, { onMount(el, close) {
     const f = el.querySelector('#txf');
+    // Your categorisation rules fill the category as you type the description (until you pick one yourself).
+    let autoCat = false, manual = !!existing?.category;
     const drawCat = () => {
+      if (!manual) { const r = ruleFor(f.description.value, t.type); if (r) { t.category = r; autoCat = true; } else if (autoCat) { t.category = ''; autoCat = false; } }
       const c = t.category;
       el.querySelector('.cat-val').innerHTML = c ? `${catBadge(c, t.type, 'sm')} ${esc(c)}` : '<span class="muted">Choose</span>';
-      const auto = !c && f.description.value ? categoryOf({ type: t.type, description: f.description.value }) : '';
-      el.querySelector('#rule-hint').textContent = auto && auto !== 'Uncategorised' ? `Will be filed under ${auto} (from your rules)` : '';
+      el.querySelector('#rule-hint').textContent = autoCat && c ? `${c} picked by your rule. Tap Category to change it.` : '';
     };
     drawCat();
     const amt = f.amount;
@@ -134,7 +136,7 @@ export function openTxForm(existing = null, defaults = {}) {
     f.date.addEventListener('change', () => { el.querySelector('.date-val span').textContent = fmtDate(f.date.value || today()); });
     el.onclick = e => {
       const k = e.target.closest('[data-kind]')?.dataset.kind;
-      if (k && k !== t.type) { t.type = k; t.category = ''; el.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === k));
+      if (k && k !== t.type) { t.type = k; t.category = ''; manual = false; autoCat = false; el.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === k));
         el.querySelector('.sheet-head h2').textContent = title(); f.description.placeholder = k === 'Income' ? 'Salary' : 'What was this for?'; drawCat(); }
       if (e.target.closest('[data-calc]')) calculator(el.querySelector('#amt-row'), amt.value, v => { amt.value = v; });
       const accBtn = e.target.closest('[data-acc]');
@@ -145,7 +147,7 @@ export function openTxForm(existing = null, defaults = {}) {
       if (e.target.closest('[data-reccancel]')) { rec.on = false; el.querySelector('.rec-pop').hidden = true; el.querySelector('[data-rec]').classList.remove('on'); }
       if (e.target.closest('[data-recset]')) { rec.on = true; rec.rule = SCH.read(el.querySelector('.rec-pop')); rec.end = f.rend.value; el.querySelector('.rec-pop').hidden = true;
         el.querySelector('[data-rec]').classList.add('on'); toast(C2.scheduleText({ ...rec.rule, start_date: f.date.value || today() })); }
-      if (e.target.closest('[data-cat]')) pickCategory(t.type === 'Income' ? 'income' : 'expense', t.category, c => { t.category = c; drawCat(); });
+      if (e.target.closest('[data-cat]')) pickCategory(t.type === 'Income' ? 'income' : 'expense', t.category, c => { t.category = c; manual = true; autoCat = false; drawCat(); });
       if (e.target.closest('[data-bulk]')) { close(); setTimeout(() => openBulkForm(t.type, t.account_id), 280); }
       const sv = e.target.closest('[data-save]')?.dataset.save; if (sv) save(sv === 'next');
       if (e.target.closest('[data-del]')) (async () => { if (await confirmBox('This entry will be deleted from your sheet.')) { S.remove('Transactions', existing.id); close(); toast('Deleted'); } })();

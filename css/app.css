@@ -1297,3 +1297,26 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .ess-typed { padding: .625rem .75rem; border-radius: 10px; background: color-mix(in srgb, #d4a20b 12%, var(--card)); }
 .lw-split { display: flex; height: 14px; border-radius: 99px; overflow: hidden; gap: 2px; margin: .25rem 0 .5rem; } .lw-split span { display: block; }
 .lw-dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 2px; margin-right: .4rem; }
+/* Money settings, FinBoom layout */
+.ms-card { padding: 0; overflow: hidden; margin-bottom: .875rem; }
+.ms-head, .ms-link { display: flex; align-items: center; gap: .75rem; width: 100%; padding: 1rem 1.125rem; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; cursor: pointer; text-decoration: none; }
+.ms-head .grow, .ms-link .grow { display: flex; flex-direction: column; gap: .125rem; min-width: 0; }
+.ms-head b, .ms-link b { font-size: 1.0625rem; font-weight: 600; } .ms-head .grow > span, .ms-link .grow > span { font-size: .8125rem; color: var(--muted); }
+.ms-chev { transition: transform .2s; flex: none; } .ms-card.open .ms-chev { transform: rotate(180deg); }
+.ms-body { padding: 1rem 1.125rem 1.125rem; border-top: 1px solid var(--line); }
+.ms-seg { display: inline-flex; padding: .25rem; gap: .25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.ms-seg button { border: 0; background: none; padding: .45rem 1rem; border-radius: 7px; font: inherit; font-size: .875rem; color: var(--ink); cursor: pointer; }
+.ms-seg button.on { background: color-mix(in srgb, var(--brand) 12%, var(--card)); color: var(--brand); font-weight: 500; }
+.ms-form { display: flex; flex-direction: column; gap: .625rem; margin-top: .875rem; padding: .875rem; border: 1px solid var(--line); border-radius: 12px; }
+.ms-form input, .ms-form select { width: 100%; }
+.ms-form .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.ms-empty { margin-top: .875rem; padding: 1.25rem 1rem; border: 1.5px dashed var(--line); border-radius: 12px; text-align: center; color: var(--muted); font-size: .875rem; }
+.ms-list { margin-top: .75rem; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ms-row { display: flex; align-items: center; gap: .625rem; padding: .625rem .75rem; border-top: 1px solid var(--line); min-width: 0; font-size: .875rem; }
+.ms-row:first-child { border-top: 0; } .ms-row.off > .cat-badge, .ms-row.off > .grow { opacity: .5; } .ms-row .toggle { flex: none; }
+.ms-words { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; } .ms-w { padding: .125rem .5rem; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); font-size: .75rem; }
+.ms-arrow { color: var(--muted); flex: none; } .ms-cat { display: inline-flex; align-items: center; gap: .375rem; max-width: 40%; min-width: 0; flex: none; }
+.loan-chip { display: inline-block; margin-top: .25rem; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.ms-form input, .ms-form select { font: inherit; font-size: 1rem; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .7rem .875rem; min-height: 3rem; }
+.ms-form select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23888' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right .875rem center; padding-right: 2.5rem; }
+.ms-form input:focus, .ms-form select:focus { outline: 2px solid color-mix(in srgb, var(--brand) 40%, transparent); border-color: var(--brand); }

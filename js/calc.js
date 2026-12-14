@@ -16,9 +16,14 @@ const exemptSet = kind => new Set(S.categories(kind).filter(c => c.exempt).map(c
 export function categoryOf(tx) {
   if (tx.category) return tx.category;
   if (tx.type === 'Transfer') return 'Transfer';
-  const d = (tx.description || '').toLowerCase();
-  const rule = S.all('Rules').find(r => r.contains && d.includes(r.contains.toLowerCase()));
-  return rule ? rule.category : 'Uncategorised';
+  return ruleFor(tx.description, tx.type) || 'Uncategorised';
+}
+/** Category from your categorisation rules: the first rule of this type (Expense / Income) with any of its comma-separated
+ *  words in the description. Case doesn't matter. */
+export function ruleFor(description, type) {
+  const d = String(description || '').toLowerCase(); if (!d.trim()) return '';
+  const r = S.all('Rules').find(r => (!r.type || !type || r.type === type) && String(r.contains || '').split(',').map(w => w.trim().toLowerCase()).filter(Boolean).some(w => d.includes(w)));
+  return r ? r.category : '';
 }
 
 export function txInRange(from, to, { includeExcluded = false } = {}) {

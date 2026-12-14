@@ -14,7 +14,7 @@ export const TABS = {
   GoalPlans: ["id", "name", "icon", "today_value", "target_date", "expected_return", "inflation", "current_sip", "linked_ids", "notes", "created_at", "updated_at"],
   SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id", "frequency", "weekday", "month", "step_pct", "step_month", "step_day", "amount", "step_from"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],
-  Rules: ["id", "contains", "category", "created_at", "updated_at"],
+  Rules: ["id", "contains", "category", "created_at", "updated_at", "type"],
   Settings: ["key", "value", "description"]
 };
 export const NUMERIC = new Set(['fx_rate','today_value','current_sip','amount','opening_balance','units','avg_price','invested','current_value','outstanding','interest_rate','emi','principal','target_amount','saved_manual','monthly_contribution','inflation','expected_return','net_worth','total_assets','total_liabilities','percent','sort_order','credit_limit','realized_gain','last_price','price','cost','gain']);

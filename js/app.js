@@ -44,7 +44,7 @@ function render(animate = false) {
   if (!document.querySelector('.bulk-bar')) window.__bulk = '';
   el.dataset.page = r.page || 'overview';
   // Tool pages (Import, Settings, Help, Calculators…) have their own buttons at the bottom: the floating + would sit on top of them.
-  document.body.classList.toggle('no-fab', /^more\/(import|settings|help|calculators|essentials)/.test(location.pathname.replace(/^.*?\/(?=more\/)/, '')) || /#\/more\/(import|settings|help|calculators)/.test(location.hash));
+  document.body.classList.toggle('no-fab', /^more\/(import|settings|help|calculators|essentials)/.test(location.pathname.replace(/^.*?\/(?=more\/)/, '')) || /\/money\/settings/.test(location.pathname) || /#\/more\/(import|settings|help|calculators)/.test(location.hash));
   closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
   const here = cur().split('?')[0];
