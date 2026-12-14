@@ -145,6 +145,20 @@ export async function fxOn(cur, date) {
   if (!(v > 0)) throw new Error('No rate for that date');
   localStorage.setItem(k, String(v)); return v;
 }
+/** The rate you actually paid: your latest transfer from a rupee account into an account in `cur`, on or before `date`
+ *  (₹ sent ÷ amount received). Null when you haven't recorded one. */
+export function transferRate(cur, date) {
+  const acc = id => S.get('Accounts', id), ccy = id => acc(id)?.currency || 'INR';
+  const hits = S.all('Transactions').filter(t => t.type === 'Transfer' && t.to_account_id && t.date <= (date || '9999') && ccy(t.to_account_id) === cur && ccy(t.account_id) === 'INR' && Number(t.amount) > 0 && Number(t.to_amount) > 0)
+    .sort((a, b) => (b.date + (b.created_at || '')).localeCompare(a.date + (a.created_at || '')));
+  return hits.length ? { rate: Number(hits[0].amount) / Number(hits[0].to_amount), date: hits[0].date } : null;
+}
+/** Rate for a foreign trade: what your own transfer paid if you recorded one, otherwise the market rate on that date. */
+export async function tradeFx(cur, date) {
+  if (!cur || cur === 'INR') return { rate: 1, src: 'inr' };
+  const t = transferRate(cur, date); if (t) return { rate: t.rate, src: 'transfer', on: t.date };
+  return { rate: await fxOn(cur, date), src: 'date' };
+}
 /** ₹ per unit of each currency. */
 export async function fxRates() {
   const r = await json('https://open.er-api.com/v6/latest/INR');
@@ -251,7 +265,7 @@ export function fillTradeFx() {
     let n = 0;
     try {
       const todo = S.all('Trades').filter(t => !Number(t.fx_rate) && ['buy', 'sell', 'dividend'].includes(t.kind)).map(t => [t, S.get('Assets', t.asset_id)]).filter(([, a]) => a && a.currency && a.currency !== 'INR').slice(0, 300);
-      for (const [t, a] of todo) { try { const v = await fxOn(a.currency, t.date); if (v > 0) { S.update('Trades', t.id, { fx_rate: Math.round(v * 10000) / 10000 }); n++; } } catch { break; } }
+      for (const [t, a] of todo) { try { const v = (await tradeFx(a.currency, t.date)).rate; if (v > 0) { S.update('Trades', t.id, { fx_rate: Math.round(v * 10000) / 10000 }); n++; } } catch { } }
     } catch {}
     fxFilling = null; return n;
   })());

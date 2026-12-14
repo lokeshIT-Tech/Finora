@@ -96,7 +96,7 @@ export const EXTRA = { cashflow, alloc, portfolios, nwtrend, spend, upcoming };
 /** Settings → Dashboard: switch cards on/off and move them up or down. */
 export function settingsHtml() {
   const l = layout();
-  return `<section class="card"><h2>Overview cards</h2><p class="hint">Pick what your Overview shows and the order. Saved to your Google Sheet, so every device gets the same dashboard.</p>
+  return `<section class="card"><h2>Overview cards <span class="scope">${esc(settingsHtml.profile || 'This profile')} only</span></h2><p class="hint">Pick what this profile's Overview shows and the order. Each profile has its own dashboard: switch profile at the top to set up another one. Saved to the profile's Google Sheet, so every device gets the same dashboard.</p>
     <ul class="dash-set">${l.map(([k, on], i) => { const w = WIDGETS.find(x => x[0] === k); return `<li class="${on ? '' : 'off'}"><div class="grow" style="min-width:0"><b class="small">${esc(w[1])}</b>${w[4] ? ' <span class="chip-mini">Top</span>' : ''}<span class="xs muted" style="display:block">${esc(w[2])}</span></div>
       <button class="icon-btn" data-dmv="${i}|-1" aria-label="Move ${esc(w[1])} up" ${i ? '' : 'disabled'}>${icon('chev', 'icon-svg i14 flip')}</button><button class="icon-btn" data-dmv="${i}|1" aria-label="Move ${esc(w[1])} down" ${i < l.length - 1 ? '' : 'disabled'}>${icon('chev', 'icon-svg i14')}</button>
       <input type="checkbox" class="toggle" data-don="${esc(k)}" ${on ? 'checked' : ''} aria-label="Show ${esc(w[1])}"></li>`; }).join('')}</ul>

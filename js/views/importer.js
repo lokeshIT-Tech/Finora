@@ -369,7 +369,7 @@ export async function render(root) {
     if ('tpltx' in d) return download('finora-transactions-template.csv', 'date,type,category,description,amount,account,tags,notes\n2026-12-01,Income,Salary,December salary,85000,HDFC Savings,,\n2026-12-02,Expense,Groceries,Big Basket,2350,HDFC Savings,,\n2026-12-03,Transfer,,To wallet,1000,HDFC Savings,,\n');
     if ('cancel' in d) { ui.preview = null; return go(); }
     if ('all' in d) { const on = !ui.preview.rows.every(r => r._on); ui.preview.rows.forEach(r => (r._on = on)); return go(); }
-    if ('import' in d) return doImport(go);
+    if ('import' in d) { if (t.disabled) return; return doImport(go); }
   };
   root.onchange = e => {
     if (e.target.id === 'broker') { ui.broker = e.target.value; return go(); }
@@ -474,7 +474,7 @@ function previewHtml(P) {
   const on = P.rows.filter(r => r._on).length;
   if (P.kind === 'trades') {
     const nT = P.rows.filter(r => r._on).reduce((s2, r) => s2 + r.fresh.length, 0);
-    return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+    return `<section class="icard"><div class="imp-head"><b class="imp-file">${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
       <p class="small muted" style="margin:.25rem 0 .75rem">${P.n} trades in ${P.rows.length} holding${P.rows.length === 1 ? '' : 's'}${P.us ? '. Prices in US$; each ticker is linked to its live NASDAQ / NYSE price' : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Holding</span><span>Trades</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''} ${r.fresh.length ? '' : 'disabled'}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.asset ? S.get('Assets', r.asset)?.name || r.name : r.name)}</span>
@@ -484,7 +484,7 @@ function previewHtml(P) {
   }
   if (P.kind === 'assets') {
     const upd = P.rows.filter(r => r._on && r._match).length;
-    return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+    return `<section class="icard"><div class="imp-head"><b class="imp-file">${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
       <p class="small muted" data-sum style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Units</span><span>Value</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._dupe ? ' · <b class="amber">already in Finora — skipped</b>' : ''}${r._dupe ? ' · <b style="color:var(--amber)">already in Finora — skipped</b>' : ''}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
@@ -492,7 +492,7 @@ function previewHtml(P) {
       <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} holding${on === 1 ? '' : 's'}</button></div></section>`;
   }
   const dup = P.rows.filter(r => r._dup).length, inc = P.rows.filter(r => r._on && r.type === 'Income').reduce((s, r) => s + r.amount, 0), exp = P.rows.filter(r => r._on && r.type === 'Expense').reduce((s, r) => s + r.amount, 0);
-  return `<section class="icard"><div class="row between"><b>${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
+  return `<section class="icard"><div class="imp-head"><b class="imp-file">${esc(P.file)}</b><button class="link small" data-cancel>Choose another file</button></div>
     <p class="small muted" style="margin:.25rem 0 .75rem">${P.rows.length} entries · <span class="pos">${inr(inc)} in</span> · <span class="neg">${inr(exp)} out</span>${dup ? ` · ${dup} look already imported (unticked)` : ''}. Categories are filled by your rules where they match.</p>
     <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Description</span><span>Amount</span></div>
     ${P.rows.slice(0, 300).map((t, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${t._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(t.description || t.category || t.type)}</span><span class="xs muted">${t.date}${t._dup ? ' · already imported?' : ''}</span></span>
@@ -500,10 +500,18 @@ function previewHtml(P) {
     <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} entr${on === 1 ? 'y' : 'ies'}</button></div></section>`;
 }
 
-function doImport(go) {
+async function doImport(go) {
   const P = ui.preview, list = P.rows.filter(r => r._on);
   if (P.kind === 'trades') {
     let n = 0, made = 0;
+    // Foreign trades: the rate you paid on your own INR → USD transfer (latest one on or before the trade), else the market rate that day.
+    const foreign = list.flatMap(g => g.fresh.filter(t => (g.ccy || 'INR') !== 'INR' && !(t.fx > 0)).map(t => [t, g.ccy]));
+    if (foreign.length) {
+      const btn = document.querySelector('[data-import]'); if (btn) { btn.disabled = true; btn.textContent = 'Getting exchange rates…'; }
+      try { const PX = await import('../prices.js'), memo = {};
+        for (const [t, c] of foreign) { const k = c + t.date; try { memo[k] ||= await PX.tradeFx(c, t.date); t.fx = Math.round(memo[k].rate * 10000) / 10000; } catch { } }
+      } catch { }
+    }
     S.bulk(() => {
       for (const g of list) {
         let id = g.asset, target = null;

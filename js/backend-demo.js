@@ -1,5 +1,5 @@
 // Demo backend: same interface as the Google backend, but data lives only in this browser.
-import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './schema.js';
+import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION, PERSONAL_SETTING } from './schema.js';
 
 const BASE_KEY = 'mm_demo_db_v2';
 // Profiles in demo mode: each one is its own data set in this browser.
@@ -33,7 +33,7 @@ export async function deleteProfile(id) { localStorage.setItem(PKEY, JSON.string
 function blank(copyFrom) {
   const s = Object.fromEntries(Object.keys(TABS).map(t => [t, []]));
   s.Categories = copyFrom?.Categories?.length ? structuredClone(copyFrom.Categories) : DEFAULT_CATEGORIES.map(c => ({ ...c }));
-  s.Settings = copyFrom?.Settings?.length ? structuredClone(copyFrom.Settings).filter(x => !/^(import_log|dismissed|fx_|profile_)/.test(x.key)) : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => ({ key, value, description: '' }));
+  s.Settings = copyFrom?.Settings?.length ? structuredClone(copyFrom.Settings).filter(x => !PERSONAL_SETTING.test(x.key)) : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => ({ key, value, description: '' }));
   if (copyFrom?.Rules) s.Rules = structuredClone(copyFrom.Rules);
   return s;
 }

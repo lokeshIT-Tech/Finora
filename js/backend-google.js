@@ -1,6 +1,6 @@
 // Google backend: sign-in (Google Identity Services) + Google Sheets as the database.
 import { GOOGLE_CLIENT_ID, SCOPES, SHEET_TITLE, SHEET_TAG } from './config.js';
-import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION } from './schema.js';
+import { TABS, DEFAULT_CATEGORIES, DEFAULT_SETTINGS, SCHEMA_VERSION, PERSONAL_SETTING } from './schema.js';
 
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
@@ -165,7 +165,7 @@ async function createSheet(title = SHEET_TITLE, extraProps = {}, copyFrom = null
   // Seed categories and settings
   const cats = copyFrom?.Categories?.length ? copyFrom.Categories : DEFAULT_CATEGORIES;
   await appendRows('Categories', cats.map(c => toRow('Categories', c)));
-  const sets = copyFrom?.Settings?.length ? copyFrom.Settings.filter(x => !/^(import_log|dismissed|fx_|profile_)/.test(x.key)).map(x => [x.key, x.value, x.description || ''])
+  const sets = copyFrom?.Settings?.length ? copyFrom.Settings.filter(x => !PERSONAL_SETTING.test(x.key)).map(x => [x.key, x.value, x.description || ''])
     : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => [key, value, '']);
   await appendRows('Settings', sets);
   if (copyFrom?.Rules?.length) await appendRows('Rules', copyFrom.Rules.map(r => toRow('Rules', r)));

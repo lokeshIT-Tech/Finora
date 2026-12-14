@@ -140,7 +140,7 @@ function hub(root) {
     <div id="help-home" class="help-hub">
       <a class="card help-big" href="#/more/help?s=learn"><span class="help-ic lg">${lucide('graduation-cap', 'icon-svg i20')}</span><div class="grow"><b>Learn Finora</b>
         <p class="small muted" style="margin:.25rem 0 .5rem">${ORDER.length} short lessons: money basics (inflation, compounding, SIPs, insurance, tax…) and how to use every part of the app.</p>
-        <div class="bar" style="height:6px"><span style="width:${done / ORDER.length * 100}%"></span></div><span class="xs muted">${done ? `${done} of ${ORDER.length} done` : 'Start from lesson 1'}</span></div></a>
+        <div class="bar learn-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${ORDER.length}" aria-valuenow="${done}" aria-label="Lessons done"><span style="width:${done / ORDER.length * 100}%"></span></div><span class="xs muted">${done ? `${done} of ${ORDER.length} done` : 'Start from lesson 1'}</span></div></a>
       <a class="card help-big" href="#/more/help?s=guides"><span class="help-ic lg">${lucide('life-buoy', 'icon-svg i20')}</span><div class="grow"><b>Help center</b>
         <p class="small muted" style="margin:.25rem 0 0">Step-by-step guides: where to find things and how to do them, with common questions.</p></div></a>
     </div>`;
@@ -152,7 +152,7 @@ function course(root) {
   let n = 0;
   root.innerHTML = `<p class="small"><a href="#/more/help">${lucide('arrow-left', 'icon-svg i14')} Help</a></p>
     <div class="row between start"><div><h1 style="margin:.25rem 0">Learn Finora</h1><p class="muted" style="margin:0">Read in order, or jump to any lesson. Each one takes 2–3 minutes.</p></div><span class="learn-n">${done}/${ORDER.length}</span></div>
-    <div class="bar" style="height:6px;margin:.875rem 0"><span style="width:${done / ORDER.length * 100}%"></span></div>
+    <div class="bar learn-bar" style="margin:.875rem 0" role="progressbar" aria-valuemin="0" aria-valuemax="${ORDER.length}" aria-valuenow="${done}" aria-label="Lessons done"><span style="width:${done / ORDER.length * 100}%"></span></div>
     <a class="btn full" href="#/more/help?l=${next}" style="margin-bottom:1rem">${done ? 'Continue' : 'Start'}: ${esc(titleOf(next))}</a>
     ${COURSE.map(([name, list]) => `<p class="eyebrow pad">${esc(name)}</p><section class="card"><ol class="learn-list">${list.map(s => { n++; return `<li><a href="#/more/help?l=${s}" class="${read.has(s) ? 'done' : ''}"><span class="learn-i">${read.has(s) ? icon('check', 'icon-svg i12') : n}</span><span class="grow"><b>${esc(titleOf(s))}</b><span class="xs muted">${esc(sumOf(s))}</span></span>${icon('chevr', 'icon-svg i14 muted')}</a></li>`; }).join('')}</ol></section>`).join('')}
     ${done ? `<button class="btn ghost full" data-reset style="margin:.5rem 0 2rem">${lucide('rotate-ccw', 'icon-svg i14')} Reset my progress</button>` : ''}`;

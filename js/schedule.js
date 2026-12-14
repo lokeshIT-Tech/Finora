@@ -1,7 +1,7 @@
 // 15 days runs every 15 days from the start date; Daily runs every (business) day — neither needs a weekday.
 // The "how often, on which day" picker used by Recurring payments, SIPs and loan EMIs (laid out like Coin's SIP form):
 //   tap a frequency → Daily · Weekly · 15 days · Monthly · Quarterly · Half-yearly · Yearly
-//   then tap a weekday (Weekly / 15 days), or pick the date (Monthly), the month + date (Quarterly, Half-yearly, Yearly).
+//   then tap a weekday (Weekly only), or pick the date (Monthly), the month + date (Quarterly, Half-yearly, Yearly).
 import { esc } from './ui.js';
 import * as C from './calc.js';
 import { FREQUENCIES } from './schema.js';
@@ -41,7 +41,10 @@ export function bind(root, getStart = () => root.querySelector('[name=start_date
     box.querySelectorAll('[data-sf]').forEach(x => { x.hidden = !x.dataset.sf.split(' ').includes(f); });
     box.querySelector('.sched-pair').hidden = ![...box.querySelectorAll('.sched-pair > [data-sf]')].some(x => !x.hidden);
     box.querySelector('.sched-text').textContent = C.scheduleText({ ...read(box), start_date: getStart() || C.today() }); };
-  box.addEventListener('change', upd); upd();
+  box.addEventListener('change', upd);
+  // The start date lives outside the picker: follow it as it is typed or picked, not only after saving.
+  const scope = box.closest('form') || root; ['input', 'change'].forEach(ev => scope.addEventListener(ev, e => { if (!box.contains(e.target) && /date/.test(e.target.name || '')) upd(); }));
+  upd();
 }
 /** { frequency, day, weekday, month, biz } from the form. */
 export function read(root) {

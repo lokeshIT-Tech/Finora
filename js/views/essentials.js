@@ -6,10 +6,11 @@ import * as C from '../calc.js';
 import { inr, pct, esc, sheet, toast } from '../ui.js';
 import { icon } from '../icons.js';
 
-const ui = { open: new Set(), profile: false };
+const ui = { open: new Set(), profile: false, edit: new Set() };
+const MIN_CHECKS = 3;   // the score needs at least this many real answers: one answered check out of five says nothing about your health
 const LIQUID_TYPES = new Set(['Savings Account', 'Cash', 'Bank FD', 'Corporate FD', 'Recurring Deposit', 'Liquid Fund', 'Debt Mutual Fund', 'Arbitrage Fund']);
-const ST = { 2: ['Perfect', 'ok'], 1: ['Good', 'warn'], 0: ['Risky', 'bad'], [-1]: ['Not answered', 'muted'] };
-const num = k => { const v = S.setting(k); return v === '' || v == null ? null : Number(v); };
+const ST = { 2: ['Perfect', 'ok'], 1: ['Good', 'warn'], 0: ['Risky', 'bad'], [-1]: ['Not answered', 'muted'], [-2]: ['Needs your expenses', 'muted'] };
+const num = k => { const v = S.setting(k); return v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v); };
 
 // Years to financial independence by savings rate (5% real return, 4% withdrawal), interpolated.
 const FI = [[0.1, 51], [0.2, 37], [0.3, 28], [0.4, 22], [0.5, 17], [0.6, 12.5], [0.65, 10.5], [0.7, 8.5], [0.8, 5.5], [0.9, 2.5]];
@@ -37,15 +38,15 @@ function model() {
   const sr = income ? savings / income : 0, srS = !income ? -1 : sr >= 0.3 ? 2 : sr >= 0.2 ? 1 : 0;
   const noTerm = S.setting('term_none') === 'yes', noHealth = S.setting('health_none') === 'yes';
   const term = num('term_cover') ?? (noTerm ? 0 : null), idealTerm = Math.max(0, 25 * expense * 12 - w.netWorth);
-  const termS = term == null || (!expense && !noTerm) ? -1 : idealTerm <= 0 && term > 0 ? 2 : term >= idealTerm && term > 0 ? 2 : term >= idealTerm / 2 && term > 0 ? 1 : 0;
+  const termS = term == null ? -1 : !expense && !noTerm ? -2 : idealTerm <= 0 && term > 0 ? 2 : term >= idealTerm && term > 0 ? 2 : term >= idealTerm / 2 && term > 0 ? 1 : 0;
   const deps = num('health_dependents') ?? 0, health = num('health_cover') ?? (noHealth ? 0 : null);
   const hMin = 500000 * (deps >= 2 ? 1.5 : 1), hGood = 1000000 * (deps >= 2 ? 1.5 : 1);
   const healthS = health == null ? -1 : health >= hGood ? 2 : health >= hMin ? 1 : 0;
   // No loans entered isn't the same as "no loans": until you confirm it, the debt check waits.
   const noLiab = S.setting('liab_none') === 'yes', hasLiab = w.liabilities > 0;
-  const dr = w.assets ? w.liabilities / w.assets : (w.liabilities ? 1 : 0), drS = !hasLiab && !noLiab ? -1 : !w.assets && !hasLiab ? -1 : dr <= 0.1 ? 2 : dr <= 0.3 ? 1 : 0;
+  const dr = w.assets ? w.liabilities / w.assets : (w.liabilities ? 1 : 0), drS = !hasLiab && !noLiab ? -1 : !hasLiab ? 2 : dr <= 0.1 ? 2 : dr <= 0.3 ? 1 : 0;
   const checks = [efS, srS, termS, healthS, drS], answered = checks.filter(x => x >= 0);
-  const score = answered.length ? Math.round(answered.reduce((a, b) => a + b, 0) * 10 / (answered.length * 2) * 10) / 10 : null;
+  const score = answered.length >= MIN_CHECKS ? Math.round(answered.reduce((a, b) => a + b, 0) * 10 / (answered.length * 2) * 10) / 10 : null;
   return { age, income, expense, savings, ef, efItems, cands, chosen, runway, efS, sr, srS, term, idealTerm, termS, deps, health, hMin, hGood, healthS, dr, drS, score, answered: answered.length, noTerm, noHealth, noLiab, hasLiab, w,
     auto: { income: e.autoIncome, expense: e.autoExpense } };
 }
@@ -66,7 +67,7 @@ function coverForm(key, value, picks) {
     <details class="pol" ${S.setting(`${key}_insurer`) ? 'open' : ''}><summary class="small">Policy details <span class="xs muted">(optional)</span></summary>
       <div class="pol-grid"><label>Insurer<input name="insurer" value="${d('insurer')}" placeholder="${key === 'term' ? 'e.g. HDFC Life' : 'e.g. Star Health'}"></label>
         <label>Premium / year<label class="amt-in sm"><span>₹</span><input name="premium" data-amt2 inputmode="numeric" value="${fmtIN(S.setting(`${key}_premium`) || '')}" placeholder="0"></label></label>
-        <label>Renews on<input name="renewal" type="date" value="${d('renewal')}"></label>${key === 'term' ? `<label>Covered till age<input name="till" inputmode="numeric" value="${d('till')}" placeholder="e.g. 65"></label>` : `<label>Type<select name="kind">${['Individual', 'Family floater', 'Employer group', 'Super top-up'].map(o => `<option ${S.setting(`${key}_kind`) === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`}</div></details></form>`;
+        <label>Renews on<input name="renewal" type="date" value="${d('renewal')}"></label>${key === 'term' ? `<label>Covered till age<input name="till" inputmode="numeric" value="${d('till')}" placeholder="e.g. 65"></label>` : `<label>Type<select name="kind"><option value="">Not set</option>${['Individual', 'Family floater', 'Employer group', 'Super top-up'].map(o => `<option ${S.setting(`${key}_kind`) === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>`}</div></details></form>`;
 }
 function card(key, emoji, title, s, value, sub, body, details) {
   const op = ui.open.has(key), [lab, cls] = ST[s];
@@ -75,6 +76,21 @@ function card(key, emoji, title, s, value, sub, body, details) {
     <p class="mid" style="margin:.625rem 0 .25rem">${value}</p>${body}${op ? `<div class="ess-more">${details}</div>` : ''}</section>`;
 }
 
+/** Big number on an insurance card: the saved cover, "None" if you said so, or a dash. */
+function coverValue(key, none) { const v = num(`${key}_cover`); return v != null ? inr(v) : none ? 'None' : '–'; }
+/** Insurance card body. Nothing counts until you answer: saved cover shows as a summary with Edit / Remove;
+ *  no answer yet asks the question; the form opens only when you add or edit. Example amounts are chips, never values. */
+function coverBlock(key, what, none, picks) {
+  const v = num(`${key}_cover`), st = k => S.setting(`${key}_${k}`) || '';
+  if (ui.edit.has(key)) return `${coverForm(key, v, picks)}<button type="button" class="link small" data-cancel-edit="${key}" style="margin-top:.5rem">Cancel</button>`;
+  if (v != null) {
+    const bits = [st('insurer'), Number(st('premium')) ? `${inr(Number(st('premium')), { full: true })}/yr premium` : '', st('renewal') ? `renews ${st('renewal').split('-').reverse().join('/')}` : '', st('kind'), st('till') ? `till age ${st('till')}` : ''].filter(Boolean);
+    return `<div class="ess-saved"><div class="grow"><span class="xs muted">Saved cover</span><b>${inr(v, { full: true })}</b>${bits.length ? `<span class="xs muted">${esc(bits.join(' · '))}</span>` : ''}</div>
+      <div class="row gap"><button type="button" class="btn small ghost" data-edit="${key}">${icon('pencil', 'icon-svg i12')} Edit</button><button type="button" class="link small neg" data-clear="${key}">Remove</button></div></div>`;
+  }
+  if (none) return `<div class="ess-ask"><span class="small muted">You said you don't have ${what}.</span><button class="link small" data-undo="${key}_none">Change</button></div>`;
+  return `<div class="ess-ask"><span class="small">Do you have ${what}?</span><div class="row gap"><button type="button" class="btn small" data-edit="${key}">Yes, add my cover</button><button type="button" class="btn small ghost" data-none="${key}_none">I don't have one</button></div></div>`;
+}
 export function render(root) {
   const m = model();
   const label = m.score == null ? 'Not enough data yet' : m.score >= 9 ? 'Excellent' : m.score >= 7 ? 'Good' : m.score >= 4 ? 'Getting There' : 'Needs Attention';
@@ -90,7 +106,7 @@ export function render(root) {
       <p class="neg xs" id="pf-err" ${invalid ? '' : 'hidden'}>Income should be ≥ expense + savings</p>
       <p class="hint">Blank fields use your average from the last 3 months of transactions.</p><button class="btn full">Save profile</button></form>` : ''}</section>
   <section class="card ess-score"><span class="label">Overall score</span><div class="row between" style="align-items:flex-end"><p class="big" style="margin:.25rem 0 0">${m.score == null ? '–' : m.score}<span class="muted" style="font-size:1.125rem">/10</span></p><b class="${m.score == null ? 'muted' : m.score >= 7 ? 'pos' : m.score >= 4 ? 'amber' : 'neg'}">${label}</b></div>
-    <p class="xs muted" style="margin:.25rem 0 0">${m.answered === 5 ? 'All 5 checks answered.' : `${m.answered} of 5 checks answered. The score uses only those; answer the rest below.`}</p>
+    <p class="xs muted" style="margin:.25rem 0 0">${m.answered === 5 ? 'All 5 checks answered.' : m.answered < MIN_CHECKS ? `${m.answered} of 5 checks answered. Answer at least ${MIN_CHECKS} below to see your score.` : `${m.answered} of 5 checks answered. The score uses only those; answer the rest for a full score.`}</p>
     <div class="ess-dots">${[['Emergency', m.efS], ['Savings', m.srS], ['Term', m.termS], ['Health', m.healthS], ['Debt', m.drS]].map(([n, s]) => `<span data-tip="${n}: ${ST[s][0]}"><i style="background:${colorOf(s)}"></i>${n}</span>`).join('')}</div></section>
   ${!m.expense ? `<section class="card"><b>Monthly expense data needed</b><p class="muted small" style="margin:.25rem 0 0">Add a few expenses or fill in your financial profile to calculate these checks.</p></section>` : ''}
 
@@ -110,18 +126,18 @@ export function render(root) {
     <table class="tbl" style="margin-top:.75rem"><thead><tr><th>Savings rate</th><th>Years to FI</th></tr></thead><tbody>${FI.map(([r, y]) => `<tr class="${Math.abs(r - m.sr) < 0.05 ? 'hl' : ''}"><td>${Math.round(r * 100)}%</td><td>${r === 0.9 ? '&lt;3' : y}</td></tr>`).join('')}</tbody></table>
     <p class="hint">Assumes a 5% real return and a 4% withdrawal rate. Aim for 20%+; every extra 10% cuts years off.</p>`)}
 
-  ${card('term', '🛡️', 'Term insurance', m.termS, m.noTerm && !num('term_cover') ? 'None' : m.term == null ? 'Not entered' : inr(m.term), m.expense ? `Ideal cover ${inr(m.idealTerm)}` : 'Add your monthly expense to see the ideal cover',
-    (m.term == null && !m.noTerm ? `<div class="ess-ask"><span class="small">Do you have term life insurance?</span><button class="btn small ghost" data-none="term_none">I don't have one</button></div>` : m.noTerm && !num('term_cover') ? `<div class="ess-ask"><span class="small muted">You said you don't have term insurance.</span><button class="link small" data-undo="term_none">Change</button></div>` : '') + coverForm('term', num('term_cover'), [5e6, 1e7, 2e7, 5e7]),
+  ${card('term', '🛡️', 'Term insurance', m.termS, coverValue('term', m.noTerm), m.expense ? `Ideal cover ${inr(m.idealTerm)}` : 'Add your monthly expense to see the ideal cover',
+    coverBlock('term', 'term life insurance', m.noTerm, [5e6, 1e7, 2e7, 5e7]),
     `<p class="small">Ideal cover = 25 × yearly expenses − net worth<br><span class="muted">= 25 × ${inr(m.expense * 12)} − ${inr(m.w.netWorth)} = <b>${inr(m.idealTerm)}</b></span></p>
     ${m.term != null && m.idealTerm > m.term ? `<p class="small neg">Shortfall: ${inr(m.idealTerm - m.term)}</p>` : ''}
     <p class="hint">Pure term plans are the cheapest way to replace your income for dependents. Skip endowment and ULIP policies for this.</p>`)}
 
-  ${card('health', '🏥', 'Health insurance', m.healthS, m.noHealth && !num('health_cover') ? 'None' : m.health == null ? 'Not entered' : inr(m.health), `Recommended ${inr(m.hMin)} minimum · ${inr(m.hGood)} good`,
-    (m.health == null && !m.noHealth ? `<div class="ess-ask"><span class="small">Do you have health insurance?</span><button class="btn small ghost" data-none="health_none">I don't have one</button></div>` : m.noHealth && !num('health_cover') ? `<div class="ess-ask"><span class="small muted">You said you don't have health insurance.</span><button class="link small" data-undo="health_none">Change</button></div>` : '') + coverForm('health', num('health_cover'), [5e5, 1e6, 2.5e6, 5e6]),
+  ${card('health', '🏥', 'Health insurance', m.healthS, coverValue('health', m.noHealth), `Recommended ${inr(m.hMin)} minimum · ${inr(m.hGood)} good`,
+    coverBlock('health', 'health insurance', m.noHealth, [5e5, 1e6, 2.5e6, 5e6]),
     `<label class="small">Dependents covered<select data-deps>${[0, 1, 2, 3, 4, 5].map(n => `<option ${n === m.deps ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <p class="hint">Medical costs rise ~14% a year. A base policy plus a cheap super top-up is the easiest way to reach ${inr(m.hGood)}+. Don't rely only on employer cover.</p>`)}
 
-  ${card('debt', '⚖️', 'Debt ratio', m.drS, m.drS < 0 ? (m.hasLiab || m.noLiab ? 'Add assets' : 'Any loans?') : pct(m.dr), m.hasLiab ? `${inr(m.w.liabilities)} owed on ${inr(m.w.assets)} of assets` : m.noLiab ? 'You confirmed you have no loans or card dues' : 'No loans entered yet',
+  ${card('debt', '⚖️', 'Debt ratio', m.drS, m.drS < 0 ? 'Any loans?' : !m.hasLiab ? 'No debt' : pct(m.dr), m.hasLiab ? `${inr(m.w.liabilities)} owed on ${inr(m.w.assets)} of assets` : m.noLiab ? 'You confirmed you have no loans or card dues' : 'No loans entered yet',
     (!m.hasLiab && !m.noLiab ? `<div class="ess-ask"><span class="small">No loans are entered. Do you have any loans or credit card dues?</span><div class="row gap"><a class="btn small" href="#/wealth?new=liability">Add a loan</a><button class="btn small ghost" data-none="liab_none">I have none</button></div></div>`
       : !m.hasLiab && m.noLiab ? `<div class="ess-ask"><span class="small muted">You confirmed you have no loans.</span><button class="link small" data-undo="liab_none">Change</button></div>` : '') + (m.drS >= 0 ? scale(m.dr / 0.5, ['0', '10%', '30%', '50%+'], colorOf(m.drS)) : ''),
     `<div class="kv small"><span>Net worth</span><b>${inr(m.w.netWorth)}</b></div>
@@ -134,6 +150,10 @@ export function render(root) {
     if (e.target.closest('[data-ef-change]')) return efSheet(m);
     const none = e.target.closest('[data-none]')?.dataset.none; if (none) { S.setSetting(none, 'yes'); toast('Saved'); return; }
     const undo = e.target.closest('[data-undo]')?.dataset.undo; if (undo) { S.setSetting(undo, ''); return; }
+    const ed = e.target.closest('[data-edit]')?.dataset.edit; if (ed) { ui.edit.add(ed); ui.open.delete(ed); render(root); root.querySelector(`[data-set="${ed}_cover"] [data-amt]`)?.focus(); return; }
+    const ce = e.target.closest('[data-cancel-edit]')?.dataset.cancelEdit; if (ce) { ui.edit.delete(ce); return render(root); }
+    const cl = e.target.closest('[data-clear]')?.dataset.clear; if (cl) { import('../ui.js').then(async U => { if (!(await U.confirmBox(`Remove your saved ${cl === 'term' ? 'term' : 'health'} insurance? The check goes back to "Not answered".`, 'Remove'))) return;
+      S.bulk(() => ['cover', 'insurer', 'premium', 'renewal', 'till', 'kind'].forEach(k => { if (S.setting(`${cl}_${k}`)) S.setSetting(`${cl}_${k}`, ''); })); toast('Removed'); }); return; }
   };
   root.onchange = e => { if (e.target.matches('[data-deps]')) S.setSetting('health_dependents', e.target.value); };
   root.querySelectorAll('.ess-in').forEach(f => {
@@ -142,7 +162,7 @@ export function render(root) {
     a.oninput = () => { w.textContent = words(fmt(a)); };
     f.querySelector('[data-amt2]').oninput = e => fmt(e.target);
     f.onclick = e => { const p = e.target.closest('[data-pick]'); if (p) { a.value = Number(p.dataset.pick).toLocaleString('en-IN'); w.textContent = words(p.dataset.pick); a.focus(); } };
-    f.onsubmit = ev => { ev.preventDefault(); const raw = a.value.replace(/\D/g, '');
+    f.onsubmit = ev => { ev.preventDefault(); const raw = a.value.replace(/\D/g, ''); if (!raw) return toast('Enter your cover amount', 'err'); ui.edit.delete(key);
       S.bulk(() => { S.setSetting(f.dataset.set, raw); if (raw && S.setting(`${key}_none`) === 'yes') S.setSetting(`${key}_none`, '');
         for (const k of ['insurer', 'premium', 'renewal', 'till', 'kind']) { const el = f.elements[k]; if (!el) continue; const v = k === 'premium' ? el.value.replace(/\D/g, '') : el.value.trim(); if (v !== (S.setting(`${key}_${k}`) || '')) S.setSetting(`${key}_${k}`, v); } });
       document.activeElement?.blur(); toast('Saved'); };

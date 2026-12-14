@@ -1207,3 +1207,21 @@ h2 .scope.app { background: var(--soft); color: var(--muted); }
 .help-nav2 .hn b { font-weight: 500; font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .help-nav2 .hn.next { background: var(--brand); border-color: var(--brand); color: #fff; text-align: right; } .help-nav2 .hn.next .xs { color: rgba(255,255,255,.85); }
 .lesson { max-width: 46rem; }
+/* Import preview: a long file name wraps under itself; the link never squeezes or overlaps it */
+.imp-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
+.imp-head .imp-file { min-width: 0; flex: 1 1 12rem; overflow-wrap: anywhere; font-weight: 600; }
+.imp-head .link { flex: none; white-space: nowrap; }
+/* Essentials: a saved insurance cover shows as a summary, not as a filled-in form */
+.ess-saved { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .75rem .875rem; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); }
+.ess-saved > .grow { display: flex; flex-direction: column; gap: .125rem; min-width: 10rem; }
+.ess-saved b { font-size: 1.0625rem; }
+/* Centred dialogs (Add Account, confirmations…): the title bar starts at the dialog's top edge, so nothing scrolls into the gap above it */
+.sheet-wrap.center .sheet-head { top: -1.25rem; margin-top: -1.25rem; padding-top: 1.25rem; border-radius: 8px 8px 0 0; }
+.sheet-wrap.center .sheet-head .icon-btn { top: .75rem; }
+/* Learn Finora: the course progress bar fills green as lessons are done */
+.learn-bar { height: 8px; border-radius: 99px; } .learn-bar span { background: var(--pos, var(--brand)); border-radius: 99px; min-width: 0; }
+/* Previous / Next lesson: titles wrap to two lines instead of being cut or overlapping */
+.help-nav2 .hn b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; overflow-wrap: anywhere; }
+.help-nav2 .hn { justify-content: center; min-height: 4rem; }
+.help-nav2 .hn .xs { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; } .help-nav2 .hn.next .xs { align-self: flex-end; }
+body.no-fab #fab, body.no-fab .fab-main { display: none !important; }

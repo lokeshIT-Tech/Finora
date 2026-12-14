@@ -421,7 +421,7 @@ export function renderAssetPage(root, id) {
 /** Older holdings have no trade rows: add the first purchase (and any buys logged as tagged transactions) so the history is complete. */
 function ensureHistory(a) {
   // Repair: an earlier tradebook import could leave a 0-unit "opening position" at an absurd price.
-  S.all('Trades').filter(t => t.asset_id === a.id && t.note === 'Opening position' && !(Number(t.units) > 0.0005) && Number(t.price) > 1e6).forEach(t => S.remove('Trades', t.id));
+  S.all('Trades').filter(t => t.asset_id === a.id && t.note === 'Opening position' && !(Number(t.units) > 1e-6) && (Number(t.price) > 1e6 || !(Number(t.amount) >= 0.01))).forEach(t => S.remove('Trades', t.id));
   if (ensureHistory.done.has(a.id)) return; ensureHistory.done.add(a.id);
   const own = S.all('Trades').filter(t => t.asset_id === a.id);
   const linked = new Set(S.all('Trades').map(t => t.tx_id).filter(Boolean));
@@ -433,7 +433,9 @@ function ensureHistory(a) {
   const bu = all.filter(t => t.kind === 'buy'), se = all.filter(t => t.kind === 'sell');
   const units0 = (Number(a.units) || 0) - bu.reduce((s, t) => s + (Number(t.units) || 0), 0) + se.reduce((s, t) => s + (Number(t.units) || 0), 0);
   const amt0 = (Number(a.invested) || 0) - bu.reduce((s, t) => s + (Number(t.amount) || 0), 0) + se.reduce((s, t) => s + (Number(t.cost) || Number(t.amount) || 0), 0);
-  if (amt0 <= 0 && units0 <= 0) return;
+  // Rounding dust between the holding and its trades (fractional US shares, paise) is not a missing purchase.
+  const scale = Math.max(1, Number(a.units) || 0) , invScale = Math.max(1, Number(a.invested) || 0);
+  if (!(units0 > 1e-4 * scale) && !(amt0 > Math.max(0.01, 0.001 * invScale))) return;
   const first = [...all].sort((x, y) => x.date.localeCompare(y.date))[0];
   let date = a.bought_on || (a.created_at || C.today()).slice(0, 10); if (first && first.date < date) date = first.date;
   S.add('Trades', { asset_id: a.id, date, kind: 'buy', units: units0 > 0 ? Math.round(units0 * 1e4) / 1e4 : '', price: units0 > 0 && amt0 > 0 ? amt0 / units0 : '', amount: Math.max(0, Math.round(amt0 * 100) / 100), account_id: '', note: 'Opening position' });

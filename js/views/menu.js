@@ -220,7 +220,7 @@ export function renderSettings(root, { query, app }) {
     <section class="card"><h2>Reset data <span class="scope">${esc(curProfile().name)} only</span></h2><p class="hint">Permanently deletes all your accounts, assets, liabilities, snapshots, goals, transactions, recurring items and budgets. Categories and settings are kept. Export first.</p>
       <button class="btn danger ghost full" data-a="reset">Reset data</button></section>`;
   root.innerHTML = `<h1>Settings</h1><p class="muted">Account, preferences &amp; privacy</p>
-    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? `<div id="dash-tab">${D.settingsHtml()}</div>` : body}`;
+    <nav class="subnav">${tabs.map(([k, l]) => `<a href="#/more/settings?tab=${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</nav>${tab === 'profiles' ? '<div id="pf-tab"></div>' : tab === 'dashboard' ? `<div id="dash-tab">${(D.settingsHtml.profile = curProfile().name, D.settingsHtml())}</div>` : body}`;
   if (tab === 'dashboard') { const box = root.querySelector('#dash-tab'), draw = () => { const y = scrollY; box.innerHTML = D.settingsHtml(); if (scrollY !== y) scrollTo(0, y); }; draw(); D.settingsBind(box, draw); return; }
   if (tab === 'profiles') { import('./profiles.js').then(m => m.renderSettingsTab(root.querySelector('#pf-tab'), app)); return; }
   root.onclick = async e => {
