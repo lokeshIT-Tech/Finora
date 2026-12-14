@@ -103,8 +103,9 @@ async function renderActivity(root) {
 
 /** Money → Settings (FinBoom layout): Recurring, then three cards that open in place — Custom categories,
  *  Categorisation rules and Budget rules — each with its own Expense / Income switch. */
-const ms = { open: new Set(['rules']), kind: { cats: 'expense', rules: 'expense', budget: 'expense' } };
+const ms = { open: new Set(), kind: { cats: 'expense', rules: 'expense', budget: 'expense' } };
 export function renderMoneySettings(root) {
+  if (!root.querySelector('.ms-card')) ms.open.clear();   // coming from another page: every card starts closed
   const K = k => ms.kind[k], T = k => K(k) === 'income' ? 'Income' : 'Expense';
   const seg = k => `<div class="ms-seg" role="tablist">${['expense', 'income'].map(x => `<button type="button" data-kind="${k}:${x}" class="${K(k) === x ? 'on' : ''}" role="tab" aria-selected="${K(k) === x}">${x === 'expense' ? 'Expense' : 'Income'}</button>`).join('')}</div>`;
   const card = (k, title, sub, body) => `<section class="card ms-card ${ms.open.has(k) ? 'open' : ''}"><button type="button" class="ms-head" data-open="${k}" aria-expanded="${ms.open.has(k)}"><span class="grow"><b>${title}</b><span>${sub}</span></span>${icon('chev', 'icon-svg i16 ms-chev')}</button>${ms.open.has(k) ? `<div class="ms-body">${body()}</div>` : ''}</section>`;
