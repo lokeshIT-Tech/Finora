@@ -4,7 +4,7 @@ import * as T from '../types.js';
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import { ASSET_CLASSES, ASSET_TYPES, GEOGRAPHIES } from '../schema.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon, colorField, bindColorFields, privacy } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, CLASS_COLORS, menu, pickIcon, colorField, bindColorFields, privacy, patchRender } from '../ui.js';
 import { icon } from '../icons.js';
 import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
@@ -568,7 +568,7 @@ function dividendForm(a, tr = null) {
   } });
 }
 
-const state = { cls: null, q: '', view: localStorage.getItem('mm_aview') || 'table', sort: 'value-d', search: false, open: new Set(), sel: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
+const state = { cls: null, f: {}, q: '', view: localStorage.getItem('mm_aview') || 'grid', sort: 'value-d', search: false, open: new Set(), sel: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
 const SORTS = [['value-d', 'Value: high → low'], ['value-a', 'Value: low → high'], ['gain-d', 'Gain %: high → low'], ['gain-a', 'Gain %: low → high'], ['invested-d', 'Invested: high → low'], ['name-a', 'Name: A → Z'], ['region-a', 'Region: A → Z']];
 function sorted(list) {
   const g = a => { const i = C.assetInvested(a); return i ? (C.assetValue(a) - i) / i : 0; };
@@ -600,16 +600,17 @@ export function assetsHeader(head, el) {
 }
 
 export function renderAssets(el, cls) {
+  if (el.isConnected) renderAssets.live = el; const live = renderAssets.live || el;   // a detached copy (selection patch) still wires Back to the real page
   queueMicrotask(() => {           // phone Back: clear selection, then close search, before leaving the page
-    setLayer('as-sel', state.sel.size > 0, () => { state.sel.clear(); renderAssets(el); });
-    setLayer('as-search', state.search || !!state.q, () => { const h = document.querySelector('[data-hsx]'); h ? h.click() : (state.search = false, state.q = '', renderAssets(el)); });
+    setLayer('as-sel', state.sel.size > 0, () => { state.sel.clear(); renderAssets(live); });
+    setLayer('as-search', state.search || !!state.q, () => { const h = document.querySelector('[data-hsx]'); h ? h.click() : (state.search = false, state.q = '', renderAssets(live)); });
   });
   if (cls) { state.cls = new Set([cls]); state.view = 'grid'; state.open.add(cls); replaceRoute('#/wealth'); }
   const list = S.all('Assets');
   const active = list.filter(a => a.status !== 'closed'), closed = list.filter(a => a.status === 'closed');
   const classes = [...new Set(active.map(a => a.category))];
   const q = state.q.toLowerCase();
-  let shown = sorted(active.filter(a => (!state.cls || state.cls.has(a.category)) && (!q || `${a.name} ${a.asset_type} ${a.tags} ${a.ticker}`.toLowerCase().includes(q))));
+  let shown = sorted(active.filter(a => (!state.cls || state.cls.has(a.category)) && passes(a) && (!q || `${a.name} ${a.asset_type} ${a.tags} ${a.ticker}`.toLowerCase().includes(q))));
   if (state.group) {   // merge holdings of the same instrument (e.g. the same fund in two folios)
     const m = new Map(); const out = [];
     for (const a of shown) { const k = a.ticker ? `${a.ticker}|${a.currency}` : null; if (k && m.has(k)) m.get(k).ids.push(a.id); else { const r = { ...a, ids: [a.id] }; if (k) m.set(k, r); out.push(r); } }
@@ -624,7 +625,7 @@ export function renderAssets(el, cls) {
   el.innerHTML = `
   <section class="card a-sum"><div class="grid2"><div><span class="label">Invested</span><p>${inr(invT, { full: true })}</p></div><div><span class="label">Current value</span><p>${inr(total, { full: true })}</p></div></div>
     <span class="label" style="display:block;margin-top:.875rem">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></section>
-  <div class="row between" style="margin:.75rem 0"><button class="fbtn ${state.cls ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${state.cls ? ` · ${state.cls.size}` : ''}</button>
+  <div class="row between" style="margin:.75rem 0"><button class="fbtn ${nFilters() ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${nFilters() ? ` · ${nFilters()}` : ''}</button>
     <button class="hbtn plain" data-sort aria-label="Sort">${lucide('arrow-up-down', 'icon-svg i16')}</button></div>
   ${!shown.length && list.length ? '<section class="card center"><p class="muted">No holdings match.</p></section>' : ''}
   ${state.view === 'table' && shown.length ? `<section class="a-table"><div class="a-thead"><input type="checkbox" data-checkall ${shown.every(a => (a.ids || [a.id]).every(id => state.sel.has(id))) ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Cur. val ${icon('down', 'icon-svg i12')}</span></div>
@@ -644,8 +645,8 @@ export function renderAssets(el, cls) {
     <button class="hbtn" data-bmore aria-label="More actions">${icon('more', 'icon-svg i16')}</button><button class="hbtn danger" data-bdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-bclear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
   el.onclick = async e => {
     const ck = e.target.closest('[data-check]');
-    if (ck) { ck.dataset.check.split(',').forEach(id => ck.checked ? state.sel.add(id) : state.sel.delete(id)); return renderAssets(el); }
-    if (e.target.closest('[data-checkall]')) { const ids = shown.flatMap(a => a.ids || [a.id]); const all = ids.every(id => state.sel.has(id)); ids.forEach(id => all ? state.sel.delete(id) : state.sel.add(id)); return renderAssets(el); }
+    if (ck) { ck.dataset.check.split(',').forEach(id => ck.checked ? state.sel.add(id) : state.sel.delete(id)); return patchRender(el, renderAssets); }
+    if (e.target.closest('[data-checkall]')) { const ids = shown.flatMap(a => a.ids || [a.id]); const all = ids.every(id => state.sel.has(id)); ids.forEach(id => all ? state.sel.delete(id) : state.sel.add(id)); return patchRender(el, renderAssets); }
     const b = e.target.closest('button');
     if (b?.hasAttribute('data-add')) return openAddPicker('asset');
     if (b?.dataset.grp) { state.open.has(b.dataset.grp) ? state.open.delete(b.dataset.grp) : state.open.add(b.dataset.grp); return renderAssets(el); }
@@ -664,14 +665,40 @@ export function renderAssets(el, cls) {
     const id = e.target.closest('[data-asset]')?.dataset.asset; if (id && !e.target.closest('input')) openAssetDetail(id);
   };
 }
+// ── Filters, built from what you own: only values your holdings actually have are offered, each with its count.
+const MARKET = a => { const g = String(a.geography || '').trim(); if (g) return /^(usa?|united states)$/i.test(g) ? 'US' : g; return ({ INR: 'India', USD: 'US' })[a.currency || 'INR'] || (a.currency || 'Other'); };
+const PERF = a => { const v = C.assetValue(a), i = C.assetInvested(a); return !i ? 'flat' : v > i ? 'gain' : v < i ? 'loss' : 'flat'; };
+const tagsOf = a => String(a.tags || '').split(',').map(x => x.trim()).filter(Boolean);
+const DIMS = [
+  ['market', 'Market', a => [MARKET(a)], v => ({ India: '🇮🇳 India', US: '🇺🇸 US', UK: '🇬🇧 UK', Europe: '🇪🇺 Europe', Japan: '🇯🇵 Japan', Global: '🌐 Global' })[v] || v],
+  ['type', 'Asset type', a => [a.asset_type || 'Other'], v => v],
+  ['ccy', 'Currency', a => [a.currency || 'INR'], v => v],
+  ['acc', 'Held in', a => [a.account_id || ''], v => v ? (S.get('Accounts', v)?.name || 'Account') : 'No account linked'],
+  ['tag', 'Tags', a => tagsOf(a).length ? tagsOf(a) : ['__none'], v => v === '__none' ? 'No tag' : '#' + v],
+  ['perf', 'Performance', a => [PERF(a)], v => ({ gain: 'In profit', loss: 'In loss', flat: 'No change' })[v]],
+];
+function passes(a) { for (const [k, , get] of DIMS) { const set = state.f[k]; if (set && !get(a).some(v => set.has(v))) return false; } return true; }
+const nFilters = () => (state.cls ? 1 : 0) + DIMS.filter(([k]) => state.f[k]).length;
 function filterSheet(active, classes, el) {
-  const sel = new Set(state.cls || classes);
-  sheet('Filters', `<p class="micro">Category</p><div class="fl-list">${[['__all', 'All', active.length], ...classes.map(c => [c, c, active.filter(a => a.category === c).length])].map(([k, l, n]) =>
-    `<label class="fl-row ${(k === '__all' ? sel.size === classes.length : sel.has(k) && sel.size !== classes.length) ? 'on' : ''}"><input type="checkbox" value="${esc(k)}" ${k === '__all' ? (sel.size === classes.length ? 'checked' : '') : sel.has(k) && sel.size !== classes.length ? 'checked' : ''}><span class="grow">${esc(l)}</span>${k === '__all' ? '' : `<span class="xs muted">${n}</span>`}</label>`).join('')}</div>`,
-  { onMount(m) { m.onchange = ev => { const v = ev.target.value;
-      if (v === '__all') state.cls = null;
-      else { const cur = new Set(state.cls && state.cls.size !== classes.length ? state.cls : []); ev.target.checked ? cur.add(v) : cur.delete(v); state.cls = cur.size && cur.size !== classes.length ? cur : null; }
-      renderAssets(el); m.querySelector('[data-close]').click(); filterSheet(active, classes, el); }; } });
+  const body = () => {
+    const cnt = (list, get) => { const m = new Map(); list.forEach(a => get(a).forEach(v => m.set(v, (m.get(v) || 0) + 1))); return [...m.entries()].sort((x, y) => y[1] - x[1]); };
+    const row = (dim, k, label, n, on) => `<label class="fl-row ${on ? 'on' : ''}"><input type="checkbox" data-dim="${dim}" value="${esc(k)}" ${on ? 'checked' : ''}><span class="grow">${esc(label)}</span>${n == null ? '' : `<span class="xs muted">${n}</span>`}</label>`;
+    const sec = (dim, title, entries, fmt, set) => `<p class="micro fl-sec">${esc(title)}</p><div class="fl-list">${row(dim, '__all', 'All', null, !set)}${entries.map(([v, n]) => row(dim, v, fmt(v), n, !!set && set.has(v))).join('')}</div>`;
+    const shownN = active.filter(a => (!state.cls || state.cls.has(a.category)) && passes(a)).length;
+    return `${sec('cls', 'Category', cnt(active, a => [a.category]), v => v, state.cls)}
+      ${DIMS.map(([k, title, get, fmt]) => { const e = cnt(active, get); return e.length > 1 || state.f[k] ? sec(k, title, e, fmt, state.f[k]) : ''; }).join('')}
+      <div class="fl-foot"><button type="button" class="btn ghost" data-flclear ${nFilters() ? '' : 'disabled'}>Clear all</button><button type="button" class="btn grow" data-close>Show ${shownN} holding${shownN === 1 ? '' : 's'}</button></div>`;
+  };
+  sheet('Filters', `<div id="fl-body">${body()}</div>`, { onMount(m) {
+    const redraw = () => { const y = m.querySelector('.sheet')?.scrollTop; m.querySelector('#fl-body').innerHTML = body(); if (y != null) m.querySelector('.sheet').scrollTop = y; renderAssets(renderAssets.live || el); };
+    m.addEventListener('change', ev => { const t = ev.target; if (!t.dataset.dim) return; const dim = t.dataset.dim, v = t.value;
+      const cur = dim === 'cls' ? state.cls : state.f[dim];
+      let next;
+      if (v === '__all') next = null; else { next = new Set(cur || []); t.checked ? next.add(v) : next.delete(v); if (!next.size) next = null; }
+      if (dim === 'cls') state.cls = next && next.size === classes.length ? null : next; else state.f[dim] = next;
+      redraw(); });
+    m.addEventListener('click', ev => { if (ev.target.closest('[data-flclear]')) { state.cls = null; state.f = {}; redraw(); } });
+  } });
 }
 function bulkTags(el) {
   const n = state.sel.size;

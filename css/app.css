@@ -1225,3 +1225,33 @@ h2 .scope.app { background: var(--soft); color: var(--muted); }
 .help-nav2 .hn { justify-content: center; min-height: 4rem; }
 .help-nav2 .hn .xs { display: inline-flex; align-items: center; gap: .25rem; white-space: nowrap; } .help-nav2 .hn.next .xs { align-self: flex-end; }
 body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
+/* Money insights, FinBoom layout */
+.cc-head { margin-bottom: .625rem; gap: .5rem; } .cc-head .eyebrow { letter-spacing: .06em; }
+.cl2 { padding: .375rem 0; cursor: pointer; } .cl2 .cl-top { display: flex; align-items: center; gap: .5rem; font-size: .875rem; min-width: 0; }
+.cl2 .cl-top > i { width: .625rem; height: .625rem; border-radius: 2px; flex: none; }
+.cl2 .cl-p { flex: none; min-width: 2.5rem; text-align: right; } .cl2 .cl-v { flex: none; min-width: 3.75rem; text-align: right; font-weight: 600; }
+.cl2 .bar { height: 6px; border-radius: 99px; margin: .375rem 0 0; } .cl2 .bar span { border-radius: 99px; }
+.ro-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; margin-top: .75rem; }
+.ro-box { display: flex; flex-direction: column; gap: .5rem; padding: .875rem; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.ro-box > div { display: flex; flex-direction: column; min-width: 0; } .ro-box b { font-size: 1.0625rem; }
+.ro-ic { width: 2rem; height: 2rem; border-radius: 8px; display: grid; place-items: center; }
+.ro-ic.blue { background: color-mix(in srgb, #3b6fe0 14%, var(--card)); color: #3b6fe0; } .ro-ic.amber { background: color-mix(in srgb, #d4a20b 16%, var(--card)); color: #b7791f; }
+.ro-line { display: flex; gap: .75rem; align-items: baseline; padding: .375rem 0; border-top: 1px solid var(--line); } .ro-line:first-of-type { border-top: 0; }
+.life-card { padding: 0; overflow: hidden; } .life-head { display: flex; align-items: center; gap: .75rem; width: 100%; padding: 1rem 1.125rem; background: none; border: 0; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.life-head .grow { display: flex; flex-direction: column; min-width: 0; } .life-head b { font-size: 1rem; }
+.life-ic { width: 2.5rem; height: 2.5rem; border-radius: 10px; background: var(--bg); display: grid; place-items: center; flex: none; }
+.life-card > .life-tiles, .life-card > .card.inner { margin: 0 1rem .75rem; }
+.life-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }
+.life-tiles > div { display: flex; flex-direction: column; padding: .875rem; border: 1px solid var(--line); border-radius: 12px; min-width: 0; } .life-tiles b { font-size: 1.125rem; }
+.card.inner { box-shadow: none; }
+/* Selection bar: centred without a transform, so it rises straight up from the bottom (the old keyframes reset the centring
+   transform mid-animation, which made it slide in from the right) */
+.bulk-bar { left: 0; right: 0; margin: 0 auto; width: max-content; max-width: calc(100% - 1.5rem); transform: none; animation: bulkIn .26s cubic-bezier(.2,.9,.25,1) both; will-change: transform; }
+.bulk-bar.still { animation: none; }
+.bulk-bar.out { animation: bulkOut .18s ease-in both; pointer-events: none; }
+@keyframes bulkIn { from { transform: translateY(calc(100% + 5rem)); opacity: .6; } to { transform: none; opacity: 1; } }
+@keyframes bulkOut { to { transform: translateY(calc(100% + 5rem)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bulk-bar, .bulk-bar.out { animation-duration: .01s; } }
+.fl-sec { margin: 1rem 0 0; } .fl-sec:first-child { margin-top: 0; }
+.fl-foot { position: sticky; bottom: calc(-1.25rem - env(safe-area-inset-bottom)); display: flex; gap: .625rem; margin: 1rem -1.25rem calc(-1.25rem - env(safe-area-inset-bottom)); padding: .75rem 1.25rem calc(.75rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); z-index: 4; }
+.cc-head > span { white-space: nowrap; flex: none; } .cc-head .eyebrow { min-width: 0; }

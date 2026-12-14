@@ -171,7 +171,8 @@ export function render(root, { sub, query }) {
 }
 
 /** Signed amount of a transaction as seen from one account. */
-const signedFor = (t, id) => t.type === 'Transfer' ? (t.to_account_id === id ? 1 : -1) * Number(t.amount) : (t.type === 'Income' ? 1 : -1) * Number(t.amount);
+// In this account's own currency: money arriving from an account in another currency is what arrived (to_amount), not what was sent.
+const signedFor = (t, id) => t.type === 'Transfer' ? (t.to_account_id === id ? Number(t.to_amount) > 0 ? Number(t.to_amount) : Number(t.amount) : -Number(t.amount)) : (t.type === 'Income' ? 1 : -1) * Number(t.amount);
 
 function detail(root, id) {
   const a = S.get('Accounts', id);
@@ -191,11 +192,11 @@ function detail(root, id) {
   <div class="row between"><div class="wseg">${[['tx', 'Transactions'], ['settings', 'Settings']].map(([k, l]) => `<button data-tab="${k}" class="${ui.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${ui.tab === 'tx' ? `<div class="row gap"><button class="hbtn big" data-import aria-label="Import statement" title="Import statement"><svg class="icon-svg i16" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></button><button class="hbtn big" data-export aria-label="Export CSV" title="Export CSV">${icon('download', 'icon-svg i16')}</button></div>` : ''}</div>
   ${ui.tab === 'tx' ? (txs.length ? Object.entries(byMonth).map(([m, list]) => { const inn = list.map(t => signedFor(t, id)).filter(v => v > 0).reduce((s, v) => s + v, 0), out = list.map(t => signedFor(t, id)).filter(v => v < 0).reduce((s, v) => s - v, 0);
-      return `<div class="row between" style="margin:1.25rem 0 .5rem"><span class="label">${new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }).toUpperCase()}</span><span class="xs"><span class="pos">+${inr(inn, { full: true })}</span> · <span class="neg">−${inr(out, { full: true })}</span></span></div>
+      return `<div class="row between" style="margin:1.25rem 0 .5rem"><span class="label">${new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }).toUpperCase()}</span><span class="xs"><span class="pos">+${money(a, inn)}</span> · <span class="neg">−${money(a, out)}</span></span></div>
       <section class="card p0">${list.map(t => { const v = signedFor(t, id), cat = t.type === 'Transfer' ? (v > 0 ? 'From ' + name(t.account_id) : 'To ' + name(t.to_account_id)) : C.categoryOf(t);
         return `<div class="tx-row" data-tx="${t.id}"><span class="cat-sq">${lucide(catStyle(C.categoryOf(t), t.type)[0], 'icon-svg i16')}</span><div class="grow" style="min-width:0"><div class="truncate">${esc(t.description || C.categoryOf(t))}</div>
           <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} · ${esc(cat)}</span></div>
-          <b class="${v > 0 ? 'pos' : ''}" style="white-space:nowrap">${v > 0 ? '+' : '−'}${inr(Math.abs(v), { full: true })}</b><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
+          <b class="${v > 0 ? 'pos' : ''}" style="white-space:nowrap">${v > 0 ? '+' : '−'}${money(a, Math.abs(v))}</b><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
     : `<section class="card center" style="margin-top:1rem"><p class="muted">No entries in this account yet.</p><button class="btn" data-new>Add an entry</button></section>`)
   : `<p class="label" style="margin:1.25rem 0 .5rem">Settings</p><section class="card" style="padding:.25rem 1rem">
       <label class="switch"><span><b style="font-weight:500">${icon('star', 'icon-svg i14')} Default account</b><span class="hint" style="display:block;margin:0">Pre-selected when adding expenses or income.${a.is_default ? ' Set another account as default to change it.' : ''}</span></span><input type="checkbox" class="toggle" data-set="is_default" ${a.is_default ? 'checked' : ''} ${a.is_default ? 'disabled' : ''}></label>

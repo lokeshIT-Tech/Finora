@@ -180,26 +180,45 @@ export function openTransferForm(existing = null, defaults = {}) {
     <form class="form" id="trf"><label>From<select name="account_id">${opts(t.account_id)}</select></label>
     <div class="center muted" style="margin:-.25rem 0;font-size:1.1rem">↓</div>
     <label>To<select name="to_account_id">${opts(t.to_account_id)}</select></label>
+    <label>Date<input type="date" name="date" value="${esc(t.date)}"></label>
     <label>Amount sent<div class="row gap"><input name="amount" inputmode="decimal" value="${esc(t.amount)}" placeholder="0" style="flex:1"><span class="cur" id="cur-from">INR</span></div></label>
-    <div class="fx-box" id="trf-fx" hidden><p class="small" style="margin:0 0 .5rem">These accounts use different currencies.</p>
+    <div class="fx-box" id="trf-fx" hidden><p class="small" style="margin:0 0 .625rem"><b>Different currencies</b> <span class="muted">· set the rate you actually got</span></p>
+      <div class="chip-row" role="radiogroup" aria-label="Exchange rate"><label class="chip-opt"><input type="radio" name="fxmode" value="date" ${t.to_amount ? '' : 'checked'}><span>Rate on this date</span></label><label class="chip-opt"><input type="radio" name="fxmode" value="manual" ${t.to_amount ? 'checked' : ''}><span>My own rate</span></label></div>
+      <label class="amt-in" style="margin:.625rem 0 0"><span class="nowrap" id="fx-l">1 USD = ₹</span><input name="fxrate" inputmode="decimal" autocomplete="off" aria-label="Exchange rate"></label>
+      <p class="xs muted" id="fx-src" style="margin:.25rem 0 .625rem"></p>
       <label style="margin:0">Amount received<div class="row gap"><input name="to_amount" inputmode="decimal" value="${esc(t.to_amount || '')}" placeholder="0" style="flex:1"><span class="cur" id="cur-to">USD</span></div></label>
       <p class="xs muted" id="trf-rate" style="margin:.375rem 0 0"></p></div>
-    <label>Date<input type="date" name="date" value="${esc(t.date)}"></label>
     <label>Description <span class="xs">(optional)</span><input name="description" value="${esc(t.description)}" placeholder="e.g. Monthly savings transfer"></label>
     <label>Tags <span class="xs">(optional)</span><input name="tags" value="${esc(t.tags)}" placeholder="comma, separated"></label>
     <div class="row gap">${existing ? '<button type="button" class="btn danger ghost" id="del">Delete</button>' : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">Save transfer</button></div></form>`,
   { onMount(el, close) {
     const f = el.querySelector('#trf');
-    // INR bank → USD wallet (or any two currencies): what left one account and what arrived in the other, at today's rate unless you change it
-    let toEdited = !!t.to_amount;
+    // Two currencies: the rate is always "1 <foreign> = <rupees>" (or 1 <to> = <from> when neither is INR). "Rate on this date" fills
+    // the market rate for the transfer date; "My own rate" lets you type the rate your bank or broker gave (after their margin and fees).
+    // Typing the amount received works too: it sets your own rate from it.
     const curOf = id => S.get('Accounts', id)?.currency || 'INR';
-    const fx = () => { const a = curOf(f.account_id.value), b = curOf(f.to_account_id.value), diff = !!f.to_account_id.value && a !== b;
-      el.querySelector('#cur-from').textContent = a; el.querySelector('#cur-to').textContent = b; el.querySelector('#trf-fx').hidden = !diff;
-      const rate = C2.fxRate(a) / C2.fxRate(b), amt = Number(f.amount.value) || 0;
-      if (diff && !toEdited && amt) f.to_amount.value = Math.round(amt * rate * 100) / 100;
-      const got = Number(f.to_amount.value) || 0;
-      el.querySelector('#trf-rate').textContent = diff && amt && got ? `Rate: 1 ${b} = ${(amt / got).toFixed(4)} ${a}${a === 'INR' || b === 'INR' ? ` · today's market rate is ${a === 'INR' ? (C2.fxRate(b)).toFixed(2) : (1 / C2.fxRate(a)).toFixed(4)}` : ''}. Change "Amount received" to what actually arrived (after the bank's rate and fees).` : ''; };
-    f.addEventListener('change', fx); f.amount.addEventListener('input', fx); f.to_amount.addEventListener('input', () => { toEdited = !!f.to_amount.value; fx(); }); fx();
+    const pair = () => { const a = curOf(f.account_id.value), b = curOf(f.to_account_id.value); const base = a === 'INR' ? b : b === 'INR' ? a : b; return { a, b, base, quote: base === a ? b : a, diff: !!f.to_account_id.value && a !== b }; };
+    const mode = () => f.fxmode.value || 'date';
+    const market = async (base, quote, date) => { const PX = await import('../prices.js'); const v = await PX.fxOn(base, date) / (quote === 'INR' ? 1 : await PX.fxOn(quote, date)); return v; };
+    const recv = () => { const { a, base } = pair(), r = Number(f.fxrate.value) || 0, amt = Number(f.amount.value) || 0; if (!r || !amt) return ''; return Math.round((a === base ? amt * r : amt / r) * 100) / 100; };
+    let mkt = 0, seq = 0;
+    const show = () => { const { a, b, base, quote, diff } = pair(); el.querySelector('#cur-from').textContent = a; el.querySelector('#cur-to').textContent = b; el.querySelector('#trf-fx').hidden = !diff; if (!diff) return;
+      el.querySelector('#fx-l').textContent = `1 ${base} = ${quote === 'INR' ? '₹' : quote + ' '}`;
+      const r = Number(f.fxrate.value) || 0, gap = mkt && r ? (r - mkt) / mkt : 0, amt = Number(f.amount.value) || 0;
+      el.querySelector('#trf-rate').textContent = !amt || !r ? '' : mkt && mode() === 'manual' && Math.abs(gap) >= 0.0005
+        ? `Market rate that day: ${mkt.toFixed(4)}. Your rate is ${Math.abs(gap * 100).toFixed(2)}% ${(a === quote) === (gap > 0) ? 'worse' : 'better'}${(a === quote) === (gap > 0) ? ', which is your bank or broker\'s margin and fees' : ''}.` : `${a} ${amt} → ${b} ${f.to_amount.value || 0}`; };
+    const load = async () => { const { base, quote, diff } = pair(); if (!diff) return show(); const my = ++seq, src = el.querySelector('#fx-src');
+      src.textContent = 'Getting the rate for ' + (f.date.value >= today() ? 'today' : f.date.value.split('-').reverse().join('/')) + '…';
+      try { const v = await market(base, quote, f.date.value || today()); if (my !== seq) return; mkt = v; src.textContent = `Market rate on ${f.date.value >= today() ? 'today' : f.date.value.split('-').reverse().join('/')}: ${v.toFixed(4)}`; }
+      catch { if (my !== seq) return; mkt = C2.fxRate(base) / C2.fxRate(quote); src.textContent = `Couldn't get that day's rate; today's is ${mkt.toFixed(4)}. Pick "My own rate" to type it.`; }
+      if (mode() === 'date') { f.fxrate.value = Math.round(mkt * 10000) / 10000; f.to_amount.value = recv(); } show(); };
+    if (t.to_amount && Number(t.amount)) { const { a, base } = pair(); f.fxrate.value = Math.round((a === base ? Number(t.to_amount) / Number(t.amount) : Number(t.amount) / Number(t.to_amount)) * 10000) / 10000; }
+    f.fxrate.addEventListener('input', () => { if (mode() !== 'manual') f.querySelector('[name=fxmode][value=manual]').checked = true; f.to_amount.value = recv(); show(); });
+    f.to_amount.addEventListener('input', () => { const { a, base } = pair(), amt = Number(f.amount.value) || 0, got = Number(f.to_amount.value) || 0;
+      if (amt && got) { f.querySelector('[name=fxmode][value=manual]').checked = true; f.fxrate.value = Math.round((a === base ? got / amt : amt / got) * 10000) / 10000; } show(); });
+    f.amount.addEventListener('input', () => { if (Number(f.fxrate.value)) f.to_amount.value = recv(); show(); });
+    f.addEventListener('change', e => { const n = e.target.name; if (n === 'account_id' || n === 'to_account_id' || n === 'date' || (n === 'fxmode' && mode() === 'date')) load(); else show(); });
+    load();
     f.onsubmit = e => {
       e.preventDefault();
       const d = { type: 'Transfer', account_id: f.account_id.value, to_account_id: f.to_account_id.value, amount: Number(f.amount.value), date: f.date.value || today(),

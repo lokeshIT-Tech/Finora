@@ -4,7 +4,7 @@ import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as SE from '../sipengine.js';
 import * as SCH from '../schedule.js';
-import { inr, pct, esc, niceDate, monthLabel, sheet, options, formData, toast, confirmBox, bar, barChart, PALETTE } from '../ui.js';
+import { inr, pct, esc, niceDate, monthLabel, sheet, options, formData, toast, confirmBox, bar, barChart, PALETTE, patchRender } from '../ui.js';
 import { openTxForm, pickCategory } from './txform.js';
 import { icon } from '../icons.js';
 import { menu, checklist } from '../ui.js';
@@ -137,7 +137,7 @@ function transactions(root) {
 
   root.onclick = async e => {
     const chk = e.target.closest('[data-check]');
-    if (chk) { const id = chk.dataset.check; chk.checked ? tstate.sel.add(id) : tstate.sel.delete(id); return transactions(root); }
+    if (chk) { const id = chk.dataset.check; chk.checked ? tstate.sel.add(id) : tstate.sel.delete(id); return patchRender(root, transactions); }
     const b = e.target.closest('button');
     if (b?.dataset.type) { state.type = b.dataset.type; return transactions(root); }
     if (b?.dataset.m && !b.disabled) { state.month = C.addMonths(state.month, Number(b.dataset.m)); tstate.period = 'month'; return transactions(root); }
@@ -161,7 +161,7 @@ function transactions(root) {
     if (b?.hasAttribute('data-filter')) return filterSheet(root);
     if (b?.hasAttribute('data-clrcat')) { tstate.cat = ''; return transactions(root); }
     if (b?.hasAttribute('data-clrnoacc')) { tstate.noacc = false; return transactions(root); }
-    if (b?.hasAttribute('data-selall')) { if (tstate.sel.size === txs.length) tstate.sel.clear(); else txs.forEach(t => tstate.sel.add(t.id)); return transactions(root); }
+    if (b?.hasAttribute('data-selall')) { if (tstate.sel.size === txs.length) tstate.sel.clear(); else txs.forEach(t => tstate.sel.add(t.id)); return patchRender(root, transactions); }
     if (b?.hasAttribute('data-clear')) { tstate.sel.clear(); return transactions(root); }
     if (b?.hasAttribute('data-bulkdel')) { const n = tstate.sel.size; if (await confirmBox(`Delete ${n} entr${n === 1 ? 'y' : 'ies'}? This can't be undone.`)) { tstate.sel.forEach(id => S.remove('Transactions', id)); tstate.sel.clear(); toast(`${n} deleted`); } return; }
     if (b?.hasAttribute('data-bulk')) return bulkMenu(b, root);
@@ -172,8 +172,9 @@ function transactions(root) {
   const s = root.querySelector('.full-search');
   if (s) s.oninput = () => { state.q = s.value; const pos = s.selectionStart; transactions(root); const n = root.querySelector('.full-search'); n.focus(); n.setSelectionRange(pos, pos); };
   // Phone Back: first clears a selection, then closes the search — and stays on Transactions.
-  setLayer('tx-search', !!(tstate.search || state.q), () => { tstate.search = false; state.q = ''; document.activeElement?.blur(); transactions(root); });
-  setLayer('tx-sel', tstate.sel.size > 0, () => { tstate.sel.clear(); transactions(root); });
+  if (root.isConnected) transactions.live = root; const live = transactions.live || root;   // detached copy (selection patch): Back acts on the real page
+  setLayer('tx-search', !!(tstate.search || state.q), () => { tstate.search = false; state.q = ''; document.activeElement?.blur(); transactions(live); });
+  setLayer('tx-sel', tstate.sel.size > 0, () => { tstate.sel.clear(); transactions(live); });
 }
 
 function customRange(root) {
@@ -380,6 +381,12 @@ function periodRange() {
       return [C.monthStart(m), C.today(), 1, monthLabel(m)];
   }
 }
+/** A "by category" card laid out like FinBoom: title and "% of …" on top, then colour square · name · % · amount · chevron, bar under. */
+function catCard(title, right, list, total, kind, empty, inner = false) {
+  const rows = list.map(([c, v], i) => { const col = kind === 'Income' ? (i ? PALETTE[i % PALETTE.length] : 'var(--pos)') : PALETTE[i % PALETTE.length], p = total ? v / total : 0;
+    return `<div class="cat-line cl2" data-cat="${esc(c)}" role="button" tabindex="0"><div class="cl-top"><i style="background:${col}"></i><span class="grow truncate">${esc(c)}</span><span class="xs muted cl-p">${pct(p)}</span><b class="cl-v">${inr(v)}</b>${icon('chevr', 'icon-svg i12 muted')}</div>${bar(p, col, `${c}: ${inr(v)} · ${pct(p)}`)}</div>`; }).join('');
+  return `<section class="card ${inner ? 'inner' : ''}"><div class="row between cc-head"><p class="eyebrow" style="margin:0">${esc(title)}</p><span class="xs muted">${esc(right)}</span></div>${rows || `<p class="muted small">${empty}</p>`}</section>`;
+}
 function insights(root) {
   const [from, to, n, label] = periodRange();
   const inAcc = x => !state.iAccs || state.iAccs.has(x.account_id) || state.iAccs.has(x.to_account_id);
@@ -396,6 +403,7 @@ function insights(root) {
   const left = t.income - t.spending - t.invested;
   const lastExp = [...S.all('Transactions')].filter(x => x.type === 'Expense').sort((a, b) => b.date.localeCompare(a.date))[0];
   const recEntries = S.all('Recurring').filter(r => r.active && r.type === 'Expense' && r.category !== 'Investment');
+  const per = n === 1 ? '1-month' : `${n}-month`;
   root.innerHTML = `<h1>Money insights</h1><p class="muted">${esc(label)}${lastExp ? ' · last expense ' + niceDate(lastExp.date) : ''}</p>${subnav('insights')}
   <div class="filter-row ins-filters">
     <button class="pill-btn" data-iperiod>${lucide('calendar', 'icon-svg i14')} <span class="truncate">${esc({ Month: 'This Month', 'Last Mo': 'Last Month', '12M': 'Last 12 Months', YTD: 'Year to Date', Custom: 'Custom' }[state.period] || label)}</span> ${icon('chev', 'icon-svg i12')}</button>
@@ -408,21 +416,22 @@ function insights(root) {
     <div class="mi-stat"><span class="mi-ic blue-bg">${lucide('briefcase', 'icon-svg i18')}</span><div><span class="xs muted">Total Invested</span><b class="blue">${inr(t.invested)}</b><span class="xs muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div></div>
   ${(() => { const ins = insightList(t, left, exp, spends); const hidden = sessionStorage.getItem('mm_ins_x_' + from + to); if (!ins.length || hidden) return '';
     const k = (state.insIdx || 0) % ins.length, it = ins[k];
-    return `<div class="ins-stack ${ins.length > 1 ? 'more' : ''}"><section class="insight-card tone-${it.tone}" data-ins-go="${esc(it.go || '')}"><span class="ins-ic">${icon(it.icon, 'icon-svg i16')}</span><p class="grow">${it.html}</p>
+    return `<div class="ins-stack"><section class="insight-card tone-${it.tone}" data-ins-go="${esc(it.go || '')}"><span class="ins-ic">${icon(it.icon, 'icon-svg i16')}</span><p class="grow">${it.html}</p>
       <span class="ins-act">${ins.length > 1 ? `<button class="mini" data-insn aria-label="Next insight">${icon('chevr', 'icon-svg i14')}</button>` : ''}<button class="mini" data-insx aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></span></section></div>`; })()}
   <section class="card"><div class="row between"><span class="label">Spending · last 6 months</span><span class="xs muted">tap a bar</span></div>${barChart(trend, { h: 150, color: 'var(--neg)' })}</section>
-  <section class="card"><p class="eyebrow">Expenses by category · % of expenses</p>
-    ${exp.length ? `<p class="mid">${inr(t.spending)}</p>${exp.map(([c, v], i) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small" style="margin-top:.5rem"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')} ${esc(c)}</span><span><b>${pct(v / t.spending)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(v / t.spending, PALETTE[i % PALETTE.length], `${c}: ${inr(v)} · ${pct(v / t.spending)}`)}</div>`).join('')}` : '<p class="muted">No spending in this period.</p>'}</section>
-  <section class="card"><p class="eyebrow">Income by category · % of income</p>
-    ${inc.length ? inc.map(([c, v]) => `<div class="cat-line" data-cat="${esc(c)}"><div class="kv small"><span class="row" style="gap:.5rem">${catBadge(c, 'Income', 'sm')} ${esc(c)}</span><span><b>${pct(t.income ? v / t.income : 0)}</b> ${inr(v)} ${icon('chevr', 'icon-svg i12 muted')}</span></div>${bar(t.income ? v / t.income : 0, 'var(--pos)', `${c}: ${inr(v)}`)}</div>`).join('') : '<p class="muted">No income in this period.</p>'}</section>
-  <section class="card"><p class="eyebrow">Recurring vs one-off</p><p class="hint">Recurring counts spends you added from recurring entries (Source = Recurring).</p>
-    <div class="split"><span style="flex:${rec};background:#3b6fe0" data-tip="Recurring: ${inr(rec)}"></span><span style="flex:${Math.max(0, t.spending - rec)};background:var(--muted)" data-tip="One-off: ${inr(t.spending - rec)}"></span></div>
-    <div class="stat-grid"><div><b>${inr(rec)}</b><span class="small muted"> ${pct(t.spending ? rec / t.spending : 0)} recurring · ${inr(rec / n)}/mo</span></div>
-      <div><b>${inr(t.spending - rec)}</b><span class="small muted"> ${pct(t.spending ? (t.spending - rec) / t.spending : 0)} one-off</span></div></div>
-    ${recEntries.length ? `<p class="eyebrow pad">From your recurring entries</p>${recEntries.map(r => `<div class="kv small"><span>${esc(r.description)} <span class="muted">· ${esc(r.category)}</span></span><span>${inr(r.amount, { full: true })}</span></div>`).join('')}` : ''}</section>
-  <section class="card"><p class="eyebrow">Biggest single expenses</p>${biggest.length ? `<ul class="list">${biggest.map((x, i) => `<li data-tx="${x.id}"><span class="qi">${i + 1}</span><div class="grow"><b>${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${esc(C.categoryOf(x))} · ${niceDate(x.date)}</span></div><b>${C.txLabel(x, inr)}</b></li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>
-  <details class="card"><summary><b>Lifetime totals</b> <span class="muted small">Everything since you started, by category</span></summary>
-    ${life.map(([c, v]) => `<div class="kv small"><span>${esc(c)}</span><span>${inr(v)}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>'}</details>`;
+  ${catCard(`Expenses by category · ${per}`, '% of expenses', exp, t.spending, 'Expense', 'No spending in this period.')}
+  ${catCard(`Income by category · ${per}`, '% of income', inc, t.income, 'Income', 'No income in this period.')}
+  <section class="card"><p class="eyebrow">Recurring vs one-off · ${per}</p><p class="hint" style="margin-top:.25rem">Recurring counts spends added from your recurring entries. Rent or an EMI you add by hand shows as one-off.</p>
+    <div class="ro-grid"><div class="ro-box"><span class="ro-ic blue">${lucide('repeat', 'icon-svg i16')}</span><div><span class="xs muted">From recurring entries</span><b>${inr(rec)}</b><span class="xs muted">${pct(t.spending ? rec / t.spending : 0)}${n > 1 ? ` · ${inr(rec / n)}/mo` : ''}</span></div></div>
+      <div class="ro-box"><span class="ro-ic amber">${lucide('zap', 'icon-svg i16')}</span><div><span class="xs muted">One-off</span><b>${inr(Math.max(0, t.spending - rec))}</b><span class="xs muted">${pct(t.spending ? (t.spending - rec) / t.spending : 0)}</span></div></div></div>
+    ${recEntries.length ? `<p class="eyebrow pad">Your recurring entries</p>${recEntries.map(r => `<div class="ro-line small"><span class="grow">${esc(r.description)} <span class="muted">· ${esc(r.category)}</span></span><b>${inr(r.amount, { full: true })}</b></div>`).join('')}` : ''}</section>
+  <section class="card"><p class="eyebrow">Biggest single expenses · ${per}</p>${biggest.length ? `<ul class="list">${biggest.map((x, i) => `<li data-tx="${x.id}"><span class="qi">${i + 1}</span><div class="grow" style="min-width:0"><b class="truncate" style="display:block">${esc(x.description || C.categoryOf(x))}</b><span class="muted small">${esc(C.categoryOf(x))} · ${niceDate(x.date)}</span></div><b class="neg nowrap">${C.txLabel(x, inr)}</b></li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</section>
+  <section class="card life-card"><button class="life-head" data-life aria-expanded="${state.life ? 'true' : 'false'}"><span class="life-ic">${lucide('infinity', 'icon-svg i18')}</span><span class="grow"><b>Lifetime totals</b><span class="xs muted">Everything since you started, by category</span></span>${icon('chev', 'icon-svg i14 ' + (state.life ? 'flip' : ''))}</button>
+    ${state.life ? (() => { const all = S.all('Transactions').filter(x => !x.exclude_reports && inAcc(x) && inCat(x)), lt = C.totals(all), saved = lt.income - lt.spending;
+      const linc = C.incomeByCategory(all.filter(x => x.type === 'Income'));
+      return `<div class="life-tiles"><div><span class="xs muted">Income</span><b class="pos">${inr(lt.income)}</b></div><div><span class="xs muted">Expenses</span><b class="neg">${inr(lt.spending)}</b></div>
+        <div><span class="xs muted">Invested</span><b class="blue">${inr(lt.invested)}</b><span class="xs muted">${pct(lt.income ? lt.invested / lt.income : 0)} of income</span></div><div><span class="xs muted">Saved</span><b>${inr(saved)}</b><span class="xs muted">${pct(lt.income ? saved / lt.income : 0)} savings rate</span></div></div>
+        ${catCard('Expenses by category · lifetime', '% of expenses', life, lt.spending, 'Expense', 'Nothing yet.', true)}${catCard('Income by category · lifetime', '% of income', linc, lt.income, 'Income', 'Nothing yet.', true)}`; })() : ''}</section>`;
   root.onchange = null;
   root.onclick = e => {
     const pb = e.target.closest('[data-iperiod]');
@@ -434,6 +443,7 @@ function insights(root) {
     const cb = e.target.closest('[data-icats]');
     if (cb) return checklist(cb, 'Categories', [{ group: 'Expense' }, ...S.categories('expense').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Expense', 'sm') })),
       { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))], state.iCats, v => { state.iCats = v; insights(root); });
+    if (e.target.closest('[data-life]')) { state.life = !state.life; return insights(root); }
     if (e.target.closest('[data-insx]')) { sessionStorage.setItem('mm_ins_x_' + from + to, '1'); return insights(root); }
     if (e.target.closest('[data-insn]')) { state.insIdx = (state.insIdx || 0) + 1; return insights(root); }
     const ig = e.target.closest('[data-ins-go]'); if (ig) { const g = ig.dataset.insGo; nav(g ? g : `#/money?type=All&category=&from=${from}&to=${to}`); return; }

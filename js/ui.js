@@ -389,3 +389,21 @@ export async function pickIcon({ current = '', color = '#64748b', title = 'Choos
     el.querySelector('#ic-b').onclick = e => { const b = e.target.closest('[data-ic]'); if (b) { close(); onPick(b.dataset.ic); } };
   } });
 }
+
+/** Re-render after a selection tap without rebuilding the page: the view renders into a detached copy, then only what changed
+ *  (ticks, row highlight, counts and the selection bar) is copied over. Rebuilding a long list on every tap made selecting laggy. */
+export function patchRender(root, render) {
+  const tmp = document.createElement('div'); render(tmp);
+  const nb = tmp.querySelector('.bulk-bar'); nb?.remove();
+  const ob = root.querySelector('.bulk-bar'); ob?.remove();
+  const A = root.querySelectorAll('*'), B = tmp.querySelectorAll('*');
+  if (A.length !== B.length) { render(root); return; }   // structure changed: full render
+  for (let i = 0; i < A.length; i++) {
+    const a = A[i], b = B[i]; if (a.tagName !== b.tagName) { render(root); return; }
+    if (a.className !== b.className && typeof a.className === 'string') a.className = b.className;
+    if (a.tagName === 'INPUT' && a.type === 'checkbox') { a.checked = b.hasAttribute('checked'); a.indeterminate = false; }
+    if (!b.children.length && a.textContent !== b.textContent) a.textContent = b.textContent;
+  }
+  if (nb) { if (ob) nb.classList.add('still'); else nb.classList.remove('still'); root.appendChild(nb); }
+  else if (ob) { ob.classList.add('out'); root.appendChild(ob); setTimeout(() => ob.remove(), 180); }
+}

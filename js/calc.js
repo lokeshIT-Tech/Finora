@@ -29,8 +29,13 @@ export const monthRange = ymStr => [monthStart(ymStr), `${ymStr}-31`];
 /** An entry's amount in rupees: entries are kept in their account's currency (a USD wallet keeps dollars), reports add up rupees. */
 export const txINR = t => (Number(t.amount) || 0) * fxRate(S.get('Accounts', t.account_id)?.currency || 'INR');
 /** How an entry's amount reads: "₹1,250", or "$20.00 · ₹1,690" for an account in another currency. */
+const SYM = { INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', SGD: 'S$', CAD: 'C$', AUD: 'A$' };
+const fmtCur = (cur, v) => `${SYM[cur] || cur + ' '}${Number(v).toLocaleString('en-IN', { minimumFractionDigits: cur === 'INR' ? 0 : 2, maximumFractionDigits: 2 })}`;
 export function txLabel(t, inrFn) {
   const cur = S.get('Accounts', t.account_id)?.currency || 'INR', a = Number(t.amount) || 0;
+  // A transfer between currencies shows both sides: $2.00 → ₹184.40 (what left one account and what arrived in the other).
+  const toCur = t.type === 'Transfer' && S.get('Accounts', t.to_account_id)?.currency || 'INR';
+  if (t.type === 'Transfer' && Number(t.to_amount) > 0 && toCur !== cur) return `${fmtCur(cur, a)}<span class="xs muted" style="font-weight:400"> → ${fmtCur(toCur, t.to_amount)}</span>`;
   if (cur === 'INR') return inrFn(a, { full: true }).replace('−', '');
   const sym = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', AED: 'AED ', SGD: 'S$', CAD: 'C$', AUD: 'A$', CHF: 'CHF ' }[cur] || cur + ' ';
   return `${sym}${a.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}<span class="xs muted" style="font-weight:400"> · ${inrFn(a * fxRate(cur)).replace('−', '')}</span>`;
