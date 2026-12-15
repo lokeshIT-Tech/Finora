@@ -1504,3 +1504,14 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .lr-n { display: flex; flex-direction: column; align-items: flex-start; gap: .1875rem; min-width: 0; padding: .125rem 0; }
 .lr-n .truncate { max-width: 100%; }
 .tpl-ex { margin: 0; padding: .5rem .625rem; border-radius: 6px; background: var(--soft); font-size: .6875rem; line-height: 1.5; white-space: pre; overflow-x: auto; }
+/* Period picker */
+.period .period-l { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; padding: 0 .5rem; border-radius: 99px; color: var(--ink); }
+.period .period-l:hover { background: var(--soft); } .period .period-l svg { flex: none; color: var(--muted); }
+.per-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.per-chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 99px; padding: .5rem .875rem; font: inherit; font-size: .8125rem; font-weight: 500; cursor: pointer; }
+.per-months { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; }
+.per-m { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: .5rem 0; font: inherit; font-size: .8125rem; cursor: pointer; }
+.per-m:disabled { opacity: .35; cursor: default; }
+.per-chip.on, .per-m.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.per-chip:not(.on):hover, .per-m:not(.on):not(:disabled):hover { background: var(--soft); }
+.filter-row .period { flex: 1.25 1 0; } .period.wide .period-l { padding: 0 .75rem; }

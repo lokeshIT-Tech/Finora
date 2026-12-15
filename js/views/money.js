@@ -72,11 +72,29 @@ function txRange() {
   if (tstate.period === 'last30') { const d = new Date(t); d.setDate(d.getDate() - 29); return [d.toISOString().slice(0, 10), t]; }
   if (tstate.period === '12m') { const d = new Date(t); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1); return [d.toISOString().slice(0, 10), t]; }
   if (tstate.period === 'ytd') return [t.slice(0, 4) + '-01-01', t];
+  if (tstate.period === '3m') return [C.monthRange(C.addMonths(C.ym(), -2))[0], t];
   if (tstate.period === 'custom') return [tstate.from || '0000-01-01', tstate.to || '9999-12-31'];
   return ['0000-01-01', '9999-12-31'];
 }
+/** Period picker: quick ranges as chips, then every month of the last two years, then a custom range. */
+function periodSheet(root) {
+  const cur = tstate.period === 'month' ? 'm:' + state.month : tstate.period, ym = C.ym();
+  const quick = [['m:' + ym, 'This month'], ['m:' + C.addMonths(ym, -1), 'Last month'], ['3m', 'Last 3 months'], ['last30', 'Last 30 days'], ['12m', 'Last 12 months'], ['ytd', 'This year'], ['all', 'All time']];
+  const years = [0, 1].map(k => String(Number(ym.slice(0, 4)) - k));
+  const mon = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
+  sheet('Show transactions for', `<div class="per">
+    <p class="pk-h" style="margin-top:0">Quick picks</p><div class="per-chips">${quick.map(([k, l]) => `<button type="button" class="per-chip ${cur === k ? 'on' : ''}" data-pk="${k}">${l}</button>`).join('')}</div>
+    ${years.map(y => `<p class="pk-h">${y}</p><div class="per-months">${Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(m => `<button type="button" class="per-m ${cur === 'm:' + m ? 'on' : ''}" data-pk="m:${m}" ${m > ym ? 'disabled' : ''}>${mon(m)}</button>`).join('')}</div>`).join('')}
+    <button type="button" class="btn ghost full" style="margin-top:1rem" data-pk="custom">${lucide('calendar', 'icon-svg i14')} Custom dates…</button>
+    <p class="hint" style="margin:.75rem 0 0">Tip: with a month selected, ‹ and › step to the previous or next month.</p></div>`, { onMount(el, close) {
+    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close();
+      if (k === 'custom') return customRange(root);
+      if (k.startsWith('m:')) { tstate.period = 'month'; state.month = k.slice(2); } else tstate.period = k;
+      transactions(root); };
+  } });
+}
 function txPeriodLabel() {
-  if (tstate.period !== 'month') return { last30: 'Last 30 Days', '12m': 'Last 12 Months', ytd: 'Year to Date', all: 'All Time', custom: (() => { const f = tstate.from, t = tstate.to; if (f && t && f.slice(0, 7) === t.slice(0, 7) && f.endsWith('-01') && t >= C.monthRange(f.slice(0, 7))[1]) return monthLabel(f.slice(0, 7)); const d = x => x ? new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '…'; return `${d(f)} – ${d(t)}`; })() }[tstate.period];
+  if (tstate.period !== 'month') return { last30: 'Last 30 Days', '3m': 'Last 3 Months', '12m': 'Last 12 Months', ytd: 'Year to Date', all: 'All Time', custom: (() => { const f = tstate.from, t = tstate.to; if (f && t && f.slice(0, 7) === t.slice(0, 7) && f.endsWith('-01') && t >= C.monthRange(f.slice(0, 7))[1]) return monthLabel(f.slice(0, 7)); const d = x => x ? new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '…'; return `${d(f)} – ${d(t)}`; })() }[tstate.period];
   const cur = C.ym();
   return state.month === cur ? 'This Month' : state.month === C.addMonths(cur, -1) ? 'Last Month' : new Date(state.month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
 }
@@ -116,7 +134,7 @@ function transactions(root) {
   <div class="seg">${['Expense', 'Income', 'Transfer', 'All'].map(x => `<button data-type="${x}" class="${state.type === x ? 'on' : ''}">${x}</button>`).join('')}</div>
   <div class="filter-row">
     <label class="pill-select">${icon('money', 'icon-svg i14')}<select data-acc aria-label="Account"><option value="All">All accounts</option>${C.activeAccounts().map(a => `<option value="${a.id}" ${tstate.acc === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
-    <div class="period"><button data-m="-1" ${tstate.period === 'month' ? '' : 'disabled'} aria-label="Previous">‹</button><button class="period-l" data-period>${esc(txPeriodLabel())}</button><button data-m="1" ${tstate.period === 'month' && state.month < C.ym() ? '' : 'disabled'} aria-label="Next">›</button></div>
+    <div class="period ${tstate.period === 'month' ? '' : 'wide'}">${tstate.period === 'month' ? '<button data-m="-1" aria-label="Previous month">‹</button>' : ''}<button class="period-l" data-period aria-haspopup="dialog" aria-label="Choose period: ${esc(txPeriodLabel())}">${lucide('calendar', 'icon-svg i14')}<span class="truncate">${esc(txPeriodLabel())}</span>${icon('chev', 'icon-svg i12')}</button>${tstate.period === 'month' ? `<button data-m="1" ${state.month < C.ym() ? '' : 'disabled'} aria-label="Next month">›</button>` : ''}</div>
     <button class="icon-btn round ${filtersOn ? 'on' : ''}" data-filter aria-label="Sort and filter">${icon('sliders')}</button>
   </div>
   ${tstate.noacc ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">No account <button class="mini" data-clrnoacc aria-label="Clear filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
@@ -149,15 +167,7 @@ function transactions(root) {
       { label: 'Manage recurring templates', icon: icon('repeat'), onClick: () => { nav('#/money/recurring'); } },
       { label: 'Money settings', icon: icon('settings'), onClick: () => { nav('#/money/settings'); } },
     ]);
-    if (b?.hasAttribute('data-period')) return menu(b, [
-      ...[['last30', 'Last 30 Days'], ['month0', 'This Month'], ['month1', 'Last Month'], ['12m', 'Last 12 Months'], ['ytd', 'Year to Date'], ['all', 'All Time'], ['custom', 'Custom…']].map(([k, l]) => ({ label: l, onClick: () => {
-        if (k.startsWith('month')) { tstate.period = 'month'; state.month = C.addMonths(C.ym(), -Number(k.slice(5))); }
-        else if (k === 'custom') return customRange(root);
-        else tstate.period = k;
-        transactions(root); } })),
-      '-',
-      ...[0, 1, 2, 3].map(i => C.addMonths(C.ym(), -i)).map(m => ({ label: new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), onClick: () => { tstate.period = 'month'; state.month = m; transactions(root); } })),
-    ]);
+    if (b?.hasAttribute('data-period')) return periodSheet(root);
     if (b?.hasAttribute('data-filter')) return filterSheet(root);
     if (b?.hasAttribute('data-clrcat')) { tstate.cat = ''; return transactions(root); }
     if (b?.hasAttribute('data-clrnoacc')) { tstate.noacc = false; return transactions(root); }

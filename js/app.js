@@ -110,6 +110,7 @@ function shell() {
     <nav class="bottom-nav">${NAV.map(([p, l, i]) => p === 'more' ? `<a href="#/more" data-p="more" data-more>${icon(i)}${l}</a>` : `<a href="#/${p}" data-p="${p}">${icon(i)}${l}</a>`).join('')}</nav>`;
   document.querySelector('[data-more]').onclick = e => { e.preventDefault(); openMore(app); };
   document.getElementById('bell').onclick = e => openNotifications(e.currentTarget, app);
+  popToggle();
   document.getElementById('fab').onclick = toggleFab;
   document.getElementById('side-add').onclick = e => menu(e.currentTarget, FAB_ITEMS.map(([l, i, c]) => ({ label: l, icon: `<span class="${c}">${icon(i)}</span>`,
     onClick: () => l === 'Asset' ? openAddPicker('asset') : l === 'Liability' ? openAddPicker('liability') : openTxForm(null, { type: l }) })));
@@ -250,3 +251,23 @@ setInterval(() => { if (document.visibilityState === 'visible') PX.refreshFx().t
 window.addEventListener('mm:txsaved', () => setTimeout(runOrders, 300));
 // Phones: swipe left / right between tabs and sections (touch only).
 initSwipe();
+
+/** Every popup in the app toggles: tap the button that opened a menu / panel again and it closes, instead of closing and
+ *  reopening (the outside-tap handler used to close it on press, then the click opened a fresh one). */
+function popToggle() {
+  const POPS = '.pop-menu, .notif-panel, .asof-pop, .calc-pop, .brand-pop';
+  let opener = null, swallow = null;
+  document.addEventListener('pointerdown', e => {
+    const open = document.querySelector(POPS);
+    swallow = open && opener?.isConnected && opener.contains(e.target) && !open.contains(e.target) ? opener : null;
+  }, true);
+  document.addEventListener('click', e => {
+    if (swallow && swallow.contains(e.target)) {   // second tap on the same button: just close
+      e.stopImmediatePropagation(); e.preventDefault(); document.querySelectorAll(POPS).forEach(x => x.remove()); swallow = null; opener = null; return;
+    }
+    swallow = null;
+    const b = e.target.closest('button, [role="button"], a.pill-btn, .brand-pick'); if (!b) return;
+    // remember the button only if this click opened a popup
+    setTimeout(() => { const open = document.querySelector(POPS); opener = open && !open.contains(b) ? b : null; if (opener === b) b.setAttribute('aria-expanded', 'true'); });
+  }, true);
+}
