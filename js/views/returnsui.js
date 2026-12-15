@@ -30,7 +30,7 @@ export function detail(title, assets, { color = '', sub = '', onDone } = {}) {
     <div class="rd-top" ${color ? `style="--c:${color}"` : ''}><div><span class="label">${r.rate == null ? 'Return' : R.label(r) === 'Abs.' ? 'Absolute return' : R.label(r) + ' · yearly return'}</span>
       <p class="rd-big ${r.rate == null ? 'muted' : r.rate >= 0 ? 'pos' : 'neg'}">${R.fmt(r)}</p><p class="xs muted" style="margin:0">${r.rate == null ? 'Not enough dated buys to work it out yet.' : esc(R.hint(r))}</p></div></div>
     <div class="rd-kpis"><div><span class="label">Invested</span><p>${inr(inv)}</p></div><div><span class="label">Current</span><p>${inr(val)}</p></div><div><span class="label">P&amp;L</span><p class="${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}<span class="xs"> ${inv ? pct(pl / inv, 1) : ''}</span></p></div></div>
-    ${r.used.length ? `<p class="xs muted rd-how">${r.used.length} holding${r.used.length === 1 ? '' : 's'} counted${r.skipped.length ? ` · ${r.skipped.length} switched off` : ''}${r.missing.length ? ` · ${r.missing.length} without a date` : ''}. ${r.kind === 'CAGR' ? 'One buy, so this is CAGR.' : r.kind === 'XIRR' ? 'More than one buy, so this is XIRR.' : ''}</p>` : ''}
+    ${r.used.length ? `<p class="xs muted rd-how">${r.used.length} holding${r.used.length === 1 ? '' : 's'} counted${r.skipped.length ? ` · ${r.skipped.length} switched off` : ''}${r.missing.length ? ` · <b>${r.missing.length} left out: no purchase date</b>` : ''}. ${r.kind === 'CAGR' ? 'One buy in total, so this is CAGR.' : r.kind === 'XIRR' ? `${r.trades} buys and sells in total, so this is XIRR: all of them pooled into one cash-flow list and solved together (not an average of each holding's return).` : ''}</p>` : ''}
     <p class="pk-h">Holdings</p><div class="pk-card">${rows || '<p class="muted small" style="padding:1rem">Nothing here yet.</p>'}</div>
     <div class="pk-foot"><button type="button" class="btn ghost grow" data-retedit>${icon('sliders', 'icon-svg i14')} What counts</button></div></div>`, { sub, onMount(el, close) {
     el.onclick = e => {
@@ -53,9 +53,12 @@ export function settings(onDone, { only = null, title = '' } = {}) {
     <p class="pk-h">How the yearly return is named</p>
     ${seg('mode', [['auto', 'CAGR or XIRR'], ['xirr', 'Always XIRR']])}
     <p class="hint" id="rs-mode"></p>
-    <p class="pk-h">Held for less than a year</p>
-    ${seg('short', [['abs', 'Plain return'], ['annual', 'Yearly rate']])}
-    <p class="hint" id="rs-short"></p>
+    <p class="pk-h">Holdings under a year old</p>
+    <div class="pk-card ret-opts" data-k="short">${[
+      ['auto', 'Automatic', 'Recommended', 'Under a year: plain gain % (Abs.). A year or more: yearly return (XIRR or CAGR). A yearly rate over a few weeks exaggerates: 3% in 2 months would read as 19% a year.'],
+      ['annual', 'Always yearly rate', '', 'XIRR or CAGR from day one, even for a fund bought last month. Expect big swings until a year has passed.'],
+      ['plain', 'Always plain %', '', 'Total gain on what you put in, however long you have held it. Easy to read but ignores time: 50% over 10 years shows as 50%.']]
+      .map(([v, t, b, d]) => `<button type="button" class="ro-opt ${draft.short === v ? 'on' : ''}" data-v="${v}"><span class="ro-dot"></span><span class="grow"><b>${t}${b ? ` <span class="chip-mini green">${b}</span>` : ''}</b><span>${d}</span></span></button>`).join('')}</div>
     <div class="pk-card" style="margin-top:.75rem"><label class="pk-row"><span class="pk-ic">${icon('repeat', 'icon-svg i16')}</span><span class="pk-t"><b>Count sold holdings</b><span>For a lifetime return</span></span><input type="checkbox" class="toggle" id="rs-closed" ${draft.closed ? 'checked' : ''}></label></div>
     <p class="hint" style="margin:1rem 0 0">Switch off anything that shouldn't be in the return, like a loan you gave or a holding without real dates. The numbers themselves are always worked out from your trades.</p>
     ${groups.map(([k, xs]) => `<p class="pk-h">${esc(k)}</p><div class="pk-card">${xs.map(rowFor).join('')}</div>`).join('') || '<p class="muted small">No holdings yet.</p>'}
@@ -66,10 +69,9 @@ export function settings(onDone, { only = null, title = '' } = {}) {
       el.querySelector('#rs-big').innerHTML = r.rate == null ? '—' : `<span class="${r.rate >= 0 ? 'pos' : 'neg'}">${R.label(r)} ${R.fmt(r)}</span>`;
       el.querySelector('#rs-sub').textContent = `${r.used.length} counted${r.skipped.length ? ` · ${r.skipped.length} off` : ''}${r.missing.length ? ` · ${r.missing.length} without a date` : ''}`;
       el.querySelector('#rs-mode').textContent = draft.mode === 'auto' ? 'One buy (a house, an FD, a lump sum) shows CAGR. Several buys or any sale (SIPs, top-ups) show XIRR. With one buy both give the same number.' : 'Everything is labelled XIRR. For a single buy, XIRR equals CAGR.';
-      el.querySelector('#rs-short').textContent = draft.short === 'abs' ? 'Under a year we show the plain gain %, since a yearly rate over a few weeks exaggerates (3% in 2 months reads as 19% a year).' : 'Shows a yearly rate even for new holdings. Expect big swings until a year has passed.';
     };
     el.addEventListener('change', paint);
-    el.addEventListener('click', e => { const b = e.target.closest('.ret-seg button'); if (!b) return; draft[b.closest('.ret-seg').dataset.k] = b.dataset.v; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); paint(); });
+    el.addEventListener('click', e => { const b = e.target.closest('.ret-seg button, .ret-opts .ro-opt'); if (!b) return; draft[b.closest('[data-k]').dataset.k] = b.dataset.v; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); paint(); });
     paint();
     el.querySelector('[data-reset]').onclick = () => { const on = { ...c.on }; if (only) only.forEach(a => delete on[a.id]); R.saveCfg(only ? { ...c, on } : { ...R.RET_DEFAULT }); close(); toast('Returns reset'); onDone?.(); };
     el.querySelector('[data-save]').onclick = () => { read(); R.saveCfg(draft); close(); toast('Returns updated'); onDone?.(); };

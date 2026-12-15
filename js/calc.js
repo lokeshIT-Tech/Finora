@@ -331,7 +331,7 @@ export function xirr(flows) {
   if (!f.some(x => x.a < 0) || !f.some(x => x.a > 0)) return null;
   const t0 = f[0].t;
   const npv = r => f.reduce((s, x) => s + x.a / Math.pow(1 + r, (x.t - t0) / (365 * 864e5)), 0);
-  let lo = -0.99, hi = 10;
+  let lo = -0.9999, hi = 100;
   if (npv(lo) * npv(hi) > 0) return null;
   for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (npv(lo) * npv(mid) <= 0) hi = mid; else lo = mid; }
   return (lo + hi) / 2;

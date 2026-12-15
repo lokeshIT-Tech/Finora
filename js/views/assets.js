@@ -474,7 +474,7 @@ export function tradeDetail(a, tr) {
   let body = '';
   if (tr.kind === 'buy') {
     const left = lot ? lot.left : q, valNow = left * nowPx, gain = left * (nowPx - p), gPct = p ? nowPx / p - 1 : 0;
-    const cagr = d >= 30 && p && nowPx ? Math.pow(nowPx / p, 365 / d) - 1 : null, avg = Number(a.avg_price) || 0, [tl, td] = taxLine(tr.date);
+    const rc = R.cfg(), yearly = rc.short === 'annual' ? d >= 7 : rc.short === 'auto' && d >= 365, cagr = yearly && p && nowPx ? Math.pow(nowPx / p, 365 / d) - 1 : null, avg = Number(a.avg_price) || 0, [tl, td] = taxLine(tr.date);
     const lo = Math.min(p, nowPx, avg || p) * .97, hi = Math.max(p, nowPx, avg || p) * 1.03, pos = v => ((v - lo) / (hi - lo || 1) * 100).toFixed(1);
     body = `<div class="td-hero"><span class="cat-chip b">BUY</span><p class="big" style="font-size:1.625rem;margin:.375rem 0 .125rem">${money(amt)}</p>
         <p class="small muted">${fmtUnits(q)} units × ${price(p)} · ${niceDate(tr.date)}</p></div>
@@ -483,7 +483,7 @@ export function tradeDetail(a, tr) {
         ${row('Value of these units', money(valNow))}
         ${row(gain >= 0 ? 'Gain on this buy' : 'Loss on this buy', `${gain >= 0 ? '+' : '−'}${money(Math.abs(gain)).replace(/^-/, '')}`, gain >= 0 ? 'pos' : 'neg')}
         ${a.ticker ? '' : '<p class="xs amber" style="grid-column:1/-1;margin:0">Not linked to a live price yet — tap “Find live price” on the holding.</p>'}
-        ${row('Yearly return (CAGR)', cagr == null ? '<span class="muted">after a month</span>' : `${cagr >= 0 ? '+' : ''}${pct(cagr, 1)}`, cagr == null ? '' : cagr >= 0 ? 'pos' : 'neg')}</div>
+        ${cagr != null ? row('Yearly return (CAGR)', `${cagr >= 0 ? '+' : ''}${pct(cagr, 1)}`, cagr >= 0 ? 'pos' : 'neg') : row(d < 365 ? `Return so far · ${Math.round(d)} days` : 'Return so far', p && nowPx ? `${nowPx >= p ? '+' : ''}${pct(nowPx / p - 1, 1)}` : '—', nowPx >= p ? 'pos' : 'neg')}</div>
         <div class="td-scale"><div class="td-track"><span class="td-m buy" style="left:${pos(p)}%" data-tip="You bought at ${price(p)}"></span>${avg ? `<span class="td-m avg" style="left:${pos(avg)}%" data-tip="Your average cost ${price(avg)}"></span>` : ''}<span class="td-m now" style="left:${pos(nowPx)}%" data-tip="Price now ${price(nowPx)}"></span></div>
           <div class="row between xs muted" style="margin-top:.375rem"><span><i class="dot buy"></i> Bought ${price(p)}</span>${avg ? `<span><i class="dot avg"></i> Avg ${price(avg)}</span>` : ''}<span><i class="dot now"></i> Now ${price(nowPx)}</span></div></div></section>` : '<p class="hint">Add a current price (or link a live price) to see what this buy is worth today.</p>'}
       <section class="td-card"><p class="label">This buy</p><div class="det-grid">

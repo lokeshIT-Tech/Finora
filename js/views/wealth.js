@@ -137,7 +137,8 @@ function assetAlloc(el) {
     return { c, act, cur: by[c] || 0, tgt, tv: tgt * total, gap, diff: tgt * total - (by[c] || 0) }; });
   const off = rows.filter(r => Math.abs(r.gap) > thr);
   const over = [...rows].sort((a, b) => b.gap - a.gap)[0], under = [...rows].sort((a, b) => a.gap - b.gap)[0];
-  const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : Math.abs(r.gap) > 0.2 ? 'r' : 'a';
+  // Same colour either side of the target: green within your threshold, amber up to twice it, red beyond. Add / Reduce says which way.
+  const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : Math.abs(r.gap) <= 2 * thr ? 'a' : 'r';
   const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   const inCls = c => C.activeAssets().filter(a => !a.exclude_allocation && (C.classSplit(a)[c] || 0) > 0), rCls = c => R.returnOf(inCls(c));
@@ -153,6 +154,7 @@ function assetAlloc(el) {
     <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<button class="legend-row lr-tap" data-k="${esc(r.c)}" data-rc="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span>${R.tag(rCls(r.c), 'sm')}<span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span>${icon('chevr', 'icon-svg i12 muted')}</button>`).join('')}</div>
     <p class="xs muted" style="margin:.5rem 0 0">Tap a class for its holdings and yearly return.</p></div>
     <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
+      <p class="gap-key">Off target by: <span class="gap-pill g">under ${(thr * 100).toFixed(0)}% · fine</span><span class="gap-pill a">${(thr * 100).toFixed(0)}–${(thr * 200).toFixed(0)}% · drifting</span><span class="gap-pill r">over ${(thr * 200).toFixed(0)}% · rebalance</span></p>
       ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
         <div class="row between" style="margin:.25rem 0 0 1.625rem;gap:.5rem"><span>${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></span>${r.cur > 0 && R.tag(rCls(r.c)) ? `<button class="ret-pill" data-rc="${esc(r.c)}">${R.tag(rCls(r.c), 'sm')}</button>` : ''}</div>
@@ -206,7 +208,7 @@ function portfolioAlloc(el) {
   const rAll = R.returnOf(P.rows.flatMap(r => r.items));
   const withT = rows.filter(r => r.has), tSum = withT.reduce((s, r) => s + r.t * 100, 0), off = withT.filter(r => Math.abs(r.gap) > thr);
   const over = [...withT].sort((a, b) => b.gap - a.gap)[0], under = [...withT].sort((a, b) => a.gap - b.gap)[0];
-  const tone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : 'a';
+  const tone = r => Math.abs(r.gap) <= thr ? 'g' : Math.abs(r.gap) <= 2 * thr ? 'a' : 'r';
   const sg = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%', money = x => (x >= 0 ? '+' : '−') + inr(Math.abs(x));
   const act = r => !r.has ? '' : Math.abs(r.gap) <= 0.005 ? '<span class="xs pos">on target</span>' : r.diff > 0 ? `<span class="xs blue">add ${inr(r.diff)}</span>` : `<span class="xs amber">reduce ${inr(-r.diff)}</span>`;
   const editBtn = `<button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i14')} Edit</button>`;

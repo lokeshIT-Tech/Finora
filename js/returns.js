@@ -7,9 +7,10 @@ import * as S from './store.js';
 import * as C from './calc.js';
 import { pct, esc } from './ui.js';
 
-export const RET_DEFAULT = { mode: 'auto', short: 'abs', closed: false, on: {} };
-/** Settings for this profile: mode 'auto' | 'xirr', short 'abs' | 'annual', closed (count sold holdings), on {assetId: bool}. */
-export function cfg() { const c = { ...RET_DEFAULT, ...S.settingJSON('ret_cfg', {}) }; c.on ||= {}; return c; }
+export const RET_DEFAULT = { mode: 'auto', short: 'auto', closed: false, on: {} };
+/** Settings for this profile: mode 'auto' | 'xirr'; short 'auto' (under a year plain %, a year or more yearly) | 'annual' | 'plain';
+ *  closed (count sold holdings); on {assetId: bool}. */
+export function cfg() { const c = { ...RET_DEFAULT, ...S.settingJSON('ret_cfg', {}) }; c.on ||= {}; if (!['auto', 'annual', 'plain'].includes(c.short)) c.short = 'auto'; return c; }
 export function saveCfg(c) { S.setSetting('ret_cfg', JSON.stringify(c)); }
 /** Loans you gave are left out unless you switch them on: what comes back is repayment, not a return. */
 export const defaultOn = a => a.asset_type !== 'Loan Given';
@@ -65,9 +66,9 @@ export function returnOf(assets, { c = cfg(), local = false, ignoreOn = false } 
   out.paid = -flows.filter(x => x.amount < 0).reduce((s, x) => s + x.amount, 0);
   out.back = flows.filter(x => x.amount > 0).reduce((s, x) => s + x.amount, 0);
   if (!(out.paid > 0)) return out;
-  // Under a year an annual rate exaggerates (3% in 2 months reads as 19% a year), so show the plain return unless you chose otherwise.
-  if (out.days < 365 && c.short !== 'annual') { out.kind = 'ABS'; out.rate = out.back / out.paid - 1; return out; }
-  if (out.days < 1) return out;
+  // Automatic: under a year a yearly rate exaggerates (3% in 2 months reads as 19% a year), so show the plain return; from a year on, XIRR / CAGR.
+  if (c.short === 'plain' || (out.days < 365 && c.short !== 'annual')) { out.kind = 'ABS'; out.rate = out.back / out.paid - 1; return out; }
+  if (out.days < 7) return out;
   const r = C.xirr(flows);
   out.rate = r == null || !Number.isFinite(r) ? null : r;
   return out;
@@ -81,11 +82,12 @@ export const fmt = r => r.rate == null ? '—' : `${r.rate >= 0 ? '+' : '−'}${
 /** Small chip, e.g. "XIRR +12.4%". '' when there's nothing to show. */
 export function tag(r, cls = '') {
   if (!r || r.rate == null) return '';
-  return `<span class="ret-tag ${r.rate >= 0 ? 'pos' : 'neg'} ${cls}" title="${esc(hint(r))}"><i>${label(r)}</i>${fmt(r)}</span>`;
+  const part = r.missing?.length ? ` Covers ${r.used.length} of ${r.used.length + r.missing.length} holdings: ${r.missing.length} without a purchase date.` : '';
+  return `<span class="ret-tag ${r.rate >= 0 ? 'pos' : 'neg'} ${cls}${part ? ' part' : ''}" title="${esc(hint(r) + part)}"><i>${label(r)}</i>${fmt(r)}${part ? '<sup>*</sup>' : ''}</span>`;
 }
 /** One line on what the number is. */
 export function hint(r) {
-  if (r.kind === 'ABS') return `Plain return: held under a year (${Math.round(r.days)} days), so it isn't shown as a yearly rate.`;
+  if (r.kind === 'ABS') return r.days >= 365 ? 'Plain return: total gain on what you put in (you chose plain % in Returns settings).' : `Plain return: total gain on what you put in. Held ${Math.round(r.days)} days, under a year, so it isn't turned into a yearly rate.`;
   if (r.kind === 'CAGR') return 'CAGR: one investment, grown at this steady rate each year.';
   return `XIRR: yearly return over ${r.trades} trades, each counted from its own date.`;
 }
