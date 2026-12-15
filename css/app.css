@@ -1515,3 +1515,9 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .per-chip.on, .per-m.on { background: var(--brand); border-color: var(--brand); color: #fff; }
 .per-chip:not(.on):hover, .per-m:not(.on):not(:disabled):hover { background: var(--soft); }
 .filter-row .period { flex: 1.25 1 0; } .period.wide .period-l { padding: 0 .75rem; }
+.filter-row .pill-select { flex: 0 1 10rem; max-width: 42%; }
+.filter-row .period { flex: 1 1 0; min-width: 9.5rem; }
+.period .period-l { padding: 0 .25rem; gap: .25rem; } .period .period-l .truncate { min-width: 0; }
+@media (max-width: 440px) { .period:not(.wide) .period-l > svg:first-child { display: none; } }
+@media (max-width: 440px) { .filter-row .pill-select { max-width: 36%; padding: 0 .625rem; } .period:not(.wide) button[data-m] { width: 1.5rem; } .period:not(.wide) .period-l > svg:last-child { width: .625rem; } }
+@media (max-width: 440px) { .filter-row .pill-select > svg { display: none; } .filter-row .pill-select select { text-overflow: ellipsis; } }
