@@ -457,14 +457,15 @@ export function gapBands() {
 }
 export const gapTone = gap => { const { g, a } = gapBands(), x = Math.abs(gap); return x <= g + 1e-9 ? 'g' : x <= a + 1e-9 ? 'a' : 'r'; };
 
-/** What a trade is worth at its NAV / price, the way Coin / Kite show it in the transaction history:
- *  units × NAV (or price), cut to whole paise. For a fund this is a few paise off the allotment amount
- *  (amount − stamp duty) because AMFI rounds units to 3 decimals. Without units and price (FDs, property,
- *  dividends) it is the amount, less a buy's charges or plus a sell's. */
+/** A trade's amount the way the broker's allotment / contract note states it (Zerodha's email):
+ *  a buy is what left your bank less its charges (₹1,310 − ₹0.07 stamp duty = ₹1,309.93), a sell is what reached
+ *  your bank plus its charges. With no charges recorded: units × price, else the stored amount (FDs, dividends).
+ *  Coin's transaction history instead shows units × NAV (₹1,309.97): units are rounded to 3 decimals, so it is a
+ *  few paise off. Units, current value and XIRR are the same either way. */
 export function tradeValue(t) {
   const amt = Number(t.amount) || 0, ch = Number(t.charges) || 0, u = Number(t.units) || 0, p = Number(t.price) || 0;
-  if (u > 0 && p > 0 && (t.kind === 'buy' || t.kind === 'sell')) return Math.floor(u * p * 100 + 1e-6) / 100;
   if (ch > 0 && t.kind === 'buy') return Math.round((amt - ch) * 100) / 100;
   if (ch > 0 && t.kind === 'sell') return Math.round((amt + ch) * 100) / 100;
+  if (u > 0 && p > 0 && (t.kind === 'buy' || t.kind === 'sell')) return Math.round(u * p * 100) / 100;
   return amt;
 }
