@@ -52,7 +52,7 @@ export function activity(n = 5) {
     ic: icon(t.type === 'Income' ? 'down' : t.type === 'Transfer' ? 'swap' : 'up', 'icon-svg i16'), tone: t.type === 'Income' ? 'pos' : t.type === 'Expense' ? 'neg' : 'muted', amt: amt(t.amount, t.type === 'Income' ? '+' : t.type === 'Expense' ? '−' : ''), attr: `data-tx="${t.id}"` });
   for (const tr of S.all('Trades')) { if (tr.note === 'Opening position' || tr.tx_id) continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
     const k = { buy: a.asset_type === 'Loan Given' ? 'Lent more' : 'Bought', sell: 'Sold', repay: 'Repayment received', dividend: 'Dividend' }[tr.kind] || tr.kind;
-    ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 4 })} units` : 'Trade',
+    ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 8 })} units` : 'Trade',
       ic: icon(tr.kind === 'buy' ? 'trend' : 'down', 'icon-svg i16'), tone: tr.kind === 'buy' ? 'blue' : 'pos', amt: amt(tr.amount), attr: `data-asset="${a.id}"` }); }
   for (const a of S.all('Assets')) ev.push({ date: (a.created_at || a.bought_on || '').slice(0, 10), at: a.created_at || '', title: `Added ${a.name}`, kind: a.asset_type || 'Asset',
     ic: icon('plus', 'icon-svg i16'), tone: 'blue', amt: amt(C.assetValue(a)), attr: `data-asset="${a.id}"` });

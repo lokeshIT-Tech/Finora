@@ -151,7 +151,7 @@ async function startDemo() {
 /** After data loads: keep SIP-plan SIPs in Recurring, place due SIP orders and fill those whose NAV / price is out, then refresh prices. */
 async function afterLoad() { await runOrders(); PX.refreshAll().catch(() => {}); }
 async function runOrders() {
-  try { SE.syncPlans(); const r = await SE.run(); if (r.filled) toast(`${r.filled} order${r.filled === 1 ? '' : 's'} filled at the published NAV / price`); } catch (e) { console.warn('orders', e); }
+  try { SE.syncPlans(); const r = await SE.run(); if (r.filled) toast(`${r.filled} order${r.filled === 1 ? '' : 's'} filled at the published NAV / price`); SE.repairNavs().catch(() => {}); } catch (e) { console.warn('orders', e); }
 }
 function autoReconnect() {
   if (!google.currentUser() || !navigator.onLine || document.querySelector('.sheet-wrap')) return false;

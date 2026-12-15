@@ -10,13 +10,17 @@ export function inr(n, { sign = false, full = false } = {}) {
   n = Number(n) || 0;
   const neg = n < 0, a = Math.abs(n);
   let s;
-  if (full) s = a.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  if (full) s = a.toLocaleString('en-IN', { maximumFractionDigits: 2 });   // exact amount, paise included (₹750.04)
   else if (a >= 1e7) s = trim((a / 1e7).toFixed(2)) + ' Cr';
   else if (a >= 1e5) s = trim((a / 1e5).toFixed(2)) + 'L';
   else if (a >= 1e3) s = trim((a / 1e3).toFixed(1)) + 'K';
-  else s = a.toFixed(0);
+  else s = trim(a.toFixed(2));   // under ₹1,000 keep paise: ₹0.1 gain, ₹274.56
   return (neg ? '−' : sign ? '+' : '') + '₹' + s;
 }
+/** A number with Indian grouping and between `min` and `max` decimals: nothing is rounded beyond what the source gives. */
+export const fmtNum = (v, min = 0, max = 4) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: min, maximumFractionDigits: max });
+/** Units / shares: every decimal that matters (0.020180207 shares, 2.732 fund units). */
+export const fmtUnits = v => fmtNum(v, 0, 9);
 export const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
 export function niceDate(iso) {
   if (!iso) return '';

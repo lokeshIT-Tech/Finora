@@ -259,7 +259,7 @@ export function rebuildFromTrades(assetId, target) {
     const invT = (() => { let u = 0, i = 0; for (const t of list) { const q = Number(t.units) || 0; if (t.kind === 'buy') { u += q; i += q * Number(t.price); } else if (u > 0) { i -= q * i / u; u -= q; } } return i; })();
     let p0 = Math.max(0, (Number(target.invested) || 0) - invT) / gap; if (!(p0 > 0) || p0 > 50 * (Number(target.avg_price) || list[0].price)) p0 = Number(target.avg_price) || list[0].price;
     const d0 = new Date(list[0].date); d0.setDate(d0.getDate() - 1);
-    S.add('Trades', { asset_id: assetId, date: d0.toISOString().slice(0, 10), kind: 'buy', units: Math.round(gap * 1e4) / 1e4, price: p0, amount: Math.round(gap * p0 * 100) / 100, account_id: '', note: 'Opening position' });
+    S.add('Trades', { asset_id: assetId, date: d0.toISOString().slice(0, 10), kind: 'buy', units: Math.round(gap * 1e8) / 1e8, price: p0, amount: Math.round(gap * p0 * 100) / 100, account_id: '', note: 'Opening position' });
     list.unshift({ kind: 'buy', units: gap, price: p0 });
   }
   for (const t of list) {
@@ -271,7 +271,7 @@ export function rebuildFromTrades(assetId, target) {
   const divs = S.all('Trades').filter(t => t.asset_id === assetId && t.kind === 'dividend').reduce((s2, t) => s2 + (Number(t.amount) || 0), 0);
   const px = Number(a.last_price) || (Number(a.units) ? Number(a.current_value) / Number(a.units) : 0) || list.at(-1)?.price || 0;
   const first = list.find(t => t.date)?.date;
-  S.update('Assets', assetId, { units: Math.round(units * 1e4) / 1e4, invested: Math.round(inv * 100) / 100, avg_price: units ? inv / units : 0, current_value: Math.round(units * px * 100) / 100,
+  S.update('Assets', assetId, { units: Math.round(units * 1e8) / 1e8, invested: Math.round(inv * 100) / 100, avg_price: units ? inv / units : 0, current_value: Math.round(units * px * 100) / 100,
     realized_gain: Math.round((real + divs) * 100) / 100, status: units > 1e-6 ? 'active' : 'closed', ...(first && (!a.bought_on || first < a.bought_on) ? { bought_on: first } : {}) });
 }
 
@@ -488,7 +488,7 @@ function previewHtml(P) {
       <p class="small muted" data-sum style="margin:.25rem 0 .75rem">${P.rows.length} holdings found · ${on - upd} new${upd ? ` · ${upd} will update existing` : ''}. Untick any you don't want.</p>
       <div class="imp-table"><div class="imp-row head"><input type="checkbox" data-all ${on === P.rows.length ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Units</span><span>Value</span></div>
       ${P.rows.map((r, i) => `<label class="imp-row"><input type="checkbox" data-row="${i}" ${r._on ? 'checked' : ''}><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(r.name)}</span><span class="xs muted">${esc(r.asset_type)}${r._dupe ? ' · <b class="amber">already in Finora — skipped</b>' : ''}${r._dupe ? ' · <b style="color:var(--amber)">already in Finora — skipped</b>' : ''}${r._match ? ' · <b style="color:var(--amber)">updates existing</b>' : ''}</span></span>
-        <span class="small">${r.units ? Number(r.units).toLocaleString('en-IN', { maximumFractionDigits: 3 }) : '-'}</span><span class="small"><b>${inr(r.current_value)}</b><span class="xs muted" style="display:block">inv ${inr(r.invested)}</span></span></label>`).join('')}</div>
+        <span class="small">${r.units ? Number(r.units).toLocaleString('en-IN', { maximumFractionDigits: 8 }) : '-'}</span><span class="small"><b>${inr(r.current_value)}</b><span class="xs muted" style="display:block">inv ${inr(r.invested)}</span></span></label>`).join('')}</div>
       <div class="row gap" style="margin-top:.875rem"><button class="btn ghost grow" data-cancel>Cancel</button><button class="btn grow" data-import ${on ? '' : 'disabled'}>Import ${on} holding${on === 1 ? '' : 's'}</button></div></section>`;
   }
   const dup = P.rows.filter(r => r._dup).length, inc = P.rows.filter(r => r._on && r.type === 'Income').reduce((s, r) => s + r.amount, 0), exp = P.rows.filter(r => r._on && r.type === 'Expense').reduce((s, r) => s + r.amount, 0);

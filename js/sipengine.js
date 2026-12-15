@@ -93,16 +93,16 @@ export function fill(o, px) {
     if (!(q.units > 0)) return null;
     if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
     const nu = units0 + q.units, ni = inv + q.cost * fx;
-    S.update('Assets', a.id, { units: Math.round(nu * 1e4) / 1e4, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
+    S.update('Assets', a.id, { units: Math.round(nu * 1e8) / 1e8, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
       ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
-    t = { units: q.units, price: q.cost / q.units, amount: q.cost };
+    t = { units: q.units, price: px.price, amount: q.cost };   // the NAV / price you actually got (AMFI, exchange), exactly as published
   } else {
     const su = Math.min(q.units, units0); if (!(su > 0)) return null;
     const net = q.net * su / q.units, gain = net * fx - su * avg, nu = units0 - su;
     if (o.account_id) tx_id = cash(o, a, net * fx, `Sell · ${a.name}`);
-    S.update('Assets', a.id, { units: Math.round(nu * 1e4) / 1e4, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
+    S.update('Assets', a.id, { units: Math.round(nu * 1e8) / 1e8, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
       current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)), realized_gain: r2((Number(a.realized_gain) || 0) + gain), status: nu > 0.0001 ? 'active' : 'closed', ...mark });
-    t = { units: su, price: net / su, amount: r2(net), cost: r2(su * avg), gain: r2(gain) };
+    t = { units: su, price: px.price, amount: r2(net), cost: r2(su * avg), gain: r2(gain) };
   }
   const trade = S.add('Trades', { asset_id: a.id, date: o.date, kind: o.kind, account_id: o.account_id || '', note: o.note || (isSipLike(o) ? 'SIP' : ''),
     tx_id, fx_rate: fx !== 1 ? fx : '', charges: q.charges || '', nav_date: px.date, ...t });
@@ -157,6 +157,19 @@ function manualInvestments() {
   return out;
 }
 /** This SIP period was already paid with "Record payment"? Then the automatic instalment is skipped (no double debit). */
+/** Older fills saved "amount ÷ rounded units" as the NAV (₹274.52 for a 274.5596 NAV). Put back the NAV actually published
+ *  for that day, and the stamp duty, without touching units or amounts. Runs once per trade. */
+export async function repairNavs() {
+  const bad = S.all('Trades').filter(t => t.kind === 'buy' || t.kind === 'sell').filter(t => { const a = S.get('Assets', t.asset_id), q = Number(t.units), amt = Number(t.amount);
+    return a && isFund(a) && t.nav_date && q > 0 && amt > 0 && Math.abs(Number(t.price) - amt / q) < 1e-6 && !t.nav_fixed; });
+  let n = 0;
+  for (const t of bad.slice(0, 40)) { const a = S.get('Assets', t.asset_id);
+    try { const r = await PX.navOn(codeOf(a), t.nav_date); if (!(r?.nav > 0)) continue;
+      const stamp = t.kind === 'buy' ? CH.charges(a, 'buy', Number(t.amount)).total : Number(t.charges) || 0;
+      S.update('Trades', t.id, { price: r.nav, charges: t.charges !== '' && t.charges != null ? t.charges : stamp, nav_fixed: true }); n++; } catch { }
+  }
+  return n;
+}
 export function paidByHand(r, date) {
   const p = planOf(r); if (!p) return false;
   const [from, to] = periodOf(r, date);
