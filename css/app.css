@@ -1400,3 +1400,7 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .calc-form > .xf { grid-column: 1 / -1; width: 100%; }
 .xf-row input[type=date] { min-width: 0; width: 100%; display: block; }
 .xf-row input[type=date]::-webkit-calendar-picker-indicator { margin-left: .125rem; padding: 0; }
+.xf-head, .xf-row { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 2rem; gap: .375rem; padding-inline: .5rem; }
+.xf-row input[type=date] { padding-inline: .375rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.xf-row input[type=date]::-webkit-calendar-picker-indicator { width: .875rem; height: .875rem; margin: 0; opacity: .6; }
+.xf-sg { width: 1.75rem; } .xf-rm { width: 2rem; height: 2rem; }
