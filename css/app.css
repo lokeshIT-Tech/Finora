@@ -1503,3 +1503,4 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .dd-box .dd-h { touch-action: none; }
 .lr-n { display: flex; flex-direction: column; align-items: flex-start; gap: .1875rem; min-width: 0; padding: .125rem 0; }
 .lr-n .truncate { max-width: 100%; }
+.tpl-ex { margin: 0; padding: .5rem .625rem; border-radius: 6px; background: var(--soft); font-size: .6875rem; line-height: 1.5; white-space: pre; overflow-x: auto; }

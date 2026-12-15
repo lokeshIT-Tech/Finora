@@ -74,12 +74,7 @@ const TR_COLS = [['date', 'Trade or NAV date, e.g. 2025-02-13'], ['type', 'Buy, 
   ['units', 'Units or shares, all decimals kept (0.047593352)'], ['price', 'Price or NAV per unit, all decimals kept (274.5596)'], ['amount', 'Total paid (buy) or received (sell), charges included. Optional if units and price are there'],
   ['charges', 'Optional. Brokerage, STT, stamp duty, GST. Worked out from amount − units × price when empty'], ['currency', 'INR, USD… (default INR)'], ['fx_rate', 'For foreign trades: ₹ per 1 unit of the currency that day. Empty = market rate that day'],
   ['account', 'Optional. Which of your accounts the trade was paid from, by name. It labels the trade; no bank entry is added, so past balances stay as they are'], ['notes', 'Optional']];
-const TR_TEMPLATE = 'date,type,name,ticker,asset_class,asset_type,units,price,amount,charges,currency,fx_rate,account,notes\n'
-  + '2024-10-29,Buy,ICICI Prudential Nifty 50 Index Fund - Direct Growth,AMFI:120620,Equity,Equity Mutual Fund,1.976,253.0777,499.98,0.02,INR,,HDFC Savings,SIP\n'
-  + '2025-02-13,Buy,Nippon India ETF Gold BeES,NSE:GOLDBEES,Commodities,Digital (ETF / SGB / MF),7,72.04,504.31,0.03,INR,,,\n'
-  + '2025-06-10,Sell,Nippon India ETF Gold BeES,NSE:GOLDBEES,Commodities,Digital (ETF / SGB / MF),2,95.5,190.8,0.2,INR,,,\n'
-  + '2025-08-18,Buy,Invesco NASDAQ 100 ETF,QQQM,Equity,ETF,0.047593352,237.218,11.29,0,USD,88.75,,\n'
-  + '2025-09-20,Dividend,Invesco NASDAQ 100 ETF,QQQM,Equity,ETF,,,0.03,,USD,89.1,,\n';
+const TR_TEMPLATE = 'date,type,name,ticker,asset_class,asset_type,units,price,amount,charges,currency,fx_rate,account,notes\n';
 const guide = g => { const [steps, tip] = Array.isArray(g) ? g : [g.split(' → '), '']; return `<ol class="guide">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>${tip ? `<p class="xs muted" style="margin:.375rem 0 0">${esc(tip)}</p>` : ''}`; };
 // ── File reading ────────────────────────────────────────────────────
 export function parseCsv(text) {
@@ -373,11 +368,15 @@ export async function render(root) {
         <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(bk)}?</summary>${guide(what === 't' ? (TRADEBOOKS[bk] || TRADEBOOK) : BROKERS[bk])}</details></section>`
       : what === 't' ? `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per buy, sell or dividend. Each holding is rebuilt from its rows: units, average price, invested and realised gain.</span>
           <button class="btn ghost small" data-tpltr>${icon('download', 'icon-svg i14')} Transactions template</button></div>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${TR_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${TR_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul><p class="xs muted" style="margin:.5rem 0 .25rem">Example rows (the template itself is empty):</p><pre class="tpl-ex">2024-10-29,Buy,ICICI Prudential Nifty 50 Index Fund - Direct Growth,AMFI:120620,Equity,Equity Mutual Fund,1.976,253.0777,499.98,0.02,INR,,HDFC Savings,SIP
+2025-06-10,Sell,Nippon India ETF Gold BeES,NSE:GOLDBEES,Commodities,ETF,2,95.5,190.8,0.2,INR,,,
+2025-09-20,Dividend,Invesco NASDAQ 100 ETF,QQQM,Equity,ETF,,,0.03,,USD,89.1,,</pre></details>
           <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 5,000 rows')}</div></section>`
       : `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per holding with what you have today. Works for any class: stocks, funds, gold, FD, EPF / PPF / NPS…</span>
           <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Holdings template</button></div>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${H_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${H_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul><p class="xs muted" style="margin:.5rem 0 .25rem">Example rows (the template itself is empty):</p><pre class="tpl-ex">HDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,
+SBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,
+Gold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K</pre></details>
           <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 500 rows')}</div></section>`}`;
   } else {
     body = `<div style="margin:0 0 1rem">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
@@ -415,9 +414,9 @@ export async function render(root) {
     if (d.mk) { ui.market = d.mk; return go(); }
     if (d.up) { ui.update = d.up === '1'; return go(); }
     if (d.tm) { ui.tMode = d.tm; return go(); }
-    if ('tpl' in d) return download('Finora holdings template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\nHDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,\nParag Parikh Flexi Cap Fund - Direct Growth,Equity,Equity Mutual Fund,250.5,62.4,15631,19200,INR,2023-06-01,,,\nSBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,\nGold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K\nPPF,Debt,PPF,,,250000,312000,INR,2019-04-01,7.1,2034-03-31,\n');
+    if ('tpl' in d) return download('Finora holdings template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\n');
     if ('tpltr' in d) return download('Finora transactions template.csv', TR_TEMPLATE);
-    if ('tpltx' in d) return download('finora-income-expenses-template.csv', 'date,type,category,description,amount,account,tags,notes\n2026-12-01,Income,Salary,December salary,85000,HDFC Savings,,\n2026-12-02,Expense,Groceries,Big Basket,2350,HDFC Savings,,\n2026-12-03,Transfer,,To wallet,1000,HDFC Savings,,\n');
+    if ('tpltx' in d) return download('Finora income and expenses template.csv', 'date,type,category,description,amount,account,tags,notes\n');
     if ('cancel' in d) { ui.preview = null; return go(); }
     if ('all' in d) { const on = !ui.preview.rows.every(r => r._on); ui.preview.rows.forEach(r => (r._on = on)); return go(); }
     if ('import' in d) { if (t.disabled) return; return doImport(go); }
