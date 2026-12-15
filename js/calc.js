@@ -447,3 +447,12 @@ export function setEmergency(id, on) {
     if (row && efOn(row.emergency_fund) !== on) S.update(tab, id, { emergency_fund: on });
   });
 }
+
+// ── Target vs actual colours ────────────────────────────────────────
+/** How far off target counts as fine (green), drifting (amber) and needing a rebalance (red). Both in fractions; amber > green always. */
+export function gapBands() {
+  const g = Math.max(0.001, (Number(S.setting('rebalance_threshold')) || 5) / 100);
+  let a = (Number(S.setting('rebalance_red')) || 0) / 100; if (!(a > g)) a = g * 2;
+  return { g, a };
+}
+export const gapTone = gap => { const { g, a } = gapBands(), x = Math.abs(gap); return x <= g + 1e-9 ? 'g' : x <= a + 1e-9 ? 'a' : 'r'; };

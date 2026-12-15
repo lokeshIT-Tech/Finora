@@ -1019,45 +1019,94 @@ function liveLink(el, f, typeSel, a) {
   linked.addEventListener('click', e => { if (e.target.closest('[data-unlink]')) { f.ticker.value = ''; f.last_price.value = ''; f.price_at.value = ''; showLinked(); q.focus(); } });
 }
 
-/** Custom order: drag classes and the holdings inside them (handle on the right, mouse or touch). Saved per profile; Sort switches to it. */
+/** Custom order: two tabs, Classes and Holdings. Press and hold a row (or grab ⠿ with a mouse), it lifts, and the others slide
+ *  out of its way as you move; let go to drop it. A quick swipe still scrolls the list. Saved per profile; Sort switches to it. */
 function orderSheet(active, el) {
   const o = order(), cats = [...new Set(active.map(a => a.category))].sort((x, y) => clsRank(x) - clsRank(y));
   const byPos = (x, y) => (o.ids.has(x.id) ? o.ids.get(x.id) : 1e6 - C.assetValue(x) / 1e12) - (o.ids.has(y.id) ? o.ids.get(y.id) : 1e6 - C.assetValue(y) / 1e12);
-  const grip = `<span class="dd-h" aria-hidden="true"><svg class="icon-svg i16" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>`;
+  const grip = `<span class="dd-h" aria-hidden="true"><svg class="icon-svg i16" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></span>`;
+  const mv = n => `<button type="button" class="dd-mv" data-mv="-1" aria-label="Move ${esc(n)} up">${icon('up', 'icon-svg i14')}</button><button type="button" class="dd-mv" data-mv="1" aria-label="Move ${esc(n)} down">${icon('down', 'icon-svg i14')}</button>`;
+  const tot = c => active.filter(a => a.category === c).reduce((x, a) => x + C.assetValue(a), 0);
+  let tab = 'cls';
   sheet('Custom order', `<div class="dd">
-    <p class="hint" style="margin:0 0 .875rem">Drag <b>⠿</b> to move a class or a holding. Use the arrows if you prefer taps. To change a holding's class, edit it.</p>
-    <div class="dd-list">${cats.map(c => { const xs = active.filter(a => a.category === c).sort(byPos);
-      return `<section class="dd-grp" data-c="${esc(c)}"><div class="dd-gh"><span class="sq" style="background:${CLASS_COLORS[c] || '#999'}"></span><b class="grow">${esc(c)}</b><span class="xs muted">${xs.length}</span>
-        <button type="button" class="dd-mv" data-mv="-1" aria-label="Move ${esc(c)} up">${icon('up', 'icon-svg i14')}</button><button type="button" class="dd-mv" data-mv="1" aria-label="Move ${esc(c)} down">${icon('down', 'icon-svg i14')}</button>${grip}</div>
-        <div class="dd-body">${xs.map(a => `<div class="dd-item" data-id="${a.id}"><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(a.name)}</span><span class="xs muted">${esc(a.asset_type)} · ${inr(C.assetValue(a))}</span></span>
-          <button type="button" class="dd-mv" data-mv="-1" aria-label="Move ${esc(a.name)} up">${icon('up', 'icon-svg i14')}</button><button type="button" class="dd-mv" data-mv="1" aria-label="Move ${esc(a.name)} down">${icon('down', 'icon-svg i14')}</button>${grip}</div>`).join('')}</div></section>`; }).join('')}</div>
+    <div class="wseg dd-tabs"><button type="button" data-ddtab="cls" class="on">Classes</button><button type="button" data-ddtab="items">Holdings</button></div>
+    <p class="hint dd-tip">Press and hold a row, then move it up or down. ${matchMedia('(pointer: fine)').matches ? 'With a mouse, drag ⠿ or use the arrows.' : ''}</p>
+    <div class="dd-pane" data-pane="cls"><div class="dd-box dd-cls">${cats.map(c => `<div class="dd-item dd-crow" data-c="${esc(c)}"><span class="dd-dot" style="background:${CLASS_COLORS[c] || '#999'}"></span>
+        <span class="grow" style="min-width:0"><b>${esc(c)}</b><span class="xs muted">${active.filter(a => a.category === c).length} holding${active.filter(a => a.category === c).length === 1 ? "" : "s"} · ${inr(tot(c))}</span></span>${mv(c)}${grip}</div>`).join('')}</div></div>
+    <div class="dd-pane" data-pane="items" hidden>${cats.map(c => { const xs = active.filter(a => a.category === c).sort(byPos);
+      return `<p class="pk-h"><span class="dd-dot" style="background:${CLASS_COLORS[c] || '#999'}"></span>${esc(c)}</p><div class="dd-box" data-c="${esc(c)}">${xs.map(a => `<div class="dd-item" data-id="${a.id}"><span class="grow" style="min-width:0"><b class="truncate">${esc(a.name)}</b><span class="xs muted">${esc(a.asset_type)} · ${inr(C.assetValue(a))}</span></span>${mv(a.name)}${grip}</div>`).join('')}</div>`; }).join('')}</div>
     <div class="pk-foot"><button type="button" class="btn ghost" data-ddreset>Reset</button><button type="button" class="btn grow" data-ddsave>Save order</button></div></div>`, { onMount(m, close) {
-    const list = m.querySelector('.dd-list'), scroller = m.closest('.sheet')?.querySelector('.sheet-body') || m;
-    m.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return;
-      const it = b.closest('.dd-item') || b.closest('.dd-grp'), dir = Number(b.dataset.mv), sib = dir < 0 ? it.previousElementSibling : it.nextElementSibling;
-      if (sib) { dir < 0 ? sib.before(it) : sib.after(it); it.classList.add('dd-flash'); setTimeout(() => it.classList.remove('dd-flash'), 350); b.focus(); } });
-    // Drag: the real row moves through the list as you drag, so it works inside the sliding sheet on phones and with a mouse.
-    list.addEventListener('pointerdown', e => {
-      const h = e.target.closest('.dd-h'); if (!h || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      const grpDrag = !!h.closest('.dd-gh'), it = grpDrag ? h.closest('.dd-grp') : h.closest('.dd-item'), box = grpDrag ? list : it.parentElement;
-      e.preventDefault(); it.classList.add('dd-on'); list.classList.add(grpDrag ? 'dd-grpmode' : 'dd-itemmode');   // listeners on window: moving the row in the list would drop pointer capture
-      let lastY = e.clientY, raf = 0;
-      const place = y => { for (const c of box.children) { if (c === it) continue; const r = c.getBoundingClientRect();
-          if (y < r.top + r.height / 2) { if (c.previousElementSibling !== it) c.before(it); return; } }
-        if (box.lastElementChild !== it) box.append(it); };
-      const tick = () => { const r = scroller.getBoundingClientRect(), edge = 56;
-        const v = lastY < r.top + edge ? -(r.top + edge - lastY) / 4 : lastY > r.bottom - edge ? (lastY - (r.bottom - edge)) / 4 : 0;
-        if (v) { scroller.scrollTop += v; place(lastY); } raf = requestAnimationFrame(tick); };
-      raf = requestAnimationFrame(tick);
-      const id = e.pointerId, move = ev => { if (ev.pointerId !== id) return; ev.preventDefault(); lastY = ev.clientY; place(ev.clientY); };
-      const up = ev => { if (ev.pointerId !== id) return; cancelAnimationFrame(raf); it.classList.remove('dd-on'); list.classList.remove('dd-grpmode', 'dd-itemmode');
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
-      window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    const scroller = m.closest('.sheet')?.querySelector('.sheet-body') || m;
+    m.addEventListener('click', e => {
+      const t = e.target.closest('[data-ddtab]'); if (t) { tab = t.dataset.ddtab; m.querySelectorAll('[data-ddtab]').forEach(b => b.classList.toggle('on', b === t)); m.querySelectorAll('.dd-pane').forEach(p => p.hidden = p.dataset.pane !== tab); return; }
+      const b = e.target.closest('[data-mv]'); if (!b) return;
+      const it = b.closest('.dd-item'), dir = Number(b.dataset.mv), sib = dir < 0 ? it.previousElementSibling : it.nextElementSibling;
+      if (sib) { const r0 = it.getBoundingClientRect().top; dir < 0 ? sib.before(it) : sib.after(it); slideFrom(it, r0); slideFrom(sib, sib.getBoundingClientRect().top + (dir < 0 ? -1 : 1) * it.offsetHeight); b.focus(); }
     });
+    sortable(m, scroller);
     m.querySelector('[data-ddsave]').onclick = () => {
-      const keep = (o0 => (o0.ids || []).filter(id => !active.some(a => a.id === id)))(S.settingJSON('asset_order', {}));   // closed holdings keep their place
-      S.setSetting('asset_order', JSON.stringify({ cls: [...list.querySelectorAll('.dd-grp')].map(g => g.dataset.c), ids: [...[...list.querySelectorAll('.dd-item')].map(x => x.dataset.id), ...keep] }));
+      const keep = (S.settingJSON('asset_order', {}).ids || []).filter(id => !active.some(a => a.id === id));   // closed holdings keep their place
+      const clsOrder = [...m.querySelectorAll('.dd-crow')].map(x => x.dataset.c), ids = clsOrder.flatMap(c => [...m.querySelectorAll(`.dd-box[data-c="${CSS.escape(c)}"] .dd-item`)].map(x => x.dataset.id));
+      S.setSetting('asset_order', JSON.stringify({ cls: clsOrder, ids: [...ids, ...keep] }));
       state.sort = 'custom'; localStorage.setItem('mm_asort', 'custom'); close(); toast('Custom order saved'); renderAssets(el); };
     m.querySelector('[data-ddreset]').onclick = () => { S.setSetting('asset_order', ''); state.sort = 'value-d'; localStorage.setItem('mm_asort', 'value-d'); close(); toast('Back to value order'); renderAssets(el); };
   } });
+}
+/** Animate a row from where it was (top px) to where it is now. */
+function slideFrom(x, top0) { const d = top0 - x.getBoundingClientRect().top; if (!d) return; x.style.transition = 'none'; x.style.transform = `translateY(${d}px)`; x.offsetHeight; x.style.transition = 'transform .18s ease'; x.style.transform = ''; setTimeout(() => { x.style.transition = ''; }, 200); }
+/** Drag to reorder inside each .dd-box. Touch: hold ~0.3 s to pick up (a quick swipe scrolls). Mouse: drag ⠿ straight away. */
+function sortable(root, scroller) {
+  let drag = null, timer = 0, start = null;
+  const begin = (it, y) => {
+    const box = it.parentElement, kids = [...box.children], i0 = kids.indexOf(it), rs = kids.map(k => k.getBoundingClientRect());
+    const gap = kids.length > 1 ? (i0 < kids.length - 1 ? rs[i0 + 1].top - rs[i0].bottom : rs[i0].top - rs[i0 - 1].bottom) : 0;
+    drag = { it, box, kids, i0, to: i0, rs, h: rs[i0].height + Math.max(0, gap), y0: y, s0: scroller.scrollTop, y, raf: 0 };
+    it.classList.add('dd-lift'); root.classList.add('dd-dragging'); kids.forEach(k => k !== it && k.classList.add('dd-shift'));
+    navigator.vibrate?.(12);
+    const tick = () => { if (!drag) return; const r = scroller.getBoundingClientRect(), edge = 64;
+      const v = drag.y < r.top + edge ? -Math.ceil((r.top + edge - drag.y) / 6) : drag.y > r.bottom - edge ? Math.ceil((drag.y - (r.bottom - edge)) / 6) : 0;
+      if (v) { scroller.scrollTop += v; move(drag.y); } drag.raf = requestAnimationFrame(tick); };
+    drag.raf = requestAnimationFrame(tick);
+  };
+  const move = y => {
+    const d = drag; d.y = y; const dy = y - d.y0 + (scroller.scrollTop - d.s0);
+    const lo = d.rs[0].top - d.rs[d.i0].top - 12, hi = d.rs.at(-1).bottom - d.rs[d.i0].bottom + 12;   // stay inside its own list
+    const cy = Math.max(lo, Math.min(hi, dy));
+    d.it.style.transform = `translateY(${cy}px) scale(1.02)`;
+    const mid = d.rs[d.i0].top + d.rs[d.i0].height / 2 + cy, m = j => d.rs[j].top + d.rs[j].height / 2; let to = d.i0;
+    for (let j = d.i0 + 1; j < d.rs.length; j++) if (mid > m(j)) to = j;
+    if (to === d.i0) for (let j = 0; j < d.i0; j++) if (mid < m(j)) { to = j; break; }
+    d.to = to;
+    d.kids.forEach((k, j) => { if (k === d.it) return; k.style.transform = j > d.i0 && j <= to ? `translateY(${-d.h}px)` : j < d.i0 && j >= to ? `translateY(${d.h}px)` : ''; });
+  };
+  const end = () => {
+    clearTimeout(timer); timer = 0; start = null; if (!drag) return;
+    const d = drag; drag = null; cancelAnimationFrame(d.raf);
+    const top0 = d.it.getBoundingClientRect().top;
+    d.kids.forEach(k => { k.classList.remove('dd-shift'); k.style.transition = 'none'; k.style.transform = ''; });
+    if (d.to !== d.i0) { const ref = d.kids[d.to]; d.to > d.i0 ? ref.after(d.it) : ref.before(d.it); }
+    d.it.classList.remove('dd-lift'); root.classList.remove('dd-dragging'); slideFrom(d.it, top0);
+    requestAnimationFrame(() => d.kids.forEach(k => { if (k !== d.it) k.style.transition = ''; }));
+  };
+  // Touch: long-press to pick up; moving first means you wanted to scroll.
+  root.addEventListener('touchstart', e => {
+    const it = e.target.closest('.dd-item'); if (!it || e.touches.length > 1 || e.target.closest('button')) return;
+    const t = e.touches[0]; start = { x: t.clientX, y: t.clientY };
+    const onHandle = !!e.target.closest('.dd-h');
+    timer = setTimeout(() => { timer = 0; begin(it, start.y); }, onHandle ? 120 : 320);
+  }, { passive: true });
+  root.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (drag) { e.preventDefault(); move(t.clientY); return; }
+    if (timer && start && Math.hypot(t.clientX - start.x, t.clientY - start.y) > 8) { clearTimeout(timer); timer = 0; }
+  }, { passive: false });
+  root.addEventListener('touchend', end); root.addEventListener('touchcancel', end);
+  root.addEventListener('contextmenu', e => { if (e.target.closest('.dd-item')) e.preventDefault(); });
+  // Mouse / pen: grab the handle.
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || e.button !== 0) return; const h = e.target.closest('.dd-h'); if (!h) return;
+    e.preventDefault(); begin(h.closest('.dd-item'), e.clientY);
+    const mm = ev => move(ev.clientY), up = () => { window.removeEventListener('pointermove', mm); window.removeEventListener('pointerup', up); end(); };
+    window.addEventListener('pointermove', mm); window.addEventListener('pointerup', up);
+  });
 }

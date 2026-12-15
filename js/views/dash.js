@@ -59,8 +59,8 @@ function alloc() {
   const t = S.settingJSON('allocation_targets', {}), rows = Object.entries(by).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   return `<section class="card">${head('Asset allocation', '#/wealth?tab=allocation&view=asset&by=class', 'Details →')}
     <div class="dash-alloc"><div class="pie-box">${pie(rows.map(([k, v]) => ({ label: k, value: v, color: CLASS_COLORS[k] || '#64748b' })), 'Asset allocation')}</div>
-    <div class="grow">${rows.map(([k, v]) => { const tg = Number(t[k]) || 0, d = v / total - tg / 100; return `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[k] || '#64748b'}"></span><span class="grow truncate">${esc(k)}</span><span class="p">${pct(v / total, 1)}</span>${tg ? `<span class="xs ${Math.abs(d) <= thr ? 'pos' : Math.abs(d) <= 2 * thr ? 'amber' : 'neg'}" style="width:3.25rem;text-align:right">${d >= 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(0)}%</span>` : ''}</div>`; }).join('')}
-      ${Object.keys(t).length ? `<p class="xs muted" style="margin:.375rem 0 0">± is how far each class is from its target: green within ${pct(thr)}, amber up to ${pct(2 * thr)}, red beyond.</p>` : ''}</div></div></section>`;
+    <div class="grow">${rows.map(([k, v]) => { const tg = Number(t[k]) || 0, d = v / total - tg / 100; return `<div class="legend-row"><span class="sq" style="background:${CLASS_COLORS[k] || '#64748b'}"></span><span class="grow truncate">${esc(k)}</span><span class="p">${pct(v / total, 1)}</span>${tg ? `<span class="xs ${({ g: 'pos', a: 'amber', r: 'neg' })[C.gapTone(d)]}" style="width:3.25rem;text-align:right">${d >= 0 ? '+' : '−'}${(Math.abs(d) * 100).toFixed(0)}%</span>` : ''}</div>`; }).join('')}
+      ${Object.keys(t).length ? `<p class="xs muted" style="margin:.375rem 0 0">± is how far each class is from its target: green within ${pct(C.gapBands().g)}, amber up to ${pct(C.gapBands().a)}, red beyond.</p>` : ''}</div></div></section>`;
 }
 function portfolios() {
   const P = PF.summary(); if (!P.rows.length) return '';

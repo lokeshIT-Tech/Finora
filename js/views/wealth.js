@@ -138,7 +138,7 @@ function assetAlloc(el) {
   const off = rows.filter(r => Math.abs(r.gap) > thr);
   const over = [...rows].sort((a, b) => b.gap - a.gap)[0], under = [...rows].sort((a, b) => a.gap - b.gap)[0];
   // Same colour either side of the target: green within your threshold, amber up to twice it, red beyond. Add / Reduce says which way.
-  const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : Math.abs(r.gap) <= 2 * thr ? 'a' : 'r';
+  const gapTone = r => C.gapTone(r.gap);
   const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
   const inCls = c => C.activeAssets().filter(a => !a.exclude_allocation && (C.classSplit(a)[c] || 0) > 0), rCls = c => R.returnOf(inCls(c));
@@ -151,10 +151,10 @@ function assetAlloc(el) {
   <section class="panel"><div class="row between" style="margin-bottom:.75rem;gap:.5rem"><h3>Current allocation</h3>${total ? `<button class="ret-pill" data-rall>${R.tag(R.returnOf(allIn)) || '<span class="xs muted">Returns</span>'}${icon('chevr', 'icon-svg i12 muted')}</button>` : ''}</div>
     ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
     ${total ? `<div class="donut-box">${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
-    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<button class="legend-row lr-tap" data-k="${esc(r.c)}" data-rc="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span>${R.tag(rCls(r.c), 'sm')}<span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span>${icon('chevr', 'icon-svg i12 muted')}</button>`).join('')}</div>
+    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<button class="legend-row lr-tap" data-k="${esc(r.c)}" data-rc="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow lr-n"><span class="truncate">${esc(r.c)}</span>${R.tag(rCls(r.c), 'sm')}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span>${icon('chevr', 'icon-svg i12 muted')}</button>`).join('')}</div>
     <p class="xs muted" style="margin:.5rem 0 0">Tap a class for its holdings and yearly return.</p></div>
-    <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
-      <p class="gap-key">Off target by: <span class="gap-pill g">under ${(thr * 100).toFixed(0)}% · fine</span><span class="gap-pill a">${(thr * 100).toFixed(0)}–${(thr * 200).toFixed(0)}% · drifting</span><span class="gap-pill r">over ${(thr * 200).toFixed(0)}% · rebalance</span></p>
+    <div class="tva"><div class="row between base" style="gap:.5rem"><h3>Target vs Actual</h3><button class="link small row" style="gap:.375rem" data-bands>${icon('pencil', 'icon-svg i12')} Colours</button></div>
+      ${gapKey()}
       ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
         <div class="row between" style="margin:.25rem 0 0 1.625rem;gap:.5rem"><span>${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></span>${r.cur > 0 && R.tag(rCls(r.c)) ? `<button class="ret-pill" data-rc="${esc(r.c)}">${R.tag(rCls(r.c), 'sm')}</button>` : ''}</div>
@@ -166,6 +166,7 @@ function assetAlloc(el) {
       <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.c)} for the biggest impact on balance.</p></div></div>` : ''}
     ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
   el.onclick = e => {
+    if (e.target.closest('[data-bands]')) return bandsSheet(() => assetAlloc(el));
     const rc = e.target.closest('[data-rc]')?.dataset.rc; if (rc) return RU.detail(rc, inCls(rc), { color: CLASS_COLORS[rc], sub: `${pct(rows.find(r => r.c === rc)?.act || 0, 1)} of your portfolio`, onDone: () => assetAlloc(el) });
     if (e.target.closest('[data-rall]')) return RU.detail('All investments', allIn, { onDone: () => assetAlloc(el) });
     const by = e.target.closest('[data-dby]'); if (by) { allocUI.by = by.dataset.dby; return assetAlloc(el); }
@@ -188,6 +189,33 @@ function assetAlloc(el) {
   } });
 }
 
+const pc = x => `${+(x * 100).toFixed(1)}%`;
+/** Legend for the ± pills: three equal columns, so it lines up on any width. */
+function gapKey() {
+  const { g, a } = C.gapBands();
+  return `<div class="gap-key"><span><i class="g"></i><b>Fine</b><em>up to ${pc(g)}</em></span><span><i class="a"></i><b>Drifting</b><em>${pc(g)} – ${pc(a)}</em></span><span><i class="r"></i><b>Rebalance</b><em>over ${pc(a)}</em></span></div>`;
+}
+/** Edit the colour bands. Amber always starts where green ends, so the ranges never overlap. */
+function bandsSheet(onDone) {
+  const { g, a } = C.gapBands();
+  sheet('Target vs actual colours', `<form class="form" id="bf">
+    <p class="hint" style="margin-top:0">How far a class or portfolio can be from its target before its ± turns amber, then red. Same rule above and below target.</p>
+    <label>Green (fine) up to, %<input name="g" type="number" min="0.5" max="50" step="0.5" inputmode="decimal" value="${+(g * 100).toFixed(1)}"></label>
+    <label>Amber (drifting) up to, %<input name="a" type="number" min="1" max="100" step="0.5" inputmode="decimal" value="${+(a * 100).toFixed(1)}"></label>
+    <div class="band-bar" aria-hidden="true"><span class="g"></span><span class="a"></span><span class="r"></span></div><div class="band-lbl xs muted"><span>0%</span><span id="b1"></span><span id="b2"></span><span>more</span></div>
+    <p class="hint" id="bmsg"></p>
+    <div class="row gap"><button type="button" class="btn ghost" data-breset>Reset (5% / 10%)</button><button class="btn grow" id="bsave">Save</button></div></form>`, { onMount(m, close) {
+    const f = m.querySelector('#bf');
+    const paint = () => { const gv = Number(f.g.value), av = Number(f.a.value), ok = gv > 0 && av > gv && av <= 100;
+      const w = Math.max(av * 1.5, 15); m.querySelector('.band-bar .g').style.flex = gv; m.querySelector('.band-bar .a').style.flex = Math.max(0, av - gv); m.querySelector('.band-bar .r').style.flex = Math.max(1, w - av);
+      m.querySelector('#b1').textContent = gv ? gv + '%' : ''; m.querySelector('#b2').textContent = av ? av + '%' : '';
+      m.querySelector('#bmsg').textContent = ok ? `Within ${gv}%: green. ${gv}–${av}%: amber. Over ${av}%: red.` : 'Amber must end above green, and both between 0 and 100%.';
+      m.querySelector('#bmsg').classList.toggle('neg', !ok); m.querySelector('#bsave').disabled = !ok; };
+    f.oninput = paint; paint();
+    m.querySelector('[data-breset]').onclick = () => { S.setSetting('rebalance_threshold', 5); S.setSetting('rebalance_red', 10); close(); toast('Colours reset'); onDone?.(); };
+    f.onsubmit = e => { e.preventDefault(); S.setSetting('rebalance_threshold', Number(f.g.value)); S.setSetting('rebalance_red', Number(f.a.value)); close(); toast('Colours updated'); onDone?.(); };
+  } });
+}
 /** Portfolio allocation — your "MY OVERALL PORTFOLIO" sheet in one card, nothing shown twice: pie (hover to focus),
  *  totals and the "target amount to be invested · time left" line, then one table with invested, current, P&L,
  *  allocation and target (± and how much to add or reduce). One Edit for everything; tap a portfolio for its own sheet. */
@@ -208,12 +236,13 @@ function portfolioAlloc(el) {
   const rAll = R.returnOf(P.rows.flatMap(r => r.items));
   const withT = rows.filter(r => r.has), tSum = withT.reduce((s, r) => s + r.t * 100, 0), off = withT.filter(r => Math.abs(r.gap) > thr);
   const over = [...withT].sort((a, b) => b.gap - a.gap)[0], under = [...withT].sort((a, b) => a.gap - b.gap)[0];
-  const tone = r => Math.abs(r.gap) <= thr ? 'g' : Math.abs(r.gap) <= 2 * thr ? 'a' : 'r';
+  const tone = r => C.gapTone(r.gap);
   const sg = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%', money = x => (x >= 0 ? '+' : '−') + inr(Math.abs(x));
   const act = r => !r.has ? '' : Math.abs(r.gap) <= 0.005 ? '<span class="xs pos">on target</span>' : r.diff > 0 ? `<span class="xs blue">add ${inr(r.diff)}</span>` : `<span class="xs amber">reduce ${inr(-r.diff)}</span>`;
   const editBtn = `<button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i14')} Edit</button>`;
   el.onclick = e => {
     if (e.target.closest('[data-pfedit]')) return portfolioEditor(() => portfolioAlloc(el));
+    if (e.target.closest('[data-bands]')) return bandsSheet(() => portfolioAlloc(el));
     if (e.target.closest('[data-retedit]')) return RU.settings(() => portfolioAlloc(el));
     if (e.target.closest('[data-rall]')) return RU.detail('All portfolios', P.rows.flatMap(r => r.items), { onDone: () => portfolioAlloc(el) });
     const pf = e.target.closest('[data-pf]')?.dataset.pf; if (pf != null) return portfolioSheet(pf, () => portfolioAlloc(el));
@@ -229,6 +258,7 @@ function portfolioAlloc(el) {
       <div data-rall class="tap"><span class="label">Returns</span><p class="val">${RU.kpi(rAll)}</p></div>
       ${gAmt ? `<div><span class="label">Target amount to be invested</span><p class="val">${inr(Math.max(0, gAmt - inv))}<small> of ${inr(gAmt)}</small></p></div>${goal.date ? `<div><span class="label">Time left</span><p class="val" style="font-size:1rem">${esc(monthsDays(goal.date))}</p></div>` : ''}`
         : '<div><span class="label">Investment target</span><p class="small muted" style="margin:.25rem 0 0">Set an amount and date in Edit</p></div>'}</div></div>
+    ${withT.length ? `<div class="row between base" style="gap:.5rem;margin-top:1rem"><span class="label">Off target</span><button class="link xs row" style="gap:.25rem" data-bands>${icon('pencil', 'icon-svg i12')} Colours</button></div>${gapKey()}` : ''}
     <div class="tbl-wrap"><table class="pfo-tbl"><thead><tr><th>Portfolio</th><th>Invested</th><th>Current</th><th>P&amp;L</th><th>Return</th><th>Allocation</th>${withT.length ? '<th>Target</th><th>±</th>' : ''}</tr></thead><tbody>
       ${rows.map(r => `<tr data-pf="${esc(r.id)}" class="tap"><td><span class="sq" style="background:${r.color}"></span> ${esc(r.name)} <span class="xs muted">${r.items.length}</span></td><td>${inr(r.inv)}</td><td>${inr(r.val)}</td>
         <td class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)}<span class="xs" style="display:block">${r.inv ? pct(r.pl / r.inv, 1) : '—'}</span></td><td>${R.tag(r.ret, 'sm') || '<span class="muted">—</span>'}</td><td>${pct(r.act, 1)}</td>

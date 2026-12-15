@@ -62,6 +62,12 @@ const DEF_CLASS = { 'Stocks & Equity': ['Equity', 'Direct Stock'], 'Equity Funds
   Crypto: ['Crypto', 'Crypto Token'], 'Employer Stock': ['Equity', 'ESOP / RSU'], SSY: ['Debt', 'SSY'], 'Arbitrage Funds': ['Equity', 'Arbitrage Fund'], Commodities: ['Commodities', 'Digital (ETF / SGB / MF)'],
   ULIP: ['Equity', 'ULIP'], 'Moneyback Insurance': ['Debt', 'Moneyback'], 'Endowment Plans': ['Debt', 'Endowment'], Other: ['Other', 'Other'] };
 
+// Standard holdings template: one row per holding as it stands today.
+const H_COLS = [['name', 'Holding name, e.g. Parag Parikh Flexi Cap Fund - Direct Growth'], ['asset_class', 'Optional. Equity, Debt, Real Estate, Commodities, Cash & Savings, Crypto, Alternatives or Other. Guessed from the name if empty'],
+  ['asset_type', 'Optional, e.g. Direct Stock, Equity Mutual Fund, ETF, Bank FD, PPF, Property'], ['units', 'Units or shares, all decimals kept. Empty for FDs, property and the like'],
+  ['avg_price', 'Your average buy price per unit'], ['invested', 'Total you put in. Worked out from units × avg_price if empty'], ['current_value', 'What it is worth today. Live prices replace it for linked stocks and funds'],
+  ['currency', 'INR, USD… (default INR)'], ['bought_on', 'Purchase date, e.g. 2023-06-01. Needed for XIRR / CAGR'], ['interest_rate', 'For FDs, bonds, PPF: yearly rate in %'],
+  ['maturity_date', 'For FDs and bonds'], ['notes', 'Optional']];
 // Standard transactions template: one row per buy / sell / dividend. Amount is what left (buy) or reached (sell) your account, charges included.
 const TR_COLS = [['date', 'Trade or NAV date, e.g. 2025-02-13'], ['type', 'Buy, Sell or Dividend'], ['name', 'Holding name. Rows with the same name (or ticker) make one holding'],
   ['ticker', 'Optional. NSE symbol (GOLDBEES), AMFI:scheme code (AMFI:122639) or US ticker (VOO) for live prices'], ['asset_class / asset_type', 'Optional, e.g. Equity / Equity Mutual Fund. Guessed from the name if empty'],
@@ -354,7 +360,7 @@ export async function render(root) {
       <div class="imp-opts">${opt('what', 'h', what === 'h', lucide('layout-grid', 'icon-svg i16'), 'Holdings', 'What you own today: units, value, price')}
         ${opt('what', 't', what === 't', icon('repeat', 'icon-svg i16'), 'Transactions', 'Every buy, sell and dividend, for XIRR and history')}</div>
       <p class="imp-step"><span>2</span>From where?</p>
-      <div class="imp-opts">${opt('src', 'broker', src === 'broker', tile(bk), 'Your broker\'s file', what === 't' ? 'Tradebook or transaction report: Zerodha, Groww, INDmoney…' : 'Holdings statement: Zerodha, Groww, INDmoney…')}
+      <div class="imp-opts">${opt('src', 'broker', src === 'broker', lucide('landmark', 'icon-svg i16'), 'Your broker\'s file', what === 't' ? 'Tradebook or transaction report: Zerodha, Groww, INDmoney…' : 'Holdings statement: Zerodha, Groww, INDmoney…')}
         ${opt('src', 'std', src === 'std', icon('sheet', 'icon-svg i16'), 'Finora template', 'Our CSV with one row per ' + (what === 't' ? 'trade' : 'holding') + ': fill it from any sheet')}</div>
       <p class="imp-step"><span>3</span>If it's already in Finora</p>
       ${seg([['1', 'Update by Name'], ['0', 'Add as new']], ui.update ? '1' : '0', 'up', 'imp-up')}
@@ -366,13 +372,13 @@ export async function render(root) {
         <p class="xs muted" style="margin:.75rem 0 0">${what === 't' ? 'We read the date, buy/sell, quantity and price (or NAV) columns, so any broker\'s trade report works.' : 'We work out the columns from the file, so most brokers and platforms work.'}</p>
         <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(bk)}?</summary>${guide(what === 't' ? (TRADEBOOKS[bk] || TRADEBOOK) : BROKERS[bk])}</details></section>`
       : what === 't' ? `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per buy, sell or dividend. Each holding is rebuilt from its rows: units, average price, invested and realised gain.</span>
-          <button class="btn ghost small" data-tpltr>${icon('download', 'icon-svg i14')} Template</button></div>
+          <button class="btn ghost small" data-tpltr>${icon('download', 'icon-svg i14')} Transactions template</button></div>
           <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${TR_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details>
           <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 5,000 rows')}</div></section>`
       : `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per holding with what you have today. Works for any class: stocks, funds, gold, FD, EPF / PPF / NPS…</span>
-          <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Template</button></div>
-          <label class="small" style="display:block;margin:1rem 0 .75rem">Asset class for rows without one<select id="defcls" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
-          ${drop('.csv, .xlsx · up to 500 rows')}</section>`}`;
+          <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Holdings template</button></div>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${H_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details>
+          <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 500 rows')}</div></section>`}`;
   } else {
     body = `<div style="margin:0 0 1rem">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
       ${ui.tMode === 'bank' ? `<section class="icard"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
@@ -393,7 +399,7 @@ export async function render(root) {
         const [ic, label, unit] = { holdings: ['layers', 'Holdings', 'holding'], trades: ['repeat', 'Trade history', 'trade'], tx: ['receipt', 'Income & expenses', 'entr'] }[sub] || ['layers', 'Import', 'row'];
         const d = new Date(x.at), today = new Date().toDateString() === d.toDateString();
         return `<div class="imp-log-row"><span class="il-ic ${sub}">${lucide(ic, 'icon-svg i16')}</span><span class="grow" style="min-width:0"><b class="truncate" style="display:block;font-weight:500">${esc(x.file)}</b>
-          <span class="il-meta"><span>${label}</span><span class="dotsep">${x.n} ${unit === 'entr' ? (x.n === 1 ? 'entry' : 'entries') : unit + (x.n === 1 ? '' : 's')}</span><span class="dotsep">${today ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span></span></span></div>`; }).join('')}</div>
+          <span class="il-meta">${label} · ${x.n} ${unit === 'entr' ? (x.n === 1 ? 'entry' : 'entries') : unit + (x.n === 1 ? '' : 's')}</span><span class="il-when">${today ? 'Today' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}, ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</span></span></div>`; }).join('')}</div>
         ${lg.length > 3 ? `<button class="il-more" data-logall>${ui.logAll ? 'Show last 3' : `Show all ${lg.length} imports`}</button>` : ''}` : ''}</details>`;
 
   const go = () => render(root);
@@ -409,8 +415,8 @@ export async function render(root) {
     if (d.mk) { ui.market = d.mk; return go(); }
     if (d.up) { ui.update = d.up === '1'; return go(); }
     if (d.tm) { ui.tMode = d.tm; return go(); }
-    if ('tpl' in d) return download('finora-assets-template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\nHDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,\nParag Parikh Flexi Cap Fund - Direct Growth,Equity,Equity Mutual Fund,250.5,62.4,15631,19200,INR,2023-06-01,,,\nSBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,\nGold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K\nPPF,Debt,PPF,,,250000,312000,INR,2019-04-01,7.1,2034-03-31,\n');
-    if ('tpltr' in d) return download('finora-transactions-template.csv', TR_TEMPLATE);
+    if ('tpl' in d) return download('Finora holdings template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\nHDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,\nParag Parikh Flexi Cap Fund - Direct Growth,Equity,Equity Mutual Fund,250.5,62.4,15631,19200,INR,2023-06-01,,,\nSBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,\nGold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K\nPPF,Debt,PPF,,,250000,312000,INR,2019-04-01,7.1,2034-03-31,\n');
+    if ('tpltr' in d) return download('Finora transactions template.csv', TR_TEMPLATE);
     if ('tpltx' in d) return download('finora-income-expenses-template.csv', 'date,type,category,description,amount,account,tags,notes\n2026-12-01,Income,Salary,December salary,85000,HDFC Savings,,\n2026-12-02,Expense,Groceries,Big Basket,2350,HDFC Savings,,\n2026-12-03,Transfer,,To wallet,1000,HDFC Savings,,\n');
     if ('cancel' in d) { ui.preview = null; return go(); }
     if ('all' in d) { const on = !ui.preview.rows.every(r => r._on); ui.preview.rows.forEach(r => (r._on = on)); return go(); }

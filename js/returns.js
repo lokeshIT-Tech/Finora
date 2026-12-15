@@ -58,7 +58,10 @@ export function returnOf(assets, { c = cfg(), local = false, ignoreOn = false } 
     const f = flowsOf(a, { local }); if (!f) { missing.push(a); continue; }
     used.push(a); flows = flows.concat(f); trades += f.filter(x => x.trade).length;
   }
-  const out = { rate: null, kind: trades <= 1 ? 'CAGR' : 'XIRR', days: 0, trades, used, skipped, missing, paid: 0, back: 0 };
+  // CAGR only for the simplest case: money went in once and comes back once (today's value, or one sale). Any second buy,
+  // a dividend or a part sale makes it a many-dates problem, so XIRR.
+  const ins = flows.filter(x => x.amount < 0).length, outs = flows.filter(x => x.amount > 0).length;
+  const out = { rate: null, kind: ins === 1 && outs <= 1 ? 'CAGR' : 'XIRR', days: 0, trades, flows: flows.length, used, skipped, missing, paid: 0, back: 0 };
   if (c.mode === 'xirr') out.kind = 'XIRR';
   if (!flows.length) return out;
   const start = flows.reduce((m, x) => x.date < m ? x.date : m, flows[0].date);
@@ -88,6 +91,6 @@ export function tag(r, cls = '') {
 /** One line on what the number is. */
 export function hint(r) {
   if (r.kind === 'ABS') return r.days >= 365 ? 'Plain return: total gain on what you put in (you chose plain % in Returns settings).' : `Plain return: total gain on what you put in. Held ${Math.round(r.days)} days, under a year, so it isn't turned into a yearly rate.`;
-  if (r.kind === 'CAGR') return 'CAGR: one investment, grown at this steady rate each year.';
-  return `XIRR: yearly return over ${r.trades} trades, each counted from its own date.`;
+  if (r.kind === 'CAGR') return 'CAGR: one investment and one value back, grown at this steady rate each year.';
+  return `XIRR: yearly return over ${r.flows} dated amounts (buys, sales, dividends and today's value), each counted from its own date.`;
 }
