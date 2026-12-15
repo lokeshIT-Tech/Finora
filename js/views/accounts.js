@@ -195,7 +195,7 @@ function detail(root, id) {
   const name = n => S.get('Accounts', n)?.name || '';
   root.innerHTML = `
   <a class="back-link" href="#/accounts">${lucide('arrow-left', 'icon-svg i12')} Accounts</a>
-  <div class="row between start"><div style="min-width:0"><h1 style="margin:.125rem 0 0" class="truncate">${esc(a.name)}</h1><p class="page-sub">${esc([a.bank || a.type, a.last4 && '•• ' + a.last4].filter(Boolean).join(' · '))}</p></div>
+  <div class="row between start"><div style="min-width:0"><h1 style="margin:.125rem 0 0" class="truncate">${esc(a.name)}</h1><p class="page-sub">${esc([a.bank || a.type, a.last4 && '•• ' + a.last4].filter(Boolean).join(' · '))}</p>${a.notes ? `<p class="xs muted" style="margin:.25rem 0 0">${esc(a.notes)}</p>` : ''}</div>
     <div class="row gap"><button class="hbtn big" data-edit aria-label="Edit account">${icon('pencil', 'icon-svg i16')}</button><button class="hbtn big primary" data-new aria-label="Add entry">${icon('plus', 'icon-svg i16')}</button></div></div>
   <section class="card bal-card" style="--c:${accColor(a)}"><div class="row between"><div><span class="label">${a.type === 'Credit card' ? 'Outstanding' : 'Current balance'}</span>
       <p class="big" style="font-size:1.75rem;margin-top:.375rem" ${bal < 0 ? 'class="neg"' : ''}>${money(a, bal)}</p>

@@ -5,6 +5,7 @@ import { ASSET_CLASSES } from '../schema.js';
 import { CURRENCIES } from './assets.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, menu } from '../ui.js';
 import { icon } from '../icons.js';
+import { lucide } from '../caticons.js';
 import * as PL from './planner.js';
 import { replaceRoute } from '../nav.js';
 
@@ -126,7 +127,7 @@ export function goalCard(g) {
     <div class="bar" style="height:6px;margin:.25rem 0 .5rem"><span style="width:${sp * 100}%;background:${p.tone === 'pos' ? 'var(--pos)' : 'var(--brand)'}" data-tip="Saved ${inr(p.current)} of ${inr(p.target)}"></span></div>
     <div class="row between xs"><span class="muted">Time</span><span><b>${pct(p.timePct)}</b> <span class="muted">${esc(timeLeft(g.target_date)) || '—'}</span></span></div>
     <div class="bar" style="height:6px;margin:.25rem 0 .625rem"><span style="width:${p.timePct * 100}%;background:var(--muted)" data-tip="${pct(p.timePct)} of the time gone"></span></div>
-    <p class="xs ${p.tone}" style="margin:0">${esc(p.tip)}</p></div>`;
+    <p class="xs ${p.tone}" style="margin:0">${esc(p.tip)}</p>${g.notes ? `<p class="xs muted goal-note">${lucide('sticky-note', 'icon-svg i12')} ${esc(g.notes)}</p>` : ''}</div>`;
 }
 
 export function render(root, { query } = {}) {
