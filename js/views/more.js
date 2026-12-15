@@ -98,6 +98,7 @@ async function renderActivity(root) {
     const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) { nav(`#/wealth/asset/${as}`); return; }
     if (e.target.closest('[data-loan]')) nav(`#/wealth/loan/${e.target.closest('[data-loan]').dataset.loan}`);
     if (e.target.closest('[data-snapshot]')) nav('#/wealth?tab=insights&view=snapshots');
+    const hr = e.target.closest('[data-href]')?.dataset.href; if (hr) nav(hr);
   };
 }
 

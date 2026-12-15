@@ -67,16 +67,27 @@ export function openAssetForm(existing = null, preset = {}) {
       <div class="link-res" id="af-res" hidden></div>
       <p class="hint" id="af-link-h">Search ticker to auto-fill name and link live price.</p><p class="xs" id="af-price"></p>
       <input type="hidden" name="ticker" value="${esc(a.ticker)}"><input type="hidden" name="last_price" value="${esc(a.last_price)}"><input type="hidden" name="price_at" value="${esc(a.price_at)}"></div>
-    <div class="grid2" id="af-units"><label><span id="af-u-l">Units held</span><input name="units" type="number" step="any" value="${esc(a.units)}"></label>
-      <label><span id="af-p-l">Avg. purchase price</span><input name="avg_price" type="number" step="any" value="${esc(a.avg_price)}"></label></div>
-    <label id="af-bought"><span id="af-date-l">Bought on</span><input type="date" name="bought_on" value="${esc(a.bought_on)}"><span class="hint" style="margin:0">Units held on this date. Blank means today.</span></label>
     <div class="grid2"><label>Name *<input name="name" value="${esc(a.name)}" required placeholder="e.g. SBI FD 3yr"></label>
       <label>Currency<select name="currency">${options(CURRENCIES, a.currency || 'INR')}</select></label></div>
+    <label id="af-bought"><span id="af-date-l">Bought on</span><input type="date" name="bought_on" value="${esc(a.bought_on)}"><span class="hint" style="margin:0">Units held on this date. Blank means today.</span></label>
+    ${existing ? '' : `<div id="af-buy" hidden><p class="flabel">How did you buy it?</p>
+      <div class="seg full" id="af-mode-seg"><button type="button" data-mode="one" class="on">One purchase</button><button type="button" data-mode="avg">Several buys (average)</button></div>
+      <p class="hint" id="af-mode-h" style="margin:.375rem 0 0"></p>
+      <div id="af-one" style="margin-top:.75rem"><div class="grid2"><label id="af-amt-w">Amount invested<input name="buy_amt" type="number" step="any" inputmode="decimal" placeholder="e.g. 5000"></label>
+        <label id="af-bu-w"><span id="af-bu-l">No. of shares</span><input name="buy_units" type="number" step="any" inputmode="decimal" placeholder="0"></label>
+        <label><span class="row between" style="width:100%;gap:.25rem"><span id="af-bp-l">NAV</span><span class="xs muted" id="af-bp-src"></span></span><input name="buy_px" type="number" step="any" inputmode="decimal" placeholder="Link it above first"></label></div>
+        <details class="tf-ch" id="af-ch-w"><summary class="small">Charges &amp; taxes: <b id="af-ch-tot">₹0.00</b> <span class="xs muted">(tap to see or change)</span></summary>
+          <div id="af-ch-items" class="xs muted" style="margin:.375rem 0"></div><label class="amt-in"><span class="nowrap">Total ₹</span><input name="buy_ch" inputmode="decimal" autocomplete="off" value="0" aria-label="Charges"></label></details>
+        <div class="tf-sum" id="af-sum"></div>
+        <label>Note for this buy<input name="buy_note" placeholder="Optional, e.g. first lump sum"></label></div></div>`}
+    <div class="grid2" id="af-units"><label><span id="af-u-l">Units held</span><input name="units" type="number" step="any" value="${esc(a.units)}"></label>
+      <label><span id="af-p-l">Avg. purchase price</span><input name="avg_price" type="number" step="any" value="${esc(a.avg_price)}"></label></div>
     <label id="af-held">Held in account<select name="account_id">${options(C.activeAccounts().map(x => [x.id, x.name]), a.account_id, { blank: 'None' })}</select></label>
-    <div class="grid2"><label><span id="af-cur-l">Current value *</span><input name="current_value" type="number" step="any" value="${esc(a.current_value)}" placeholder="Total value"></label>
+    <div class="grid2" id="af-vals"><label><span id="af-cur-l">Current value *</span><input name="current_value" type="number" step="any" value="${esc(a.current_value)}" placeholder="Total value"></label>
       <label><span id="af-inv-l">Total invested</span><input name="invested" type="number" step="any" value="${esc(a.invested)}"></label></div>
     <p class="hint" id="af-inv-h" style="margin-top:-.25rem"></p>
     ${existing ? '' : `<div class="fx-box" id="af-fx" hidden><div class="row between"><b class="small">Exchange rate</b><span class="xs muted" id="af-fx-src">on the purchase date</span></div>
+      <div class="seg seg-sm" id="af-fxm" style="margin-top:.5rem"><button type="button" class="on" data-fxm="day">That day's rate</button><button type="button" data-fxm="own">My own rate</button></div>
       <label class="amt-in" style="margin-top:.5rem"><span class="nowrap" id="af-fx-l">1 USD = ₹</span><input name="fx" inputmode="decimal" autocomplete="off" aria-label="Exchange rate"></label>
       <p class="xs muted" id="af-fx-inr" style="margin:.375rem 0 0"></p></div>`}
     <div id="af-loan" hidden><p class="flabel">Borrower &amp; dates</p><label>Who owes you<input name="counterparty" value="${esc(a.counterparty)}"></label>
@@ -95,6 +106,7 @@ export function openAssetForm(existing = null, preset = {}) {
         <div id="af-split-rows"></div><p class="xs" id="af-split-t"></p></div></div>
     <details id="af-more"><summary>Add details (geography, tags, notes)</summary>
       <label>Geography<select name="geography">${options(GEOGRAPHIES, a.geography || 'India')}</select></label>
+      <label>Sub-class<input name="subclass" list="af-subs" value="${esc(det.subclass || '')}" placeholder="e.g. Large cap, Flexi cap, Index, Gilt"><datalist id="af-subs">${['Large cap', 'Mid cap', 'Small cap', 'Flexi / Multi cap', 'Index', 'Sectoral / Thematic', 'International', 'ELSS', 'Value / Contra', 'Dividend yield', 'Liquid', 'Short duration', 'Corporate bond', 'Gilt', 'Dynamic bond', 'Aggressive hybrid', 'Balanced advantage', 'Gold', 'Silver', 'Residential', 'Commercial', 'Land'].map(x => `<option value="${x}">`).join('')}</datalist></label>
       <label>Tags<input name="tags" value="${esc(a.tags)}" placeholder="comma, separated"></label>
       <label>Notes<input name="notes" value="${esc(a.notes)}"></label>
       <label class="switch">Exclude from allocation<input type="checkbox" class="toggle" name="exclude_allocation" ${a.exclude_allocation ? 'checked' : ''}></label>
@@ -105,6 +117,10 @@ export function openAssetForm(existing = null, preset = {}) {
     const f = el.querySelector('#af'), cat = f.querySelector('#af-cat'), type = f.querySelector('#af-type');
     let split = det.alloc ? { ...det.alloc } : null, again = false;
     const show = (id, on) => { const n = el.querySelector(id); if (n) n.hidden = !on; };
+    let mode = 'one', bpEdited = false, chEd = false, bpLook = 0;
+    const one = () => !existing && mode === 'one' && !!PX.linkKind(type.value) && type.value !== 'Physical Gold / Silver' && type.value !== 'ESOP / RSU' && type.value !== 'Unlisted Equity';
+    const fake = () => ({ asset_type: type.value, category: cat.value, ticker: f.ticker.value, currency: f.currency.value, name: f.name.value });
+    const isFundT = () => PX.MF_TYPES.has(type.value) || SE.isFund(fake());
     const sync = () => {
       const ty = type.value, loan = ty === 'Loan Given', isGold = ty === 'Physical Gold / Silver', isDig = ty === 'Digital (ETF / SGB / MF)', rated = RATED.has(ty) && !loan;
       el.querySelector('#af-tname').textContent = ty; el.querySelector('#af-tname2').textContent = ty;
@@ -123,7 +139,57 @@ export function openAssetForm(existing = null, preset = {}) {
       show('#af-count', !NO_COUNT.has(ty) && !rated);
       show('#af-split-w', SPLITTABLE.has(ty));
       const fl = el.querySelector('#af-from-l'); if (fl) fl.textContent = loan ? 'Lent from' : 'Paid from (optional)';
+      syncBuy();
     };
+    // New holding with a price feed: record it as a real first buy (NAV / price of the purchase date, charges, FX, note), like Buy does.
+    function syncBuy() {
+      const buy = el.querySelector('#af-buy'); if (!buy) return;
+      const can = !!PX.linkKind(type.value) && !['Physical Gold / Silver', 'ESOP / RSU', 'Unlisted Equity'].includes(type.value);
+      buy.hidden = !can; const on = can && mode === 'one', fund = isFundT();
+      el.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+      show('#af-one', on); show('#af-units', !on && (UNIT_TYPES.has(type.value) || type.value === 'Physical Gold / Silver')); show('#af-vals', !on); show('#af-inv-h', !on);
+      show('#af-amt-w', on && fund); show('#af-bu-w', on && !fund);
+      el.querySelector('#af-bu-l').textContent = type.value === 'Direct Stock' ? 'No. of shares' : 'Units';
+      el.querySelector('#af-bp-l').textContent = fund ? 'NAV on that date' : 'Price on that date';
+      el.querySelector('#af-mode-h').textContent = on ? (fund ? 'Enter what you paid. Units come from that day\'s NAV, less stamp duty, as the fund house allots them.' : 'Enter the shares and the price is that day\'s close. Charges are added like a real buy.')
+        : 'For holdings bought over many dates: enter today\'s units, your average price and the total invested.';
+      const dl = el.querySelector('#af-date-l'); if (dl) dl.textContent = on ? 'Purchase date' : 'Bought on';
+      const dh = el.querySelector('#af-bought .hint'); if (dh) dh.textContent = on ? 'The NAV / price and exchange rate of this date are used.' : 'Units held on this date. Blank means today.';
+      if (on) lookPx();
+    }
+    async function lookPx() {
+      if (!one() || bpEdited) return drawBuy();
+      const fa = fake(), date = f.bought_on.value || C.today(), my = ++bpLook, src = el.querySelector('#af-bp-src');
+      if (!fa.ticker) { f.buy_px.value = ''; src.textContent = ''; f.buy_px.placeholder = 'Link it above, or type it'; return drawBuy(); }
+      src.textContent = 'looking up…'; f.buy_px.placeholder = 'Looking up…';
+      let px = null; try { px = await SE.priceOn(fa, date); } catch { px = null; }
+      if (my !== bpLook) return;
+      if (px) { f.buy_px.value = px.price; src.textContent = px.date === date ? `${isFundT() ? 'NAV' : 'close'} on ${niceDate(px.date)}` : `${niceDate(px.date)}'s`; }
+      else { f.buy_px.value = ''; src.textContent = isFundT() || SE.canPrice(fa) ? 'not out yet' : 'type it'; f.buy_px.placeholder = isFundT() || SE.canPrice(fa) ? 'Optional: fills on its own' : 'Enter the price'; }
+      drawBuy();
+    }
+    function drawBuy() {
+      if (!one()) return; const fa = fake(), fund = isFundT(), p = Number(f.buy_px.value) || 0, sym = f.currency.value && f.currency.value !== 'INR' ? f.currency.value + ' ' : '₹';
+      const q = SE.quote(fa, 'buy', { amount: Number(f.buy_amt.value) || 0, units: Number(f.buy_units.value) || 0, price: p, charges: chEd ? f.buy_ch.value : '' });
+      if (!chEd) f.buy_ch.value = (q.charges || 0).toFixed(2);
+      el.querySelector('#af-ch-items').innerHTML = (q.items || []).length ? q.items.map(([l, v]) => `<div class="row between"><span>${esc(l)}</span><span>₹${v.toFixed(2)}</span></div>`).join('') : 'No charges';
+      el.querySelector('#af-ch-tot').textContent = '₹' + (Number(f.buy_ch.value) || 0).toFixed(2);
+      const amt = fund ? Number(f.buy_amt.value) || 0 : (Number(f.buy_units.value) || 0) * p + (Number(f.buy_ch.value) || 0), lines = [];
+      if (fund && amt && p) lines.push(`<div class="row between"><span>Units allotted</span><b>${fmtUnits(q.units)}</b></div><div class="row between muted"><span>(${sym}${amt} − ${sym}${(Number(f.buy_ch.value) || 0).toFixed(2)}) ÷ ${sym}${p}</span></div>`);
+      else if (!fund && Number(f.buy_units.value) && p) lines.push(`<div class="row between"><span>You paid with charges</span><b>${sym}${amt.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</b></div>`);
+      else if (!p && (Number(f.buy_amt.value) || Number(f.buy_units.value))) lines.push(`<span class="amber">${fund || SE.canPrice(fa) ? `The ${fund ? 'NAV' : 'closing price'} for ${niceDate(f.bought_on.value || C.today())} isn't available yet. It's saved as processing and fills on its own, or type it above.` : 'Type the price you paid.'}</span>`);
+      if (f.fx && f.currency.value !== 'INR' && amt) lines.push(`<div class="row between muted"><span>In rupees</span><span>${inr(amt * (Number(f.fx.value) || C.fxRate(f.currency.value)), { full: true })}</span></div>`);
+      el.querySelector('#af-sum').innerHTML = lines.join('');
+    }
+    el.querySelector('#af-buy')?.addEventListener('click', e => { const m = e.target.closest('[data-mode]')?.dataset.mode; if (m) { mode = m; syncBuy(); } });
+    if (!existing) {
+      f.bought_on.addEventListener('change', () => { bpEdited = false; lookPx(); });
+      f.buy_px.addEventListener('input', () => { bpEdited = !!f.buy_px.value; el.querySelector('#af-bp-src').textContent = bpEdited ? 'your price' : ''; drawBuy(); });
+      f.buy_ch.addEventListener('input', () => { chEd = true; drawBuy(); });
+      ['buy_amt', 'buy_units', 'currency', 'fx'].forEach(n => f[n]?.addEventListener('input', drawBuy));
+      f.ticker.addEventListener('change', () => { bpEdited = false; lookPx(); });
+      new MutationObserver(() => { bpEdited = false; lookPx(); }).observe(el.querySelector('#af-linked'), { childList: true, subtree: true, characterData: true });
+    }
     const fillTypes = keep => { const l = T.assetTypesFor(cat.value); type.innerHTML = options(l.length ? l : ['Other'], keep); sync(); };
     fillTypes(a.asset_type);
     cat.onchange = () => fillTypes(T.assetTypesFor(cat.value)[0]); type.onchange = sync;
@@ -152,7 +218,7 @@ export function openAssetForm(existing = null, preset = {}) {
     // Foreign holding: rupee rate on the purchase date (editable), like "Invested (₹) = Invested ($) × rate" in a sheet.
     const fxBox = el.querySelector('#af-fx'); let fxEdited = false;
     const fxShow = () => {
-      if (!fxBox) return; const c = f.currency.value, inv = Number(f.invested.value) || (Number(f.units.value) * Number(f.avg_price.value)) || 0, r = Number(f.fx.value);
+      if (!fxBox) return; const c = f.currency.value, r = Number(f.fx.value), inv = one() ? (isFundT() ? Number(f.buy_amt.value) : Number(f.buy_units.value) * Number(f.buy_px.value) + (Number(f.buy_ch.value) || 0)) || 0 : Number(f.invested.value) || (Number(f.units.value) * Number(f.avg_price.value)) || 0;
       fxBox.hidden = !c || c === 'INR'; if (fxBox.hidden) return;
       el.querySelector('#af-fx-l').textContent = `1 ${c} = ₹`;
       el.querySelector('#af-inv-l').textContent = `Total invested (${c})`; el.querySelector('#af-cur-l').textContent = `Current value (${c}) *`;
@@ -168,10 +234,13 @@ export function openAssetForm(existing = null, preset = {}) {
       fxShow();
     };
     if (fxBox) {
-      f.currency.addEventListener('change', () => { fxEdited = false; fxLoad(); });
-      f.bought_on.addEventListener('change', () => { fxEdited = false; fxLoad(); });
-      f.fx.addEventListener('input', () => { fxEdited = true; fxShow(); });
-      ['invested', 'units', 'avg_price'].forEach(n => f[n].addEventListener('input', () => setTimeout(fxShow)));
+      f.currency.addEventListener('change', () => { fxEdited = false; el.querySelectorAll('[data-fxm]').forEach(b => b.classList.toggle('on', b.dataset.fxm === 'day')); fxLoad(); });
+      f.bought_on.addEventListener('change', () => { if (!fxEdited) fxLoad(); });
+      const fxMode = m => el.querySelectorAll('[data-fxm]').forEach(b => b.classList.toggle('on', b.dataset.fxm === m));
+      f.fx.addEventListener('input', () => { fxEdited = true; fxMode('own'); fxShow(); });
+      el.querySelector('#af-fxm').onclick = e => { const m = e.target.closest('[data-fxm]')?.dataset.fxm; if (!m) return; fxMode(m);
+        if (m === 'day') { fxEdited = false; fxLoad(); } else { fxEdited = true; f.fx.focus(); f.fx.select(); el.querySelector('#af-fx-src').textContent = 'your rate, e.g. from your bank or broker'; } };
+      ['invested', 'units', 'avg_price', 'buy_amt', 'buy_units', 'buy_px', 'buy_ch'].forEach(n => f[n]?.addEventListener('input', () => setTimeout(fxShow)));
       fxLoad();
     }
     f.units.addEventListener('input', () => { if (type.value === 'Physical Gold / Silver' && f.units.value && f.avg_price.value) f.invested.value = Math.round(f.units.value * f.avg_price.value * 100) / 100; });
@@ -179,7 +248,10 @@ export function openAssetForm(existing = null, preset = {}) {
     f.onsubmit = e => {
       e.preventDefault();
       const ty = type.value;
-      const countVis = !el.querySelector('#af-count').hidden;
+      const countVis = !el.querySelector('#af-count').hidden, first = one();
+      if (first) { const fund = isFundT(), fa = fake();
+        if (fund ? !(Number(f.buy_amt.value) > 0) : !(Number(f.buy_units.value) > 0)) { toast(fund ? 'Enter the amount invested' : 'Enter the units', 'err'); again = false; return; }
+        if (!(Number(f.buy_px.value) > 0) && !(fund || SE.canPrice(fa))) { toast('Enter the price you paid', 'err'); again = false; return; } }
       if (countVis && f.count_monthly_investment.value === '') { el.querySelector('#af-count-e').hidden = false; el.querySelector('#af-count').scrollIntoView({ behavior: 'smooth', block: 'center' }); again = false; return; }
       const fd = formData(f);
       const d = { name: fd.name, category: cat.value, asset_type: ty, currency: fd.currency, account_id: el.querySelector('#af-held').hidden ? '' : fd.account_id, geography: fd.geography, tags: fd.tags, notes: fd.notes,
@@ -199,14 +271,22 @@ export function openAssetForm(existing = null, preset = {}) {
       if (ty === 'Physical Gold / Silver' || ty === 'Digital (ETF / SGB / MF)') { dd.metal = fd.metal; if (fd.metal === 'Gold' && ty === 'Physical Gold / Silver') dd.purity = fd.purity; else delete dd.purity; }
       if (!el.querySelector('#af-rate').hidden) { dd.compounding = fd.compounding; dd.auto = !!fd.auto; if (ty === 'Recurring Deposit') { dd.instalment = num(fd.instalment); dd.paid_freq = fd.paid_freq; } }
       if (split && !el.querySelector('#af-split-w').hidden) dd.alloc = split; else delete dd.alloc;
+      if (fd.subclass) dd.subclass = fd.subclass.trim(); else delete dd.subclass;
       d.details = Object.keys(dd).length ? JSON.stringify(dd) : '';
       const paid = fd.paid_from;
       const ef = !!d.emergency_fund && d.emergency_fund !== 'false'; delete d.emergency_fund;   // applied through the shared emergency-fund rule
       let saved;
       if (existing) { S.update('Assets', existing.id, d); saved = existing.id; toast('Asset updated'); }
       else {
-        const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 }); saved = row.id;
         const fxR = d.currency && d.currency !== 'INR' ? Number(fd.fx) || C.fxRate(d.currency) : '';
+        if (first) {   // a real first buy through the same engine as Buy: that day's NAV / price, charges, FX, cash entry, note
+          const row = S.add('Assets', { ...d, units: 0, avg_price: 0, invested: 0, current_value: 0, status: 'active', realized_gain: 0 }); saved = row.id;
+          const fund = isFundT(), r = SE.place({ asset_id: row.id, kind: 'buy', date: d.bought_on || C.today(), amount: fund ? Number(fd.buy_amt) : 0, units: fund ? 0 : Number(fd.buy_units),
+            account_id: paid || '', note: fd.buy_note || '', fx: fxR || 1, price: Number(fd.buy_px) || '', charges: chEd && Number(fd.buy_px) ? Number(fd.buy_ch) || 0 : '' });
+          toast(r?.filled ? `Added · ${fmtUnits(r.trade?.units)} units at ${fund ? 'NAV ' : ''}${fmtNum(Number(r.trade?.price), 2, 4)}` : 'Added · the buy fills when that day\'s price is out');
+          if (ef !== C.efCounts(saved)) C.setEmergency(saved, ef); close(); if (again) setTimeout(() => openAddPicker('asset'), 280); return;
+        }
+        const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 }); saved = row.id;
         const txId = paidFrom(paid, Number(d.invested), d.bought_on || C.today(), row, undefined, fxR || undefined)?.id || '';
         S.add('Trades', { asset_id: row.id, date: d.bought_on || C.today(), kind: 'buy', units: d.units || '', price: d.avg_price || '', amount: Number(d.invested) || 0, account_id: paid || '', note: 'Opening position', tx_id: txId, fx_rate: fxR });
         toast('Asset added successfully');
@@ -372,7 +452,7 @@ export function renderAssetPage(root, id) {
   const tradable = UNIT_TYPES.has(a.asset_type) || a.asset_type === 'Physical Gold / Silver' || a.asset_type === 'Loan Given' || Number(a.units) > 0;   // FinBoom shows Buy/Sell and Trades only for these
   const det0 = C.assetDetails(a);
   const days = a.maturity_date ? Math.round((new Date(a.maturity_date) - new Date(C.today())) / 864e5) : null;
-  const det = [['Product type', a.asset_type], ['Instrument code', a.ticker ? a.ticker.replace(/^(AMFI|CG):/, '') : ''], ['Currency', a.currency || 'INR'],
+  const det = [['Product type', a.asset_type], ['Sub-class', det0.subclass || ''], ['Instrument code', a.ticker ? a.ticker.replace(/^(AMFI|CG):/, '') : ''], ['Currency', a.currency || 'INR'],
     ['Purchase price', Number(a.avg_price) ? cur + fmtNum(a.avg_price, 2, 4) : ''], ['Purchase date', a.bought_on ? niceDate(a.bought_on) : ''],
     ['Interest rate', a.interest_rate ? a.interest_rate + '%' : ''], ['Compounding', RATED.has(a.asset_type) && a.interest_rate ? det0.compounding || 'Quarterly' : ''], ['Metal', det0.metal ? det0.metal + (det0.purity ? ' · ' + det0.purity : '') : ''], ['Matures on', a.maturity_date ? `${niceDate(a.maturity_date)}${days > 0 ? ` · in ${days} days` : ' · matured'}` : ''],
     ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], ['Held in', S.get('Accounts', a.account_id)?.name]].filter(([, x]) => x);
@@ -1021,6 +1101,8 @@ function liveLink(el, f, typeSel, a) {
 
 /** Custom order: two tabs, Classes and Holdings. Press and hold a row (or grab ⠿ with a mouse), it lifts, and the others slide
  *  out of its way as you move; let go to drop it. A quick swipe still scrolls the list. Saved per profile; Sort switches to it. */
+/** Custom order sheet, also reachable from Settings → Investing. */
+export const openOrderSheet = () => orderSheet(C.activeAssets(), null);
 function orderSheet(active, el) {
   const o = order(), cats = [...new Set(active.map(a => a.category))].sort((x, y) => clsRank(x) - clsRank(y));
   const byPos = (x, y) => (o.ids.has(x.id) ? o.ids.get(x.id) : 1e6 - C.assetValue(x) / 1e12) - (o.ids.has(y.id) ? o.ids.get(y.id) : 1e6 - C.assetValue(y) / 1e12);
@@ -1048,8 +1130,8 @@ function orderSheet(active, el) {
       const keep = (S.settingJSON('asset_order', {}).ids || []).filter(id => !active.some(a => a.id === id));   // closed holdings keep their place
       const clsOrder = [...m.querySelectorAll('.dd-crow')].map(x => x.dataset.c), ids = clsOrder.flatMap(c => [...m.querySelectorAll(`.dd-box[data-c="${CSS.escape(c)}"] .dd-item`)].map(x => x.dataset.id));
       S.setSetting('asset_order', JSON.stringify({ cls: clsOrder, ids: [...ids, ...keep] }));
-      state.sort = 'custom'; localStorage.setItem('mm_asort', 'custom'); close(); toast('Custom order saved'); renderAssets(el); };
-    m.querySelector('[data-ddreset]').onclick = () => { S.setSetting('asset_order', ''); state.sort = 'value-d'; localStorage.setItem('mm_asort', 'value-d'); close(); toast('Back to value order'); renderAssets(el); };
+      state.sort = 'custom'; localStorage.setItem('mm_asort', 'custom'); close(); toast('Custom order saved'); if (el) renderAssets(el); };
+    m.querySelector('[data-ddreset]').onclick = () => { S.setSetting('asset_order', ''); state.sort = 'value-d'; localStorage.setItem('mm_asort', 'value-d'); close(); toast('Back to value order'); if (el) renderAssets(el); };
   } });
 }
 /** Animate a row from where it was (top px) to where it is now. */

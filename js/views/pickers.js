@@ -18,18 +18,18 @@ export function pickSheet(title, items, { multi = false, value = '', allLabel = 
     }
     close(); return html;
   };
-  sheet(title, `<div class="ps">${multi ? `<div class="ps-top"><span class="xs muted" id="ps-n"></span><span class="row" style="gap:.25rem"><button type="button" class="link xs" data-psall>Select all</button><button type="button" class="link xs" data-psnone>Clear</button></span></div>`
+  sheet(title, `<div class="ps">${multi ? `<div class="pk-card" style="margin-bottom:.25rem"><button type="button" class="pk-row ps-row ps-all" data-psall>${allIcon ? `<span class="ps-ic">${allIcon}</span>` : ''}<span class="pk-t"><b>${esc(allLabel)}</b><span id="ps-n"></span></span><span class="ps-box"></span></button></div>`
       : `<div class="pk-card" style="margin-bottom:.25rem">${row({ value: '', label: allLabel, icon: allIcon }, value === '' || value === 'All' || value == null)}</div>`}
     <div id="ps-list">${body()}</div>
     ${multi ? '<div class="pk-foot"><button type="button" class="btn grow" data-psok>Apply</button></div>' : ''}</div>`, { sub, onMount(el, close) {
-    const count = () => { if (!multi) return; el.querySelector('#ps-n').textContent = sel.size === opts.length ? `All ${opts.length} selected` : `${sel.size} of ${opts.length} selected`; el.querySelector('[data-psok]').disabled = !sel.size; };
-    const paint = () => el.querySelectorAll('.ps-row').forEach(r => r.classList.toggle('on', sel.has(r.dataset.v)));
+    const count = () => { if (!multi) return; el.querySelector('#ps-n').textContent = sel.size === opts.length ? `All ${opts.length} selected` : `${sel.size} of ${opts.length} selected`;
+      el.querySelector('.ps-all').classList.toggle('on', sel.size === opts.length); el.querySelector('.ps-all').classList.toggle('some', sel.size > 0 && sel.size < opts.length); el.querySelector('[data-psok]').disabled = !sel.size; };
+    const paint = () => el.querySelectorAll('.ps-row:not(.ps-all)').forEach(r => r.classList.toggle('on', sel.has(r.dataset.v)));
     count();
     el.addEventListener('click', e => {
-      if (e.target.closest('[data-psall]')) { opts.forEach(o => sel.add(o.value)); paint(); return count(); }
-      if (e.target.closest('[data-psnone]')) { sel.clear(); paint(); return count(); }
+      if (e.target.closest('[data-psall]')) { if (sel.size === opts.length) sel.clear(); else opts.forEach(o => sel.add(o.value)); paint(); return count(); }
       if (e.target.closest('[data-psok]')) { close(); return onPick?.(sel.size === opts.length ? null : new Set(sel)); }
-      const r = e.target.closest('.ps-row'); if (!r) return;
+      const r = e.target.closest('.ps-row:not(.ps-all)'); if (!r) return;
       if (!multi) { close(); return onPick?.(r.dataset.v); }
       sel.has(r.dataset.v) ? sel.delete(r.dataset.v) : sel.add(r.dataset.v); r.classList.toggle('on'); count();
     });

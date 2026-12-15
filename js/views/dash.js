@@ -10,7 +10,8 @@ import { icon } from '../icons.js';
 
 /** [key, name, what it shows, on by default, top area?] */
 export const WIDGETS = [
-  ['networth', 'Net worth', 'Your net worth and its trend line', true, true],
+  ['networth', 'Net worth', 'Your net worth today and the change since your last snapshot', true, true],
+  ['nwtrend', 'Net worth chart', 'Your net worth over time, from your snapshots', true, true],
   ['quick', 'Quick add', 'Buttons for expense, asset, snapshot and import', true, true],
   ['month', 'This month', 'Money in, out and saved, with your budget pace', true, true],
   ['recent', 'Recent activity', 'Your last few entries', true, true],
@@ -21,7 +22,6 @@ export const WIDGETS = [
   ['cashflow', 'Income vs spending', 'Bar chart of the last 6 months', true, false],
   ['alloc', 'Asset allocation', 'Donut of your holdings by class, with targets', true, false],
   ['portfolios', 'Portfolios', 'India / US / Gold (or your own groups) with P&L', false, false],
-  ['nwtrend', 'Net worth chart', 'Line chart from your snapshots', false, false],
   ['spend', 'Top spending', 'Where this month\'s money went', false, false],
   ['upcoming', 'Upcoming: bills, SIPs & EMIs', 'Processing orders, recurring items, SIPs, loan EMIs, card dues and maturities in the next 30 days', true, false],
 ];
@@ -32,10 +32,13 @@ export function layout() {
   const saved = S.settingJSON('dash_layout', null), out = [];
   if (Array.isArray(saved)) for (const [k, on] of saved) if (WIDGETS.some(w => w[0] === k) && !out.some(x => x[0] === k)) out.push([k, !!on]);
   for (const w of WIDGETS) if (!out.some(x => x[0] === w[0])) out.push([w[0], w[3]]);
+  // v70 split the net worth card in two: older saved layouts get the chart right under the number, shown if the number is.
+  if (Array.isArray(saved) && !saved.some(x => x[0] === '_v2')) { const i = out.findIndex(x => x[0] === 'nwtrend'), nw = out.find(x => x[0] === 'networth');
+    const [t] = out.splice(i, 1); t[1] = t[1] || !!nw?.[1]; out.splice(out.findIndex(x => x[0] === 'networth') + 1, 0, t); }
   return out;
 }
 export const shown = k => layout().find(x => x[0] === k)?.[1] ?? true;
-export const saveLayout = l => S.setSetting('dash_layout', JSON.stringify(l));
+export const saveLayout = l => S.setSetting('dash_layout', JSON.stringify([...l.filter(x => x[0] !== '_v2'), ['_v2', 1]]));
 export const resetLayout = () => S.setSetting('dash_layout', '');
 
 const head = (label, href, link = 'Details →') => `<div class="row between base" style="margin-bottom:.75rem"><span class="label">${label}</span>${href ? `<a class="arrow-link" href="${href}">${link}</a>` : ''}</div>`;

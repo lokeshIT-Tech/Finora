@@ -47,6 +47,7 @@ function asOfPop(btn) {
 }
 
 /** Everything that changed lately: transactions, trades, new holdings and loans, snapshots. */
+const fmtU = u => Number(u || 0).toLocaleString('en-IN', { maximumFractionDigits: 6 });
 export function activity(n = 5) {
   const amt = (v, sign = '') => sign + inr(Math.abs(Number(v) || 0)).replace('−', '');
   const ev = [];
@@ -60,6 +61,20 @@ export function activity(n = 5) {
     ic: icon('plus', 'icon-svg i16'), tone: 'blue', amt: amt(C.assetValue(a)), attr: `data-asset="${a.id}"` });
   for (const l of S.all('Liabilities')) ev.push({ date: (l.created_at || l.start_date || '').slice(0, 10), at: l.created_at || '', title: `Added ${l.name}`, kind: l.type || 'Liability',
     ic: icon('landmark', 'icon-svg i16'), tone: 'neg', amt: amt(l.outstanding), attr: `data-loan="${l.id}"` });
+  for (const r of S.all('Recurring')) { const ad = r.asset_id && S.get('Assets', r.asset_id), sip = r.type === 'Investment' || ad;
+    ev.push({ date: (r.created_at || r.start_date || '').slice(0, 10), at: r.created_at || '', title: `${sip ? 'SIP started' : 'Recurring set up'} · ${r.description || ad?.name || r.category || ''}`, kind: `${String(r.frequency || 'Monthly').replace(/^\w/, c => c.toUpperCase())}${String(r.active) === 'false' ? ' · paused' : ''}`,
+      ic: icon('repeat', 'icon-svg i16'), tone: 'blue', amt: amt(r.amount), attr: ad ? `data-asset="${ad.id}"` : 'data-href="#/money/recurring"' }); }
+  for (const o of S.all('Orders')) { const a = S.get('Assets', o.asset_id); if (!a) continue;
+    ev.push({ date: o.date, at: o.created_at || '', title: `${o.kind === 'sell' ? 'Sell' : 'Buy'} order · ${a.name}`, kind: `Processing${String(o.source || '').startsWith('rec:') ? ' · SIP' : ''}`,
+      ic: lucide('clock', 'icon-svg i16'), tone: 'muted', amt: Number(o.amount) ? amt(o.amount) : `${fmtU(o.units)} units`, attr: `data-asset="${a.id}"` }); }
+  for (const a of S.all('Accounts')) ev.push({ date: (a.created_at || '').slice(0, 10), at: a.created_at || '', title: `Added ${a.name}`, kind: a.type || 'Account',
+    ic: icon('money', 'icon-svg i16'), tone: 'blue', amt: amt(a.opening_balance), attr: `data-href="#/accounts/${encodeURIComponent(a.id)}"` });
+  for (const g of S.all('Goals')) ev.push({ date: (g.created_at || '').slice(0, 10), at: g.created_at || '', title: `Goal set · ${g.name}`, kind: g.target_date ? `By ${g.target_date.slice(0, 7)}` : 'Goal',
+    ic: icon('target', 'icon-svg i16'), tone: 'blue', amt: amt(g.target_amount), attr: 'data-href="#/more/goals"' });
+  const bm = {}; for (const b of S.all('Budgets')) { const k = b.month; if (!bm[k] || (b.updated_at || b.created_at || '') > bm[k].at) bm[k] = { at: b.updated_at || b.created_at || '', tot: 0 }; }
+  for (const b of S.all('Budgets')) bm[b.month].tot += Number(b.amount) || 0;
+  for (const [m, x] of Object.entries(bm)) if (x.at) ev.push({ date: x.at.slice(0, 10), at: x.at, title: `Budget planned · ${new Date(m + '-01T00:00:00').toLocaleString('en-IN', { month: 'long', year: 'numeric' })}`, kind: 'Monthly plan', ic: icon('pie', 'icon-svg i16'), tone: 'muted', amt: amt(x.tot), attr: 'data-href="#/money/budget"' });
+  try { for (const l of JSON.parse(S.setting('import_log') || '[]')) ev.push({ date: l.at.slice(0, 10), at: l.at, title: `Imported ${l.file || 'a file'}`, kind: `${l.n} ${l.sub === 'tx' ? 'entries' : l.sub}`, ic: icon('download', 'icon-svg i16'), tone: 'muted', amt: '', attr: 'data-href="#/more/import"' }); } catch {}
   for (const sn of S.all('Snapshots')) ev.push({ date: sn.date, at: sn.created_at || '', title: sn.note ? `Snapshot · ${sn.note}` : 'Net worth snapshot', kind: 'Snapshot',
     ic: icon('camera', 'icon-svg i16'), tone: 'muted', amt: inr(sn.net_worth), attr: 'data-snapshot' });
   return ev.filter(e => e.date).sort((x, y) => (y.date + y.at).localeCompare(x.date + x.at)).slice(0, n);
@@ -146,10 +161,14 @@ export function render(root) {
     ${change !== null && Math.abs(change) > 0.5 ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
       : ''}
     ${(() => { const owed = C.activeAssets().filter(a => a.asset_type === 'Loan Given').reduce((x, a) => x + C.assetValue(a), 0); return owed > 0.5 ? `<a class="owed" href="#/wealth?cls=Debt">incl. ${inr(owed)} owed to you</a>` : ''; })()}
-    ${series.length > 1 ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
-    ${series.length > 1 ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
-    ${estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
+    ${series.length > 1 && !D.shown('nwtrend') ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
+    ${series.length > 1 && !D.shown('nwtrend') ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
+    ${estimated && !D.shown('nwtrend') ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
     <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'View history →' : 'Take your first snapshot →'}</a></div>
+  </section>`,
+    nwtrend: () => `  <section class="card nw-chart"><div class="row between" style="margin-bottom:.5rem"><span class="label">Net worth chart</span><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'History →' : 'Snapshots →'}</a></div>
+    ${series.length > 1 ? sparkline(series, 300, 110, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) + `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` + (estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : '')
+      : '<p class="muted small" style="margin:0">Take a snapshot each month and your net worth chart builds up here.</p>'}
   </section>`,
     quick: () => `  <p class="label" style="margin:0 0 .5rem">Quick add</p>
   <div class="quick">
@@ -253,5 +272,6 @@ export function render(root) {
     if (tx) openTxForm(S.get('Transactions', tx));
     const ln = e.target.closest('[data-loan]')?.dataset.loan; if (ln) nav(`#/wealth/loan/${ln}`);
     if (e.target.closest('[data-snapshot]')) nav('#/wealth?tab=insights&view=snapshots');
+    const hr = e.target.closest('[data-href]')?.dataset.href; if (hr) nav(hr);
   };
 }

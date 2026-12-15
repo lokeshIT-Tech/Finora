@@ -92,13 +92,13 @@ export function fill(o, px) {
   if (o.kind === 'buy') {
     if (!(q.units > 0)) return null;
     if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
-    const nu = units0 + q.units, ni = inv + q.cost * fx;
+    const nu = units0 + q.units, ni = inv + q.cost;   // invested stays in the holding's own currency (₹ via each trade's rate, see C.avgFx); only the bank entry is in ₹
     S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
       ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
     t = { units: q.units, price: px.price, amount: q.cost };   // the NAV / price you actually got (AMFI, exchange), exactly as published
   } else {
     const su = Math.min(q.units, units0); if (!(su > 0)) return null;
-    const net = q.net * su / q.units, gain = net * fx - su * avg, nu = units0 - su;
+    const net = q.net * su / q.units, gain = net - su * avg, nu = units0 - su;   // in the holding's currency, like its invested amount
     if (o.account_id) tx_id = cash(o, a, net * fx, `Sell · ${a.name}`);
     S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
       current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)), realized_gain: r2((Number(a.realized_gain) || 0) + gain), status: nu > 0.0001 ? 'active' : 'closed', ...mark });

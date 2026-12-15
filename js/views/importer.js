@@ -63,11 +63,13 @@ const DEF_CLASS = { 'Stocks & Equity': ['Equity', 'Direct Stock'], 'Equity Funds
   ULIP: ['Equity', 'ULIP'], 'Moneyback Insurance': ['Debt', 'Moneyback'], 'Endowment Plans': ['Debt', 'Endowment'], Other: ['Other', 'Other'] };
 
 // Standard holdings template: one row per holding as it stands today.
-const H_COLS = [['name', 'Holding name, e.g. Parag Parikh Flexi Cap Fund - Direct Growth'], ['asset_class', 'Optional. Equity, Debt, Real Estate, Commodities, Cash & Savings, Crypto, Alternatives or Other. Guessed from the name if empty'],
-  ['asset_type', 'Optional, e.g. Direct Stock, Equity Mutual Fund, ETF, Bank FD, PPF, Property'], ['units', 'Units or shares, all decimals kept. Empty for FDs, property and the like'],
-  ['avg_price', 'Your average buy price per unit'], ['invested', 'Total you put in. Worked out from units × avg_price if empty'], ['current_value', 'What it is worth today. Live prices replace it for linked stocks and funds'],
-  ['currency', 'INR, USD… (default INR)'], ['bought_on', 'Purchase date, e.g. 2023-06-01. Needed for XIRR / CAGR'], ['interest_rate', 'For FDs, bonds, PPF: yearly rate in %'],
-  ['maturity_date', 'For FDs and bonds'], ['notes', 'Optional']];
+const H_COLS = [['name', 'Holding name, e.g. Parag Parikh Flexi Cap Fund - Direct Growth or Apple Inc.'], ['ticker', 'Optional, for live prices: NSE symbol (HDFCBANK), AMFI:scheme code (AMFI:122639), US ticker (AAPL) or EXCHANGE:SYMBOL for other markets (LON:VOD)'],
+  ['asset_class', 'Optional. Equity, Debt, Real Estate, Commodities, Cash & Savings, Crypto, Alternatives or Other. Guessed from the name if empty'],
+  ['asset_type', 'Optional, e.g. Direct Stock, Equity Mutual Fund, ETF, Bank FD, PPF, Property'], ['units', 'Units or shares, all decimals kept (0.047593352). Empty for FDs, property and the like'],
+  ['avg_price', 'Your average buy price per unit, in the holding\'s currency'], ['invested', 'Total you put in, in the holding\'s currency. Worked out from units × avg_price if empty'], ['current_value', 'What it is worth today, in its currency. Live prices replace it for linked stocks and funds'],
+  ['currency', 'INR, USD, GBP, EUR… (default INR)'], ['fx_rate', 'Foreign holdings only: your average ₹ per 1 unit of the currency when you bought (e.g. 84.2). Empty = today\'s rate. Used for the ₹ invested and P&L'],
+  ['bought_on', 'Purchase date, e.g. 2023-06-01. Needed for XIRR / CAGR'], ['interest_rate', 'For FDs, bonds, PPF: yearly rate in %'], ['maturity_date', 'For FDs and bonds'],
+  ['geography', 'Optional: India, USA, Europe, UK, Global… Worked out from the currency if empty'], ['account', 'Optional. The account it\'s held in, by name'], ['notes', 'Optional']];
 // Standard transactions template: one row per buy / sell / dividend. Amount is what left (buy) or reached (sell) your account, charges included.
 const TR_COLS = [['date', 'Trade or NAV date, e.g. 2025-02-13'], ['type', 'Buy, Sell or Dividend'], ['name', 'Holding name. Rows with the same name (or ticker) make one holding'],
   ['ticker', 'Optional. NSE symbol (GOLDBEES), AMFI:scheme code (AMFI:122639) or US ticker (VOO) for live prices'], ['asset_class / asset_type', 'Optional, e.g. Equity / Equity Mutual Fund. Guessed from the name if empty'],
@@ -144,9 +146,9 @@ function parseAssets(rows, defCls) {
   const hi = findHeader(rows, [A_NAME, A_QTY, A_AVG, A_INV, A_CUR, A_LTP, ['isin']]);
   if (hi < 0) throw new Error('Couldn\'t find the columns. The file needs at least a name column and quantity or value columns.');
   const hs = rows[hi].map(norm);
-  const c = { name: pick(hs, ...A_NAME), qty: pick(hs, ...A_QTY), avg: pick(hs, ...A_AVG), inv: pick(hs, ...A_INV), cur: pick(hs, ...A_CUR), ltp: pick(hs, ...A_LTP), isin: pick(hs, 'isin'),
+  const c = { name: hs.includes('name') ? hs.indexOf('name') : pick(hs, ...A_NAME), qty: pick(hs, ...A_QTY), avg: pick(hs, ...A_AVG), inv: pick(hs, ...A_INV), cur: pick(hs, ...A_CUR), ltp: pick(hs, ...A_LTP), isin: pick(hs, 'isin'),
     cls: pick(hs, 'asset class', 'class'), type: pick(hs, 'asset type', 'type', 'product type', 'category'), ccy: pick(hs, 'currency'), date: pick(hs, 'bought on', 'purchase date', 'date', 'investment date'),
-    rate: pick(hs, 'interest rate', 'rate'), hint: pick(hs, 'instrument type', 'sector', 'scheme type', 'sub category', 'category'), mat: pick(hs, 'maturity date', 'maturity'), notes: pick(hs, 'notes', 'note', 'remarks'), ticker: pick(hs, 'ticker', 'code', 'scheme code') };
+    rate: pick(hs, 'interest rate', 'rate'), hint: pick(hs, 'instrument type', 'sector', 'scheme type', 'sub category', 'category'), mat: pick(hs, 'maturity date', 'maturity'), fx: pick(hs, 'fx rate', 'exchange rate', 'avg fx', 'conversion rate', 'exchange rate inr'), geo: pick(hs, 'geography', 'country', 'region'), acc: pick(hs, 'account', 'held in'), notes: pick(hs, 'notes', 'note', 'remarks'), ticker: pick(hs, 'ticker', 'code', 'scheme code') };
   if (c.name < 0) throw new Error('No name column found (for example "Instrument", "Symbol", "Scheme Name" or "Name").');
   const fundFile = hs.some(h => /scheme|fund|nav|folio/.test(h));
   const [dCat, dType] = DEF_CLASS[defCls] || DEF_CLASS['Stocks & Equity'];
@@ -168,7 +170,8 @@ function parseAssets(rows, defCls) {
     out.push({ name, category: cat, asset_type: type, units: qty || '', avg_price: avg || (qty && inv ? inv / qty : ''), invested: Math.round(inv * 100) / 100, current_value: Math.round(cur * 100) / 100,
       last_price: ltp || '', currency: c.ccy >= 0 && /^[A-Z]{3}$/i.test(String(r[c.ccy]).trim()) ? String(r[c.ccy]).trim().toUpperCase() : fileCcy(rows[hi].map(String)), bought_on: c.date >= 0 ? toIsoDate(r[c.date]) : '',
       interest_rate: c.rate >= 0 ? num(r[c.rate]) || '' : '', maturity_date: c.mat >= 0 ? toIsoDate(r[c.mat]) : '', notes: c.notes >= 0 ? String(r[c.notes]).trim() : '',
-      ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '', isin: /^IN[EF]/i.test(isin) ? isin.toUpperCase() : '' });
+      ticker: c.ticker >= 0 && String(r[c.ticker]).trim() ? String(r[c.ticker]).trim() : '', isin: /^IN[EF]/i.test(isin) ? isin.toUpperCase() : '',
+      _fx: c.fx >= 0 ? num(r[c.fx]) || '' : '', _geo: c.geo >= 0 ? String(r[c.geo] ?? '').trim() : '', _acc: c.acc >= 0 ? String(r[c.acc] ?? '').trim() : '' });
   }
   return { rows: out, header: rows[hi] };
 }
@@ -374,9 +377,9 @@ export async function render(root) {
           <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 5,000 rows')}</div></section>`
       : `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per holding with what you have today. Works for any class: stocks, funds, gold, FD, EPF / PPF / NPS…</span>
           <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Holdings template</button></div>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${H_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul><p class="xs muted" style="margin:.5rem 0 .25rem">Example rows (the template itself is empty):</p><pre class="tpl-ex">HDFC Bank,Equity,Direct Stock,10,1600,16000,17250,INR,2024-04-15,,,
-SBI FD 3yr,Debt,Bank FD,,,100000,107300,INR,2024-01-10,7.1,2027-01-10,
-Gold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01,,,24K</pre></details>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${H_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul><p class="xs muted" style="margin:.5rem 0 .25rem">Example rows (the template itself is empty):</p><pre class="tpl-ex">HDFC Bank,HDFCBANK,Equity,Direct Stock,10,1600,16000,17250,INR,,2024-04-15,,,India,Zerodha,
+Apple Inc.,AAPL,Equity,Direct Stock,0.5,190,95,116,USD,84.2,2025-04-11,,,USA,INDmoney,
+SBI FD 3yr,,Debt,Bank FD,,,100000,107300,INR,,2024-01-10,7.1,2027-01-10,,,</pre></details>
           <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 500 rows')}</div></section>`}`;
   } else {
     body = `<div style="margin:0 0 1rem">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
@@ -414,7 +417,7 @@ Gold coins,Commodities,Physical Gold / Silver,10,6800,68000,78000,INR,2022-11-01
     if (d.mk) { ui.market = d.mk; return go(); }
     if (d.up) { ui.update = d.up === '1'; return go(); }
     if (d.tm) { ui.tMode = d.tm; return go(); }
-    if ('tpl' in d) return download('Finora holdings template.csv', 'name,asset_class,asset_type,units,avg_price,invested,current_value,currency,bought_on,interest_rate,maturity_date,notes\n');
+    if ('tpl' in d) return download('Finora holdings template.csv', 'name,ticker,asset_class,asset_type,units,avg_price,invested,current_value,currency,fx_rate,bought_on,interest_rate,maturity_date,geography,account,notes\n');
     if ('tpltr' in d) return download('Finora transactions template.csv', TR_TEMPLATE);
     if ('tpltx' in d) return download('Finora income and expenses template.csv', 'date,type,category,description,amount,account,tags,notes\n');
     if ('cancel' in d) { ui.preview = null; return go(); }
@@ -504,7 +507,9 @@ async function handle(file, go) {
       const live = S.all('Assets').filter(a => a.status !== 'closed');
       // Update mode: matching holdings are updated. Append mode: they'd be duplicates, so they start unticked.
       list.forEach(r => { const m = findExisting(r, live)?.id || ''; r._match = ui.update ? m : ''; r._dupe = !ui.update && !!m; r._on = !r._dupe; });
-      if (list.some(r => r.currency === 'USD')) { const us = await usList(); if (us) list.forEach(r => { const h = r.currency === 'USD' && !r._match && us[String(r.name).toUpperCase()]; if (h) { r.ticker = `${h[2]}:${h[0]}`; r.name = `${h[1]} (${h[0]})`; if (h[4] === 'F') r.asset_type = 'ETF'; } }); }
+      if (list.some(r => r.currency === 'USD')) { const us = await usList(); if (us) list.forEach(r => { if (r.currency !== 'USD' || r._match) return;
+          const tk = r.ticker && !/:/.test(r.ticker) && us[r.ticker.toUpperCase()]; if (tk) { r.ticker = `${tk[2]}:${tk[0]}`; return; }   // ticker column given: keep the name the file has
+          const h = !r.ticker && us[String(r.name).toUpperCase()]; if (h) { r.ticker = `${h[2]}:${h[0]}`; r.name = `${h[1]} (${h[0]})`; if (h[4] === 'F') r.asset_type = 'ETF'; } }); }
       ui.preview = { kind: 'assets', file: file.name, rows: list, sheets: sheets.length };
     } else {
       let list = [], errs = [];
@@ -589,12 +594,13 @@ async function doImport(go) {
     let added = 0, updated = 0; const trades = [];
     S.bulk(() => {
       for (const r of list) {
-        const { _on, _match, _sheet, _dupe, ...a } = r;
+        const { _on, _match, _sheet, _dupe, _fx, _geo, _acc, ...a } = r;
+        if (a.ticker && !/:/.test(a.ticker) && (!a.currency || a.currency === 'INR')) a.ticker = /^\d+$/.test(a.ticker) ? `AMFI:${a.ticker}` : `NSE:${a.ticker.toUpperCase()}`;
         if (_match) { const ex = S.get('Assets', _match), hasHistory = S.all('Trades').some(t => t.asset_id === _match && String(t.note || '').startsWith('Imported from tradebook'));
           if (hasHistory) { if (a.isin && !ex.isin) S.update('Assets', _match, { isin: a.isin }); rebuildFromTrades(_match, { units: a.units || ex.units, invested: a.invested, avg_price: a.avg_price }); if (a.last_price) S.update('Assets', _match, { last_price: a.last_price, current_value: Math.round(Number(S.get('Assets', _match).units) * a.last_price * 100) / 100 }); updated++; continue; }
           S.update('Assets', _match, { isin: ex.isin || a.isin || '', units: a.units || ex.units, avg_price: a.avg_price || ex.avg_price, invested: a.invested, current_value: a.current_value, last_price: a.last_price || ex.last_price }); updated++; }
-        else { const row = S.add('Assets', { ...a, geography: GEO(a.currency), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
-          trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position' }); added++; }
+        else { const row = S.add('Assets', { ...a, geography: _geo || GEO(a.currency), account_id: accByName(_acc), status: 'active', realized_gain: 0, count_monthly_investment: false, bought_on: a.bought_on || C.today() });
+          trades.push({ asset_id: row.id, date: a.bought_on || C.today(), kind: 'buy', units: a.units, price: a.avg_price, amount: a.invested, account_id: '', note: 'Opening position', fx_rate: a.currency && a.currency !== 'INR' ? _fx || '' : '' }); added++; }
       }
       trades.forEach(t => S.add('Trades', t));   // after the assets, so each table goes to the sheet in one request
     });

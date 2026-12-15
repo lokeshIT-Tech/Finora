@@ -84,8 +84,9 @@ function insPeriodSheet(root) {
   const mon = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
   sheet('Insights for', `<div class="per"><p class="pk-h" style="margin-top:0">Quick picks</p><div class="per-chips">${quick.map(([k, l]) => `<button type="button" class="per-chip ${cur === k ? 'on' : ''}" data-pk="${k}">${l}</button>`).join('')}</div>
     ${years.map(y => `<p class="pk-h">${y}</p><div class="per-months">${Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(m => `<button type="button" class="per-m ${cur === 'M:' + m || (cur === 'Month' && m === ym) ? 'on' : ''}" data-pk="${m === ym ? 'Month' : 'M:' + m}" ${m > ym ? 'disabled' : ''}>${mon(m)}</button>`).join('')}</div>`).join('')}
-    <button type="button" class="btn ghost full" style="margin-top:1rem" data-pk="Custom">${lucide('calendar', 'icon-svg i14')} Custom dates…</button></div>`, { onMount(el, close) {
-    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close(); if (k === 'Custom') return setTimeout(() => dateRange(state.from || C.monthStart(C.ym()), state.to || C.today(), (f, t) => { state.from = f; state.to = t; state.period = 'Custom'; insights(root); }), 60); state.period = k; insights(root); };
+    ${customBlock(state.from || C.monthStart(C.ym()), state.to || C.today(), cur === 'Custom')}</div>`, { onMount(el, close) {
+    bindCustom(el, close, (f, t) => { state.from = f; state.to = t; state.period = 'Custom'; insights(root); });
+    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close(); state.period = k; insights(root); };
   } });
 }
 /** Period picker: quick ranges as chips, then every month of the last two years, then a custom range. */
@@ -94,17 +95,22 @@ function periodSheet(root) {
   const quick = [['m:' + ym, 'This month'], ['m:' + C.addMonths(ym, -1), 'Last month'], ['3m', 'Last 3 months'], ['last30', 'Last 30 days'], ['12m', 'Last 12 months'], ['ytd', 'This year'], ['all', 'All time']];
   const years = [0, 1].map(k => String(Number(ym.slice(0, 4)) - k));
   const mon = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
+  const done = (f, t) => { tstate.from = f; tstate.to = t; tstate.period = 'custom'; transactions(root); };
   sheet('Show transactions for', `<div class="per">
     <p class="pk-h" style="margin-top:0">Quick picks</p><div class="per-chips">${quick.map(([k, l]) => `<button type="button" class="per-chip ${cur === k ? 'on' : ''}" data-pk="${k}">${l}</button>`).join('')}</div>
     ${years.map(y => `<p class="pk-h">${y}</p><div class="per-months">${Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(m => `<button type="button" class="per-m ${cur === 'm:' + m ? 'on' : ''}" data-pk="m:${m}" ${m > ym ? 'disabled' : ''}>${mon(m)}</button>`).join('')}</div>`).join('')}
-    <button type="button" class="btn ghost full" style="margin-top:1rem" data-pk="custom">${lucide('calendar', 'icon-svg i14')} Custom dates…</button>
+    ${customBlock(tstate.from || C.monthStart(C.ym()), tstate.to || C.today(), tstate.period === 'custom')}
     <p class="hint" style="margin:.75rem 0 0">Tip: with a month selected, ‹ and › step to the previous or next month.</p></div>`, { onMount(el, close) {
+    bindCustom(el, close, done);
     el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close();
-      if (k === 'custom') return setTimeout(() => customRange(root), 60);
       if (k.startsWith('m:')) { tstate.period = 'month'; state.month = k.slice(2); } else tstate.period = k;
       transactions(root); };
   } });
 }
+/** Account filter: 'All', one id, or a Set of ids. */
+const accSet = () => tstate.acc === 'All' ? null : typeof tstate.acc === 'string' ? new Set([tstate.acc]) : tstate.acc;
+const accOk = t => { const s = accSet(); return !s || s.has(t.account_id) || s.has(t.to_account_id); };
+const accLabel = () => { const s = accSet(); return !s ? 'All accounts' : s.size === 1 ? S.get('Accounts', [...s][0])?.name || 'Account' : `${s.size} accounts`; };
 function txPeriodLabel() {
   if (tstate.period !== 'month') return { last30: 'Last 30 Days', '3m': 'Last 3 Months', '12m': 'Last 12 Months', ytd: 'Year to Date', all: 'All Time', custom: (() => { const f = tstate.from, t = tstate.to; if (f && t && f.slice(0, 7) === t.slice(0, 7) && f.endsWith('-01') && t >= C.monthRange(f.slice(0, 7))[1]) return monthLabel(f.slice(0, 7)); const d = x => x ? new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '…'; return `${d(f)} – ${d(t)}`; })() }[tstate.period];
   const cur = C.ym();
@@ -115,7 +121,7 @@ function filteredTx() {
   const min = tstate.min === '' ? -Infinity : Number(tstate.min), max = tstate.max === '' ? Infinity : Number(tstate.max);
   const list = S.all('Transactions').filter(t => t.date >= from && t.date <= to)
     .filter(t => state.type === 'All' || t.type === state.type)
-    .filter(t => tstate.acc === 'All' || t.account_id === tstate.acc || t.to_account_id === tstate.acc)
+    .filter(accOk)
     .filter(t => !tstate.cat || C.categoryOf(t) === tstate.cat)
     .filter(t => !tstate.noacc || (!t.account_id && t.type !== 'Transfer'))
     .filter(t => Number(t.amount) >= min && Number(t.amount) <= max)
@@ -132,7 +138,7 @@ function transactions(root) {
   state.month = state.month || C.ym();
   const txs = filteredTx();
   const [from, to] = txRange();
-  const tot = C.totals(C.txInRange(from, to).filter(t => tstate.acc === 'All' || t.account_id === tstate.acc || t.to_account_id === tstate.acc));
+  const tot = C.totals(C.txInRange(from, to).filter(accOk));
   const accName = id => S.get('Accounts', id)?.name || '';
   const accEmoji = id => { const a = S.get('Accounts', id); return a ? accGlyph(a, ACC_EMOJI[a.type]) : ''; };
   for (const id of [...tstate.sel]) if (!txs.some(t => t.id === id)) tstate.sel.delete(id);
@@ -145,7 +151,7 @@ function transactions(root) {
   ${subnav('')}${dueBanner()}
   <div class="seg">${['Expense', 'Income', 'Transfer', 'All'].map(x => `<button data-type="${x}" class="${state.type === x ? 'on' : ''}">${x}</button>`).join('')}</div>
   <div class="filter-row">
-    <button class="pill-btn fr-acc ${tstate.acc !== 'All' ? 'on' : ''}" data-accpick aria-haspopup="dialog">${icon('money', 'icon-svg i14')}<span class="truncate">${tstate.acc === 'All' ? 'All accounts' : esc(S.get('Accounts', tstate.acc)?.name || 'Account')}</span>${icon('chev', 'icon-svg i12')}</button>
+    <button class="pill-btn fr-acc ${tstate.acc !== 'All' ? 'on' : ''}" data-accpick aria-haspopup="dialog">${icon('money', 'icon-svg i14')}<span class="truncate">${esc(accLabel())}</span>${icon('chev', 'icon-svg i12')}</button>
     <div class="period ${tstate.period === 'month' ? '' : 'wide'}">${tstate.period === 'month' ? '<button data-m="-1" aria-label="Previous month">‹</button>' : ''}<button class="period-l" data-period aria-haspopup="dialog" aria-label="Choose period: ${esc(txPeriodLabel())}">${lucide('calendar', 'icon-svg i14')}<span class="truncate">${esc(txPeriodLabel())}</span>${icon('chev', 'icon-svg i12')}</button>${tstate.period === 'month' ? `<button data-m="1" ${state.month < C.ym() ? '' : 'disabled'} aria-label="Next month">›</button>` : ''}</div>
     <button class="icon-btn round ${filtersOn ? 'on' : ''}" data-filter aria-label="Sort and filter">${icon('sliders')}</button>
   </div>
@@ -180,7 +186,7 @@ function transactions(root) {
       { label: 'Money settings', icon: icon('settings'), onClick: () => { nav('#/money/settings'); } },
     ]);
     if (b?.hasAttribute('data-period')) return periodSheet(root);
-    if (b?.hasAttribute('data-accpick')) return pickSheet('Show account', accItems(), { value: tstate.acc === 'All' ? '' : tstate.acc, allLabel: 'All accounts', allIcon: icon('money', 'icon-svg i16'), onPick: v => { tstate.acc = v || 'All'; transactions(root); } });
+    if (b?.hasAttribute('data-accpick')) return pickSheet('Accounts', accItems(), { multi: true, value: tstate.acc === 'All' ? null : accSet(), allLabel: 'All accounts', allIcon: icon('money', 'icon-svg i16'), onPick: v => { tstate.acc = v ? (v.size === 1 ? [...v][0] : v) : 'All'; transactions(root); } });
     if (b?.hasAttribute('data-filter')) return filterSheet(root);
     if (b?.hasAttribute('data-clrcat')) { tstate.cat = ''; return transactions(root); }
     if (b?.hasAttribute('data-clrnoacc')) { tstate.noacc = false; return transactions(root); }
@@ -200,6 +206,22 @@ function transactions(root) {
   setLayer('tx-sel', tstate.sel.size > 0, () => { tstate.sel.clear(); transactions(live); });
 }
 
+/** Custom dates inside the period sheet itself: tap to unfold (no second sheet, so no wait), presets, From / To, Show. */
+function customBlock(from, to, open) {
+  return `<div class="cb ${open ? 'open' : ''}"><button type="button" class="cb-head" data-cbtoggle aria-expanded="${open}">${lucide('calendar', 'icon-svg i16')}<span class="grow">Custom dates</span>${icon('chev', 'icon-svg i14 cb-chev')}</button>
+    <div class="cb-body"><div class="per-chips">${[['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['180', '6 months'], ['365', '1 year']].map(([n, l]) => `<button type="button" class="per-chip" data-back="${n}">${l}</button>`).join('')}</div>
+      <div class="grid2" style="margin-top:.75rem"><label class="cb-f">From<input type="date" id="cb-from" value="${esc(from)}" max="${C.today()}"></label><label class="cb-f">To<input type="date" id="cb-to" value="${esc(to)}" max="${C.today()}"></label></div>
+      <p class="hint neg" id="cb-err" hidden>“From” must be on or before “To”.</p><button type="button" class="btn full" style="margin-top:.75rem" data-cbgo>Show this period</button></div></div>`;
+}
+function bindCustom(el, close, onOk) {
+  const iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(C.today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return iso(d); };
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-cbtoggle]')) { const b = el.querySelector('.cb'); b.classList.toggle('open'); e.target.closest('[data-cbtoggle]').setAttribute('aria-expanded', b.classList.contains('open')); if (b.classList.contains('open')) setTimeout(() => b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180); e.stopPropagation(); return; }
+    const n = e.target.closest('[data-back]')?.dataset.back; if (n) { el.querySelector('#cb-from').value = back(Number(n) - 1); el.querySelector('#cb-to').value = C.today(); el.querySelectorAll('[data-back]').forEach(x => x.classList.toggle('on', x.dataset.back === n)); e.stopPropagation(); return; }
+    if (e.target.closest('[data-cbgo]')) { e.stopPropagation(); const f = el.querySelector('#cb-from').value, t = el.querySelector('#cb-to').value;
+      if (!f || !t || f > t) { el.querySelector('#cb-err').hidden = false; return; } close(); onOk(f, t); }
+  }, true);
+}
 /** From / To sheet with quick presets; checks the order and calls back with ISO dates. */
 function dateRange(from, to, onOk) {
   const iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(C.today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return iso(d); };
@@ -295,7 +317,7 @@ function importCsv() {
       let type = ci.type >= 0 ? String(r[ci.type]).trim() : '';
       if (!['Expense', 'Income', 'Transfer'].includes(type)) type = amount < 0 ? 'Expense' : (ci.amt >= 0 ? 'Expense' : 'Income');
       return { date: toIsoDate(r[ci.date]), type, category: ci.cat >= 0 ? r[ci.cat].trim() : '', description: ci.desc >= 0 ? r[ci.desc].trim() : '', amount: Math.abs(amount),
-        account_id: ci.acc >= 0 ? accByName(r[ci.acc]) : tstate.acc !== 'All' ? tstate.acc : (S.all('Accounts').find(a => a.is_default)?.id || ''),
+        account_id: ci.acc >= 0 ? accByName(r[ci.acc]) : typeof tstate.acc === 'string' && tstate.acc !== 'All' ? tstate.acc : (S.all('Accounts').find(a => a.is_default)?.id || ''),
         to_account_id: ci.to >= 0 ? accByName(r[ci.to]) : '', tags: ci.tags >= 0 ? r[ci.tags] : '', notes: ci.notes >= 0 ? r[ci.notes] : '', source: 'Import' };
     }).filter(t => t.date && t.amount > 0);
     const skipped = rows.length - 1 - parsed.length;
@@ -363,9 +385,10 @@ function planSheet(m, cats, plan) {
     <div class="bp-tools"><button type="button" class="per-chip" data-fill="auto">${icon('calculator', 'icon-svg i14')} Use my averages</button><button type="button" class="per-chip" data-fill="copy" ${Object.keys(prev).length ? '' : 'disabled title="No earlier month has a plan yet"'}>${lucide('copy', 'icon-svg i14')} ${Object.keys(prev).length ? `Copy ${esc(srcLabel)}` : 'Nothing to copy yet'}</button></div>
     <p class="hint" style="margin:.5rem 0 0">“Use my averages” sets each category to what you spent on average over the last 3 months. ${Object.keys(prev).length ? `“Copy” brings over your plan from ${esc(srcLabel)}.` : '“Copy” works once an earlier month has a plan.'}</p>
     <p class="pk-h" id="bp-h">Your plan</p><div id="bp-rows"></div>
-    <p class="pk-h">Add a category</p><div class="chip-wrap" id="bp-chips"></div>
-    <div class="row" style="gap:1rem;margin-top:.75rem"><button type="button" class="link small row" style="gap:.25rem" data-newcat>${icon('plus', 'icon-svg i14')} New category</button><a class="link small row" style="gap:.25rem" href="#/money/settings" data-manage>${icon('sliders', 'icon-svg i14')} Manage categories</a></div>
-    <div class="new-cat" id="bp-new" hidden><div class="row gap" style="margin-top:.625rem"><input class="search" id="bp-nn" placeholder="e.g. Pets, Gifts, Fuel" maxlength="40" style="flex:1 1 0;width:auto"><button type="button" class="btn ghost small" data-nc-cancel>Cancel</button><button type="button" class="btn small" data-nc-add>Add</button></div></div>
+    <div class="bp-add" id="bp-add"><button type="button" class="bp-add-h" data-addtoggle aria-expanded="false"><span class="bp-plus">${icon('plus', 'icon-svg i16')}</span><span class="grow"><b>Add categories</b><span class="xs muted" id="bp-left"></span></span>${icon('chev', 'icon-svg i14 cb-chev')}</button>
+      <div class="bp-add-b"><input class="search" id="bp-q" placeholder="Search categories" autocomplete="off"><div id="bp-list" class="bpa-list"></div>
+        <div class="bp-new" id="bp-new"><input id="bp-nn" placeholder="New category, e.g. Pets" maxlength="40"><button type="button" class="btn small" data-nc-add>Create</button></div>
+        <a class="link xs row" style="gap:.25rem;margin-top:.5rem" href="#/money/settings" data-manage>${icon('sliders', 'icon-svg i12')} Manage categories</a></div></div>
     <div class="pk-foot"><div class="bp-tot"><span class="xs muted">Total plan</span><b id="bp-total"></b></div><button class="btn grow">Save budget</button></div></form>`, { onMount(el, close) {
     const draw = () => {
       const keys = Object.keys(rows);
@@ -373,12 +396,18 @@ function planSheet(m, cats, plan) {
       el.querySelector('#bp-rows').innerHTML = keys.length ? `<div class="pk-card">${keys.map(c => `<div class="bp-row"><span class="ps-ic">${catBadge(c, 'Expense', 'sm')}</span><span class="grow" style="min-width:0"><b class="truncate">${esc(c)}</b>${avg[c] ? `<span class="xs muted">avg ${inr(avg[c])}/mo</span>` : '<span class="xs muted">no spending yet</span>'}</span>
         <label class="bp-amt"><span>₹</span><input data-c="${esc(c)}" type="number" inputmode="decimal" min="0" step="any" value="${rows[c] || ''}" placeholder="0" aria-label="${esc(c)} budget"></label><button type="button" class="bp-x" data-rm="${esc(c)}" aria-label="Remove ${esc(c)}">${icon('x', 'icon-svg i14')}</button></div>`).join('')}</div>`
         : '<p class="hint">No categories yet. Tap one below or use Auto-suggest.</p>';
-      el.querySelector('#bp-chips').innerHTML = cats.filter(c => !(c in rows)).map(c => `<button type="button" class="chip" data-add="${esc(c)}">${icon('plus', 'icon-svg i12')} ${esc(c)}</button>`).join('');
-      total();
+      list(); total();
+    };
+    const list = () => {
+      const q = el.querySelector('#bp-q').value.trim().toLowerCase(), left = cats.filter(c => !(c in rows)), show = left.filter(c => !q || c.toLowerCase().includes(q)).sort((a, b) => (avg[b] || 0) - (avg[a] || 0));
+      el.querySelector('#bp-left').textContent = left.length ? `${left.length} not in the plan` : 'All categories are in the plan';
+      el.querySelector('#bp-list').innerHTML = show.length ? show.map(c => `<button type="button" class="bp-li" data-add="${esc(c)}"><span class="ps-ic">${catBadge(c, 'Expense', 'sm')}</span><span class="grow truncate">${esc(c)}</span>${avg[c] ? `<span class="xs muted">avg ${inr(avg[c])}</span>` : ''}<span class="bp-li-add">${icon('plus', 'icon-svg i14')}</span></button>`).join('')
+        : `<p class="hint" style="margin:.5rem .25rem">${q ? 'No match. Create it below.' : 'Nothing left to add.'}</p>`;
+      if (q && !show.length) el.querySelector('#bp-nn').value = el.querySelector('#bp-q').value.trim();
     };
     const total = () => { el.querySelector('#bp-total').textContent = inr(Object.values(rows).reduce((s, v) => s + (Number(v) || 0), 0), { full: true }); };
     draw();
-    el.addEventListener('input', e => { if (e.target.dataset.c) { rows[e.target.dataset.c] = e.target.value; total(); } });
+    el.addEventListener('input', e => { if (e.target.dataset.c) { rows[e.target.dataset.c] = e.target.value; total(); } if (e.target.id === 'bp-q') list(); });
     el.addEventListener('click', e => {
       const k = e.target.closest('[data-fill]')?.dataset.fill;
       if (k === 'auto') {   // every category you spent on, rounded sensibly; ones with no spending keep what you typed
@@ -391,10 +420,9 @@ function planSheet(m, cats, plan) {
         if (!Object.keys(prev).length) toast(`No earlier plan to copy. Set this one, and next month can copy it.`);
         else { for (const c of Object.keys(rows)) delete rows[c]; Object.assign(rows, prev); draw(); toast(`Copied ${Object.keys(prev).length} categories from ${srcLabel}`); }
       }
-      const ad = e.target.closest('[data-add]')?.dataset.add; if (ad) { rows[ad] = Math.round((avg[ad] || 0) / 100) * 100 || ''; draw(); el.querySelector(`[data-c="${CSS.escape(ad)}"]`)?.focus(); }
+      if (e.target.closest('[data-addtoggle]')) { const b = el.querySelector('#bp-add'); b.classList.toggle('open'); e.target.closest('[data-addtoggle]').setAttribute('aria-expanded', b.classList.contains('open')); if (b.classList.contains('open')) setTimeout(() => b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 200); }
+      const ad = e.target.closest('[data-add]')?.dataset.add; if (ad) { rows[ad] = Math.round((avg[ad] || 0) / 100) * 100 || ''; draw(); toast(`${ad} added to the plan`); }
       const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { delete rows[rm]; draw(); }
-      if (e.target.closest('[data-newcat]')) { el.querySelector('#bp-new').hidden = false; el.querySelector('#bp-nn').focus(); }
-      if (e.target.closest('[data-nc-cancel]')) el.querySelector('#bp-new').hidden = true;
       if (e.target.closest('[data-nc-add]')) addNew();
       if (e.target.closest('[data-manage]')) close();
     });
@@ -402,7 +430,7 @@ function planSheet(m, cats, plan) {
       const name = el.querySelector('#bp-nn').value.trim(); if (!name) return;
       const ex = S.categories('expense').find(c => c.name.toLowerCase() === name.toLowerCase());
       if (!ex) { S.add('Categories', { id: S.newId('Categories'), kind: 'expense', name, exempt: false, hidden: false, custom: true, sort_order: 100 + S.categories('expense').length }); cats.push(name); }
-      rows[ex?.name || name] = ''; el.querySelector('#bp-nn').value = ''; el.querySelector('#bp-new').hidden = true; draw(); toast(ex ? `${ex.name} added to the plan` : `Category “${name}” created`);
+      rows[ex?.name || name] = ''; el.querySelector('#bp-nn').value = ''; el.querySelector('#bp-q').value = ''; draw(); toast(ex ? `${ex.name} added to the plan` : `Category “${name}” created`);
       el.querySelector(`[data-c="${CSS.escape(ex?.name || name)}"]`)?.focus();
     };
     el.querySelector('#bp-nn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNew(); } });
@@ -497,8 +525,8 @@ function insights(root) {
   root.onchange = null;
   root.onclick = e => {
     if (e.target.closest('[data-iperiod]')) return insPeriodSheet(root);
-    if (e.target.closest('[data-iaccs]')) return pickSheet('Accounts', accItems(S.all('Accounts').filter(a => a.status !== 'closed' && !a.archived)), { multi: true, value: state.iAccs, onPick: v => { state.iAccs = v; insights(root); } });
-    if (e.target.closest('[data-icats]')) return pickSheet('Categories', catItems(), { multi: true, value: state.iCats, onPick: v => { state.iCats = v; insights(root); } });
+    if (e.target.closest('[data-iaccs]')) return pickSheet('Accounts', accItems(S.all('Accounts').filter(a => a.status !== 'closed' && !a.archived)), { multi: true, value: state.iAccs, allLabel: 'All accounts', allIcon: icon('money', 'icon-svg i16'), onPick: v => { state.iAccs = v; insights(root); } });
+    if (e.target.closest('[data-icats]')) return pickSheet('Categories', catItems(), { multi: true, value: state.iCats, allLabel: 'All categories', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => { state.iCats = v; insights(root); } });
     if (e.target.closest('button[data-life]')) { state.life = !state.life; return insights(root); }
     if (e.target.closest('[data-insx]')) { sessionStorage.setItem('mm_ins_x_' + from + to, '1'); return insights(root); }
     if (e.target.closest('[data-insn]')) { state.insIdx = (state.insIdx || 0) + 1; return insights(root); }

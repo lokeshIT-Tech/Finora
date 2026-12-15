@@ -196,7 +196,7 @@ function gapKey() {
   return `<div class="gap-key"><span><i class="g"></i><b>Fine</b><em>up to ${pc(g)}</em></span><span><i class="a"></i><b>Drifting</b><em>${pc(g)} – ${pc(a)}</em></span><span><i class="r"></i><b>Rebalance</b><em>over ${pc(a)}</em></span></div>`;
 }
 /** Edit the colour bands. Amber always starts where green ends, so the ranges never overlap. */
-function bandsSheet(onDone) {
+export function bandsSheet(onDone) {
   const { g, a } = C.gapBands();
   sheet('Target vs actual colours', `<form class="form" id="bf">
     <p class="hint" style="margin-top:0">How far a class or portfolio can be from its target before its ± turns amber, then red. Same rule above and below target.</p>
