@@ -8,7 +8,7 @@ import * as CH from '../charges.js';
 import * as PX from '../prices.js';
 import { ASSET_CLASSES, GEOGRAPHIES, DEFAULT_SETTINGS } from '../schema.js';
 import { icon } from '../icons.js';
-import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, pie, CLASS_COLORS, PALETTE, menu, monthLabel } from '../ui.js';
+import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, pie, CLASS_COLORS, PALETTE, menu, monthLabel, fmtNum } from '../ui.js';
 import { lucide } from '../caticons.js';
 import * as PF from '../portfolios.js';
 import * as R from '../returns.js';
@@ -383,6 +383,16 @@ function sipByName(p, from, to) {
   return v;
 }
 const nth = n => n === 'last' ? 'last day' : n + (['th', 'st', 'nd', 'rd'][(n % 10 > 3 || [11, 12, 13].includes(n % 100)) ? 0 : n % 10]);
+/** One instalment line: date, amount, and units @ NAV (or Processing while it waits for its NAV). */
+const instRow = t => `<div class="small"><span>${niceDate(t.date)}</span><b>${inr(Number(t.amount) || 0, { full: true })}</b>
+  <span class="xs ${t.state === 'processing' ? 'amber' : 'muted'}">${t.state === 'processing' ? 'Processing · ' + SE.navWait(t.date).text.replace('Waiting for ', 'waits for ') : `${Number(t.units).toFixed(3)} u @ ₹${fmtNum(Number(t.price) || Number(t.amount) / Number(t.units), 2, 4)}${t.nav_date && t.nav_date !== t.date ? ` · ${niceDate(t.nav_date).replace(/ \d{4}$/, '')} NAV` : ''}`}</span></div>`;
+/** Every instalment of one SIP, newest first, grouped by year, with totals. */
+function sipAll(p) {
+  const h = SE.history(p), done = h.filter(t => t.state === 'done'), put = done.reduce((x, t) => x + (Number(t.amount) || 0), 0), u = done.reduce((x, t) => x + (Number(t.units) || 0), 0);
+  const years = [...new Set(h.map(t => t.date.slice(0, 4)))];
+  sheet(`${p.instrument}`, `<div class="sip-all"><div class="rd-kpis" style="margin-top:0"><div><span class="label">Instalments</span><p>${h.length}</p></div><div><span class="label">Invested</span><p>${inr(put)}</p></div><div><span class="label">Units</span><p>${fmtNum(u, 0, 3)}</p></div></div>
+    ${years.map(y => { const xs = h.filter(t => t.date.startsWith(y)); return `<p class="pk-h">${y} · ${xs.length} instalment${xs.length === 1 ? "" : "s"} · ${inr(xs.reduce((x, t) => x + (Number(t.amount) || 0), 0))}</p><div class="pk-card sip-inst all">${xs.map(instRow).join('')}</div>`; }).join('')}</div>`, { sub: 'All instalments' });
+}
 /** One plan row for month m: planned, paid, instalment dates and status. */
 function sipRow(p, m, budget) {
   const [from, to] = C.monthRange(m), linked = !!p.asset_id, rule = SE.planRule(p), sched = SE.hasSchedule(p);
@@ -425,9 +435,8 @@ function sip(el) {
           <div><span class="micro">Paid from</span><p>${r.p.account_id ? esc(S.get('Accounts', r.p.account_id)?.name || '-') : '-'}</p></div><div><span class="micro">Linked holding</span><p>${r.asset ? `<a href="#/wealth/asset/${r.asset.id}">${esc(r.asset.name)}</a>` : 'None (matched by name)'}</p></div>
           ${Number(r.p.step_pct) ? `<div><span class="micro">Step-up</span><p>+${r.p.step_pct}% on ${niceDate(SE.nextStep(r.p))}</p></div>` : ''}
           ${val && val.put ? `<div><span class="micro">Through this SIP</span><p>${inr(val.put)} → <b class="${val.now >= val.put ? 'pos' : 'neg'}">${inr(val.now)}</b></p></div><div><span class="micro">Units bought</span><p>${val.u.toFixed(3)}</p></div>` : ''}</div>
-        ${r.asset ? `<p class="micro" style="margin-top:.875rem">Instalments</p>${r.hist.length ? `<div class="sip-inst">${r.hist.slice(0, 8).map(t => `<div class="row between small"><span>${niceDate(t.date)}</span><span>${inr(Number(t.amount) || 0, { full: true })}</span>
-            <span class="xs ${t.state === 'processing' ? 'amber' : 'muted'}">${t.state === 'processing' ? 'Processing · ' + SE.navWait(t.date).text.replace('Waiting for ', 'waits for ') : `${Number(t.units).toFixed(3)} u @ ₹${(Number(t.amount) / Number(t.units)).toFixed(2)}${t.nav_date && t.nav_date !== t.date ? ` (${niceDate(t.nav_date).replace(/ \d{4}$/, '')} NAV)` : ''}`}</span></div>`).join('')}</div>`
-          : '<p class="xs muted">None yet. The first one is placed on the next SIP date.</p>'}` : ''}
+        ${r.asset ? `<div class="row between base" style="margin-top:.875rem"><p class="micro" style="margin:0">Last ${Math.min(3, r.hist.length) || ''} instalment${Math.min(3, r.hist.length) === 1 ? '' : 's'}</p>${r.hist.length > 3 ? `<button class="link xs" data-sipall="${r.p.id}">See all ${r.hist.length} ${icon('chevr', 'icon-svg i12')}</button>` : ''}</div>
+          ${r.hist.length ? `<div class="sip-inst">${r.hist.slice(0, 3).map(instRow).join('')}</div>` : '<p class="xs muted">None yet. The first one is placed on the next SIP date.</p>'}` : ''}
         ${r.p.notes ? `<p class="small muted">${esc(r.p.notes)}</p>` : ''}
         <div class="row gap wrap" style="margin-top:.75rem">${cur && r.did < r.planned * 0.95 ? `<button class="btn small" data-sippay="${r.p.id}">Record payment</button>` : ''}<button class="btn ghost small" data-sipedit="${r.p.id}">${icon('pencil', 'icon-svg i12')} Edit</button></div></div>` : ''}</div>`; }).join('')}</section>`
     : `<section class="card center"><p class="big-icon">💰</p><b>No SIP plan yet</b><p class="muted">Add your SIPs: each one invests on its own schedule and lands in your holdings.</p></section>`}
@@ -435,6 +444,7 @@ function sip(el) {
   el.querySelector('[data-lead]')?.addEventListener('change', e => { S.setSetting('sip_remind_days', Number(e.target.value)); toast(`You'll be reminded ${e.target.value === '1' ? 'the day before' : e.target.value + ' days before'} each SIP`); });
   el.onclick = e => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.sipall) { const p = S.get('SipPlan', t.dataset.sipall); if (p) return sipAll(p); }
     if (t.hasAttribute('data-hidehelp')) { sipUI.help = false; localStorage.setItem('mm_sip_help', '0'); return sip(el); }
     if (t.hasAttribute('data-showhelp')) { sipUI.help = true; localStorage.setItem('mm_sip_help', '1'); return sip(el); }
     if (t.dataset.sm) { sipUI.m = C.addMonths(m, Number(t.dataset.sm)); return sip(el); }

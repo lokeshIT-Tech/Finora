@@ -630,14 +630,18 @@ function dividendForm(a, tr = null) {
   } });
 }
 
-const state = { cls: null, f: {}, q: '', view: (() => { try { if (!localStorage.getItem('mm_aview_v2')) { localStorage.setItem('mm_aview_v2', '1'); localStorage.setItem('mm_aview', 'grid'); } } catch {} return localStorage.getItem('mm_aview') || 'grid'; })()   /* grouped view (FinBoom) is the default once; the toggle still remembers your choice */, sort: 'value-d', search: false, open: new Set(), sel: new Set(), closed: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
-const SORTS = [['value-d', 'Value: high → low'], ['value-a', 'Value: low → high'], ['gain-d', 'Gain %: high → low'], ['gain-a', 'Gain %: low → high'], ['invested-d', 'Invested: high → low'], ['name-a', 'Name: A → Z'], ['region-a', 'Region: A → Z']];
+const state = { cls: null, f: {}, q: '', view: (() => { try { if (!localStorage.getItem('mm_aview_v2')) { localStorage.setItem('mm_aview_v2', '1'); localStorage.setItem('mm_aview', 'grid'); } } catch {} return localStorage.getItem('mm_aview') || 'grid'; })()   /* grouped view (FinBoom) is the default once; the toggle still remembers your choice */, sort: localStorage.getItem('mm_asort') || 'value-d', search: false, open: new Set(), sel: new Set(), closed: new Set(), group: localStorage.getItem('mm_agroup') !== '0' };
+const SORTS = [['custom', 'Custom order'], ['value-d', 'Value: high → low'], ['value-a', 'Value: low → high'], ['gain-d', 'Gain %: high → low'], ['gain-a', 'Gain %: low → high'], ['invested-d', 'Invested: high → low'], ['name-a', 'Name: A → Z'], ['region-a', 'Region: A → Z']];
 function sorted(list) {
   const g = a => { const i = C.assetInvested(a); return i ? (C.assetValue(a) - i) / i : 0; };
   const by = { 'value-d': (x, y) => C.assetValue(y) - C.assetValue(x), 'value-a': (x, y) => C.assetValue(x) - C.assetValue(y), 'gain-d': (x, y) => g(y) - g(x), 'gain-a': (x, y) => g(x) - g(y),
     'invested-d': (x, y) => C.assetInvested(y) - C.assetInvested(x), 'name-a': (x, y) => x.name.localeCompare(y.name), 'region-a': (x, y) => (x.geography || '').localeCompare(y.geography || '') || x.name.localeCompare(y.name) }[state.sort];
+  if (state.sort === 'custom') { const o = order(); return [...list].sort((x, y) => (o.ids.has(x.id) ? o.ids.get(x.id) : 1e6 - C.assetValue(x) / 1e12) - (o.ids.has(y.id) ? o.ids.get(y.id) : 1e6 - C.assetValue(y) / 1e12)); }
   return [...list].sort(by);
 }
+/** Your own order (Sort → Custom order): classes top to bottom and holdings inside each. Saved per profile. */
+function order() { const o = S.settingJSON('asset_order', {}); return { cls: o.cls || [], ids: new Map((o.ids || []).map((id, i) => [id, i])) }; }
+const clsRank = c => { const i = order().cls.indexOf(c); return i < 0 ? 99 + ASSET_CLASSES.indexOf(c) : i; };
 /** Header actions for the Assets tab (rendered into the Wealth page header). */
 export function assetsHeader(head, el) {
   head.innerHTML = state.search
@@ -691,13 +695,13 @@ export function renderAssets(el, cls) {
     <div class="grid2 a-sum2"><div><span class="label">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></div>
       <div class="a-ret" data-retall><span class="label">Returns</span>${RU.kpi(rOf(shown))}</div></div></section>
   <div class="row between" style="margin:.75rem 0"><button class="fbtn ${nFilters() ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${nFilters() ? ` · ${nFilters()}` : ''}</button>
-    <button class="hbtn plain" data-sort aria-label="Sort">${lucide('arrow-up-down', 'icon-svg i16')}</button></div>
+    <span class="row" style="gap:.375rem">${state.sort === 'custom' ? `<button class="link xs" data-arrange>${icon('pencil', 'icon-svg i12')} Arrange</button>` : ''}<button class="hbtn plain" data-sort aria-label="Sort: ${esc((SORTS.find(x => x[0] === state.sort) || SORTS[1])[1])}">${lucide('arrow-up-down', 'icon-svg i16')}</button></span></div>
   ${!shown.length && list.length ? '<section class="card center"><p class="muted">No holdings match.</p></section>' : ''}
   ${state.view === 'table' && shown.length ? `<section class="a-table"><div class="a-thead"><input type="checkbox" data-checkall ${shown.every(a => (a.ids || [a.id]).every(id => state.sel.has(id))) ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Cur. val ${icon('down', 'icon-svg i12')}</span></div>
       ${shown.map(a => { const v = val(a), i = inv(a);
         return `<div class="a-trow" data-asset="${a.id}">${chk(a)}<span class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}${a.ids?.length > 1 ? ` <span class="cnt">${a.ids.length}</span>` : ''}</span>${a.asset_type === 'Loan Given' ? '' : rTag(a)}</span><span class="a-val"><b>${inr(v, { full: true })}</b><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} (${pctTxt(v, i)})</span></span></div>`; }).join('')}
       <div class="a-tfoot">${shown.length} asset${shown.length === 1 ? '' : 's'}</div></section>`
-  : Object.entries(groups).sort((x, y) => y[1].reduce((s2, a) => s2 + val(a), 0) - x[1].reduce((s2, a) => s2 + val(a), 0)).map(([cat, items]) => {
+  : Object.entries(groups).sort((x, y) => state.sort === 'custom' ? clsRank(x[0]) - clsRank(y[0]) : y[1].reduce((s2, a) => s2 + val(a), 0) - x[1].reduce((s2, a) => s2 + val(a), 0)).map(([cat, items]) => {
       const v = items.reduce((s2, a) => s2 + val(a), 0), i = items.reduce((s2, a) => s2 + inv(a), 0), op = !state.closed.has(cat);   // groups start open, like FinBoom
       return `<section class="a-grp ${op ? 'open' : ''}"><button class="a-ghead" data-grp="${esc(cat)}">${icon('chev', 'icon-svg i16 chev')}<span class="tt-ic" style="color:${CLASS_COLORS[cat]};background:color-mix(in srgb, ${CLASS_COLORS[cat] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[cat] || 'circle-dashed')}</span>
         <span class="a-gl"><span class="a-gt"><span class="t">${esc(cat)}</span><span class="count">${items.length}</span></span>${R.tag(rOf(items), 'sm')}</span><span class="a-gright"><b>${inr(v)}</b><span class="g ${v - i >= 0 ? 'pos' : 'neg'}">${icon(v - i >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')} ${pctTxt(v, i)}</span></span></button>
@@ -717,7 +721,10 @@ export function renderAssets(el, cls) {
     if (e.target.closest('[data-retedit]')) return RU.settings(() => renderAssets(el));
     if (e.target.closest('[data-retall]')) return RU.detail('All holdings', shown.flatMap(real), { onDone: () => renderAssets(el) });
     if (b?.dataset.grp) { state.closed.has(b.dataset.grp) ? state.closed.delete(b.dataset.grp) : state.closed.add(b.dataset.grp); return renderAssets(el); }
-    if (b?.hasAttribute('data-sort')) return menu(b, SORTS.map(([k, l]) => ({ label: l, icon: state.sort === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { state.sort = k; renderAssets(el); } })));
+    if (b?.hasAttribute('data-sort')) return menu(b, [...SORTS.map(([k, l]) => ({ label: l, icon: state.sort === k ? icon('check') : '<span style="width:1rem"></span>',
+      onClick: () => { state.sort = k; localStorage.setItem('mm_asort', k); if (k === 'custom' && !S.setting('asset_order')) return orderSheet(active, el); renderAssets(el); } })), '-',
+      { label: 'Arrange custom order…', icon: icon('sliders'), onClick: () => orderSheet(active, el) }]);
+    if (b?.hasAttribute('data-arrange')) return orderSheet(active, el);
     if (b?.hasAttribute('data-filters')) return filterSheet(active, classes, el);
     if (b?.hasAttribute('data-bclear')) { state.sel.clear(); return renderAssets(el); }
     if (b?.hasAttribute('data-bdel')) { const n = state.sel.size; if (await confirmBox(`Delete ${n} asset${n === 1 ? '' : 's'}? Their trades go too. This can't be undone.`)) { S.bulk(() => state.sel.forEach(id => { S.all('Trades').filter(t => t.asset_id === id).forEach(t => S.remove('Trades', t.id)); S.remove('Assets', id); })); state.sel.clear(); toast(`${n} deleted`); } return; }
@@ -1010,4 +1017,47 @@ function liveLink(el, f, typeSel, a) {
     pick(b.dataset.code, b.dataset.name, b.dataset.cur || (b.dataset.code.startsWith('AMFI:') ? 'INR' : ''), b.dataset.geo || (b.dataset.code.startsWith('AMFI:') ? 'India' : ''), b.dataset.p, b.dataset.d);
   });
   linked.addEventListener('click', e => { if (e.target.closest('[data-unlink]')) { f.ticker.value = ''; f.last_price.value = ''; f.price_at.value = ''; showLinked(); q.focus(); } });
+}
+
+/** Custom order: drag classes and the holdings inside them (handle on the right, mouse or touch). Saved per profile; Sort switches to it. */
+function orderSheet(active, el) {
+  const o = order(), cats = [...new Set(active.map(a => a.category))].sort((x, y) => clsRank(x) - clsRank(y));
+  const byPos = (x, y) => (o.ids.has(x.id) ? o.ids.get(x.id) : 1e6 - C.assetValue(x) / 1e12) - (o.ids.has(y.id) ? o.ids.get(y.id) : 1e6 - C.assetValue(y) / 1e12);
+  const grip = `<span class="dd-h" aria-hidden="true"><svg class="icon-svg i16" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span>`;
+  sheet('Custom order', `<div class="dd">
+    <p class="hint" style="margin:0 0 .875rem">Drag <b>⠿</b> to move a class or a holding. Use the arrows if you prefer taps. To change a holding's class, edit it.</p>
+    <div class="dd-list">${cats.map(c => { const xs = active.filter(a => a.category === c).sort(byPos);
+      return `<section class="dd-grp" data-c="${esc(c)}"><div class="dd-gh"><span class="sq" style="background:${CLASS_COLORS[c] || '#999'}"></span><b class="grow">${esc(c)}</b><span class="xs muted">${xs.length}</span>
+        <button type="button" class="dd-mv" data-mv="-1" aria-label="Move ${esc(c)} up">${icon('up', 'icon-svg i14')}</button><button type="button" class="dd-mv" data-mv="1" aria-label="Move ${esc(c)} down">${icon('down', 'icon-svg i14')}</button>${grip}</div>
+        <div class="dd-body">${xs.map(a => `<div class="dd-item" data-id="${a.id}"><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(a.name)}</span><span class="xs muted">${esc(a.asset_type)} · ${inr(C.assetValue(a))}</span></span>
+          <button type="button" class="dd-mv" data-mv="-1" aria-label="Move ${esc(a.name)} up">${icon('up', 'icon-svg i14')}</button><button type="button" class="dd-mv" data-mv="1" aria-label="Move ${esc(a.name)} down">${icon('down', 'icon-svg i14')}</button>${grip}</div>`).join('')}</div></section>`; }).join('')}</div>
+    <div class="pk-foot"><button type="button" class="btn ghost" data-ddreset>Reset</button><button type="button" class="btn grow" data-ddsave>Save order</button></div></div>`, { onMount(m, close) {
+    const list = m.querySelector('.dd-list'), scroller = m.closest('.sheet')?.querySelector('.sheet-body') || m;
+    m.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return;
+      const it = b.closest('.dd-item') || b.closest('.dd-grp'), dir = Number(b.dataset.mv), sib = dir < 0 ? it.previousElementSibling : it.nextElementSibling;
+      if (sib) { dir < 0 ? sib.before(it) : sib.after(it); it.classList.add('dd-flash'); setTimeout(() => it.classList.remove('dd-flash'), 350); b.focus(); } });
+    // Drag: the real row moves through the list as you drag, so it works inside the sliding sheet on phones and with a mouse.
+    list.addEventListener('pointerdown', e => {
+      const h = e.target.closest('.dd-h'); if (!h || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const grpDrag = !!h.closest('.dd-gh'), it = grpDrag ? h.closest('.dd-grp') : h.closest('.dd-item'), box = grpDrag ? list : it.parentElement;
+      e.preventDefault(); it.classList.add('dd-on'); list.classList.add(grpDrag ? 'dd-grpmode' : 'dd-itemmode');   // listeners on window: moving the row in the list would drop pointer capture
+      let lastY = e.clientY, raf = 0;
+      const place = y => { for (const c of box.children) { if (c === it) continue; const r = c.getBoundingClientRect();
+          if (y < r.top + r.height / 2) { if (c.previousElementSibling !== it) c.before(it); return; } }
+        if (box.lastElementChild !== it) box.append(it); };
+      const tick = () => { const r = scroller.getBoundingClientRect(), edge = 56;
+        const v = lastY < r.top + edge ? -(r.top + edge - lastY) / 4 : lastY > r.bottom - edge ? (lastY - (r.bottom - edge)) / 4 : 0;
+        if (v) { scroller.scrollTop += v; place(lastY); } raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+      const id = e.pointerId, move = ev => { if (ev.pointerId !== id) return; ev.preventDefault(); lastY = ev.clientY; place(ev.clientY); };
+      const up = ev => { if (ev.pointerId !== id) return; cancelAnimationFrame(raf); it.classList.remove('dd-on'); list.classList.remove('dd-grpmode', 'dd-itemmode');
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+      window.addEventListener('pointermove', move, { passive: false }); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+    m.querySelector('[data-ddsave]').onclick = () => {
+      const keep = (o0 => (o0.ids || []).filter(id => !active.some(a => a.id === id)))(S.settingJSON('asset_order', {}));   // closed holdings keep their place
+      S.setSetting('asset_order', JSON.stringify({ cls: [...list.querySelectorAll('.dd-grp')].map(g => g.dataset.c), ids: [...[...list.querySelectorAll('.dd-item')].map(x => x.dataset.id), ...keep] }));
+      state.sort = 'custom'; localStorage.setItem('mm_asort', 'custom'); close(); toast('Custom order saved'); renderAssets(el); };
+    m.querySelector('[data-ddreset]').onclick = () => { S.setSetting('asset_order', ''); state.sort = 'value-d'; localStorage.setItem('mm_asort', 'value-d'); close(); toast('Back to value order'); renderAssets(el); };
+  } });
 }

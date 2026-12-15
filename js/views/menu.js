@@ -133,15 +133,18 @@ export function suggestions() {
 export function openNotifications(anchor, app) {
   if (document.querySelector('.notif-panel')) return document.querySelector('.notif-panel').remove();
   const draw = () => {
-    const sug = suggestions(), list = notifications();
-    p.innerHTML = `<div class="notif-head"><b>Notifications</b><span>${list.length + sug.length ? `${list.length ? list.length + ' reminder' + (list.length > 1 ? 's' : '') : ''}${list.length && sug.length ? ' · ' : ''}${sug.length ? sug.length + ' suggestion' + (sug.length > 1 ? 's' : '') : ''}` : "You're all caught up"}</span></div>
-      ${list.map(n => `<div class="notif" style="--stripe:${n.bad ? 'var(--neg)' : 'var(--brand)'}"><span class="ni">${icon(n.i, 'icon-svg i14')}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p><a class="btn ghost small" href="${n.h}">Open →</a></div>
-        <button class="icon-btn x" data-dis="${esc(n.k)}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></div>`).join('')}
-      ${sug.length ? `<p class="micro" style="padding:.75rem 1rem .25rem">Suggestions</p>` : ''}
-      ${sug.map(n => `<div class="notif" style="--stripe:${n.stripe}"><span class="ni">${n.e}</span><div><b>${esc(n.t)}</b><p>${esc(n.d)}</p>${n.snap ? `<button class="btn ghost small" data-snap>${esc(n.a)} →</button>` : `<a class="btn ghost small" href="${n.h}">${esc(n.a)} →</a>`}</div>
-        <button class="icon-btn x" data-dis="${n.k}" aria-label="Dismiss">${icon('x', 'icon-svg i14')}</button></div>`).join('')}
-      ${!list.length && !sug.length ? '<p class="muted center" style="padding:1.5rem">Nothing needs your attention.</p>' : ''}
-      <p class="hint center" style="padding:.5rem"><a href="#/more/settings?tab=preferences">Choose reminders →</a></p>`;
+    const sug = suggestions(), list = notifications(), n = list.length + sug.length;
+    // Sort reminders into what needs you now, what's coming up, and the rest.
+    const soon = x => /^(SIP |EMI |Card payment|Repay by|.* matures )/.test(x.t), groups = [['Needs attention', 'r', list.filter(x => x.bad)], ['Coming up', 'a', list.filter(x => !x.bad && soon(x))], ['Reminders', 'g', list.filter(x => !x.bad && !soon(x))]];
+    const item = (x, tone, ic, href, act, snap) => `<div class="nf ${tone}">${snap ? `<button class="nf-main" data-snap>` : `<a class="nf-main" href="${href}">`}<span class="nf-ic">${ic}</span>
+        <span class="nf-t"><b>${esc(x.t)}</b>${x.d ? `<span>${esc(x.d)}</span>` : ''}<em>${esc(act)} ${icon('chevr', 'icon-svg i12')}</em></span>${snap ? '</button>' : '</a>'}
+      <button class="nf-x" data-dis="${esc(x.k)}" aria-label="Dismiss ${esc(x.t)}">${icon('x', 'icon-svg i14')}</button></div>`;
+    p.innerHTML = `<div class="nf-head"><div><b>Notifications</b><span>${n ? `${list.length ? `${list.length} reminder${list.length > 1 ? 's' : ''}` : ''}${list.length && sug.length ? ' · ' : ''}${sug.length ? `${sug.length} suggestion${sug.length > 1 ? 's' : ''}` : ''}` : 'Nothing new'}</span></div>
+        <div class="row" style="gap:.25rem">${n ? `<button class="nf-clear" data-clear>Clear all</button>` : ''}<a class="nf-set" href="#/more/settings?tab=preferences" aria-label="Choose reminders">${icon('settings', 'icon-svg i16')}</a></div></div>
+      <div class="nf-body">
+      ${groups.filter(g => g[2].length).map(([t, tone, xs]) => `<p class="nf-sec">${t}<span>${xs.length}</span></p>${xs.map(x => item(x, tone, icon(x.i, 'icon-svg i16'), x.h, 'Open')).join('')}`).join('')}
+      ${sug.length ? `<p class="nf-sec">Suggestions<span>${sug.length}</span></p>${sug.map(x => item(x, 'b', `<span class="nf-emo">${x.e}</span>`, x.h, x.a, x.snap)).join('')}` : ''}
+      ${!n ? `<div class="nf-empty"><span>${icon('check', 'icon-svg i24')}</span><b>You're all caught up</b><p>Reminders for SIPs, EMIs, budgets and more show up here.</p></div>` : ''}</div>`;
   };
   const p = document.createElement('div'); p.className = 'notif-panel'; document.body.appendChild(p); draw();
   const close = () => { p.remove(); document.removeEventListener('pointerdown', out, true); };
@@ -149,7 +152,8 @@ export function openNotifications(anchor, app) {
   setTimeout(() => document.addEventListener('pointerdown', out, true));
   p.onclick = async e => {
     const k = e.target.closest('[data-dis]')?.dataset.dis;
-    if (k) { P.dismiss(k); draw(); app?.rerender(); return; }
+    if (k) { const row = e.target.closest('.nf'); row?.classList.add('out'); setTimeout(() => { P.dismiss(k); draw(); app?.rerender(); }, row ? 180 : 0); return; }
+    if (e.target.closest('[data-clear]')) { [...notifications(), ...suggestions()].forEach(x => P.dismiss(x.k)); draw(); app?.rerender(); return; }
     if (e.target.closest('[data-snap]')) { close(); (await import('./overview.js')).takeSnapshot(); return; }
     if (e.target.closest('a')) close();
   };

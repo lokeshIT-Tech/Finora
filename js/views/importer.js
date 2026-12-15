@@ -343,30 +343,36 @@ export async function render(root) {
   if (ui.tab === 'assets') {
     const trNote = ui.update ? '<div class="inote"><b>Update by Name mode:</b> trades go into the holding you already have with the same name, ticker or ISIN (GOLDBEES, “Parag Parikh Flexi Cap…”), and that holding is rebuilt from them. Trades already in Finora are skipped. Names you don\'t have yet become new holdings.</div>'
         : '<div class="inote plain"><b>Append mode:</b> every name in the file becomes a new holding with its trades, even if you already have one with the same name.</div>';
-    if (ui.aMode === 'trades') body = `${trNote}
-      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
-      <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
-      <section class="icard"><b>Upload tradebook</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 5,000 trades')}</div>
-        <p class="xs muted" style="margin:0 0 .875rem">We read the date, buy/sell, quantity and price (or NAV) columns, so any broker's trade or transaction report works.</p>
-        <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', TRADEBOOKS, ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}${TWO_MARKETS.has(ui.broker) ? `<div style="margin-top:.875rem">${seg([['IN', 'Indian stocks & funds'], ['US', 'US stocks']], ui.market, 'mk', 'small')}</div>` : ''}</div>
-        <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get the trade history from ${esc(ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha')}?</summary>${guide(TRADEBOOKS[ui.broker] || TRADEBOOK)}</details></section>`;
-    else body = `${tradeMode() ? trNote : (ui.update ? '<div class="inote"><b>Update by Name mode:</b> assets whose names match existing ones will have their value, quantity, and price updated. Assets not in this file are left untouched, and new names are added as fresh entries.</div>'
-        : '<div class="inote plain"><b>Append mode:</b> every row is added as a new asset, even if one with the same name already exists.</div>')}
-      <div style="margin:1.25rem 0 1rem">${seg([['broker', 'Holdings'], ['trades', 'Trade history'], ['standard', 'Standard']], ui.aMode, 'am')}</div>
-      <div style="margin-bottom:1rem">${seg([['0', 'Append'], ['1', 'Update by Name']], ui.update ? '1' : '0', 'up', 'small amber')}</div>
-      ${ui.aMode === 'broker' ? `<section class="icard"><b>Upload holdings file</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 500 rows')}</div>
-          <p class="xs muted" style="margin:0 0 .875rem">We work out the columns from the file, so most brokers and platforms work.</p>
-          <div style="border-top:1px solid var(--line);padding-top:1rem">${picker('broker', BROKERS, ui.broker)}${TWO_MARKETS.has(ui.broker) ? `<div style="margin-top:.875rem">${seg([['IN', 'Indian stocks & funds'], ['US', 'US stocks']], ui.market, 'mk', 'small')}</div>` : ''}</div>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(ui.broker)}?</summary>${guide(BROKERS[ui.broker])}</details></section>`
-      : `<div style="margin-bottom:1rem">${seg([['h', 'Holdings'], ['t', 'Transactions']], ui.sMode, 'sm', 'small')}</div>
-        ${ui.sMode === 't' ? `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">One row per buy, sell or dividend. We rebuild each holding from its rows: units, average price, invested amount and realised gain.</p>
-          <button class="btn ghost" data-tpltr>${icon('download', 'icon-svg i14')} Download CSV Template</button>
-          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${TR_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details></section>
-        <section class="icard"><b>Step 2: Upload File</b><div style="margin-top:.75rem">${drop('.csv, .xlsx · up to 5,000 rows')}</div></section>`
-        : `<section class="icard"><b>Step 1: Download Template</b><p class="small muted">One row per holding with what you have today. No buy history: use Transactions for that.</p>
-          <button class="btn ghost" data-tpl>${icon('download', 'icon-svg i14')} Download CSV Template</button><p class="xs muted" style="margin:.625rem 0 0">Works with any asset class: Stocks &amp; Equity, Equity Funds, Gold &amp; Silver, FD &amp; RD, EPF / PPF / NPS, etc.</p></section>
-        <section class="icard"><b>Step 2: Upload File</b><label class="small" style="display:block;margin:.75rem 0">Default Asset Class (for rows without a class column)<select id="defcls" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
-          ${drop('.csv, .xlsx · Max 500 rows')}</section>`}`}`;
+    const what = tradeMode() ? 't' : 'h', src = ui.aMode === 'standard' ? 'std' : 'broker', bk = what === 't' ? (ui.broker in TRADEBOOKS ? ui.broker : 'Zerodha') : ui.broker;
+    const holdNote = ui.update ? 'Holdings with the same name get their units, value and price updated. Holdings not in the file are left as they are; new names are added.'
+      : 'Every row is added as a new holding, even if one with the same name exists.';
+    const txNote = ui.update ? 'Trades go into the holding you already have with the same name, ticker or ISIN, and it is rebuilt from them. Trades already in Finora are skipped; new names become new holdings.'
+      : 'Every name in the file becomes a new holding with its trades, even if you already have one with that name.';
+    const opt = (attr, v, on, ic, t, sub) => `<button type="button" class="imp-opt ${on ? 'on' : ''}" data-${attr}="${v}"><span class="imp-oic">${ic}</span><span class="grow"><b>${t}</b><span>${sub}</span></span><span class="imp-radio"></span></button>`;
+    body = `<div class="imp-steps">
+      <p class="imp-step"><span>1</span>What are you importing?</p>
+      <div class="imp-opts">${opt('what', 'h', what === 'h', lucide('layout-grid', 'icon-svg i16'), 'Holdings', 'What you own today: units, value, price')}
+        ${opt('what', 't', what === 't', icon('repeat', 'icon-svg i16'), 'Transactions', 'Every buy, sell and dividend, for XIRR and history')}</div>
+      <p class="imp-step"><span>2</span>From where?</p>
+      <div class="imp-opts">${opt('src', 'broker', src === 'broker', tile(bk), 'Your broker\'s file', what === 't' ? 'Tradebook or transaction report: Zerodha, Groww, INDmoney…' : 'Holdings statement: Zerodha, Groww, INDmoney…')}
+        ${opt('src', 'std', src === 'std', icon('sheet', 'icon-svg i16'), 'Finora template', 'Our CSV with one row per ' + (what === 't' ? 'trade' : 'holding') + ': fill it from any sheet')}</div>
+      <p class="imp-step"><span>3</span>If it's already in Finora</p>
+      ${seg([['1', 'Update by Name'], ['0', 'Add as new']], ui.update ? '1' : '0', 'up', 'imp-up')}
+      <p class="xs muted" style="margin:.5rem 0 0">${what === 't' ? txNote : holdNote}</p>
+      <p class="imp-step"><span>4</span>${src === 'std' ? 'Download the template, fill it, upload' : 'Upload the file'}</p></div>
+    ${src === 'broker' ? `<section class="icard">
+        <div style="margin-bottom:.875rem">${picker('broker', what === 't' ? TRADEBOOKS : BROKERS, bk)}${TWO_MARKETS.has(bk) ? `<div style="margin-top:.875rem">${seg([['IN', 'Indian stocks & funds'], ['US', 'US stocks']], ui.market, 'mk', 'small')}</div>` : ''}</div>
+        ${drop(what === 't' ? 'CSV or Excel · up to 5,000 trades' : 'CSV or Excel · up to 500 rows')}
+        <p class="xs muted" style="margin:.75rem 0 0">${what === 't' ? 'We read the date, buy/sell, quantity and price (or NAV) columns, so any broker\'s trade report works.' : 'We work out the columns from the file, so most brokers and platforms work.'}</p>
+        <details class="where"><summary>${icon('chev', 'icon-svg i14')} Where do I get this file from ${esc(bk)}?</summary>${guide(what === 't' ? (TRADEBOOKS[bk] || TRADEBOOK) : BROKERS[bk])}</details></section>`
+      : what === 't' ? `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per buy, sell or dividend. Each holding is rebuilt from its rows: units, average price, invested and realised gain.</span>
+          <button class="btn ghost small" data-tpltr>${icon('download', 'icon-svg i14')} Template</button></div>
+          <details class="where"><summary>${icon('chev', 'icon-svg i14')} What goes in each column?</summary><ul class="guide tpl-cols">${TR_COLS.map(([k, v]) => `<li><b>${k}</b> ${esc(v)}</li>`).join('')}</ul></details>
+          <div style="margin-top:1rem">${drop('.csv, .xlsx · up to 5,000 rows')}</div></section>`
+      : `<section class="icard"><div class="row between" style="gap:.75rem;flex-wrap:wrap"><span class="small muted" style="flex:1 1 12rem">One row per holding with what you have today. Works for any class: stocks, funds, gold, FD, EPF / PPF / NPS…</span>
+          <button class="btn ghost small" data-tpl>${icon('download', 'icon-svg i14')} Template</button></div>
+          <label class="small" style="display:block;margin:1rem 0 .75rem">Asset class for rows without one<select id="defcls" class="sel-inline" style="display:block;width:100%;margin-top:.375rem">${options(Object.keys(DEF_CLASS), ui.defCls)}</select></label>
+          ${drop('.csv, .xlsx · up to 500 rows')}</section>`}`;
   } else {
     body = `<div style="margin:0 0 1rem">${seg([['bank', 'Import from Bank'], ['standard', 'Standard Import']], ui.tMode, 'tm')}</div>
       ${ui.tMode === 'bank' ? `<section class="icard"><b>Upload statement</b><div style="margin:.75rem 0">${drop('CSV or Excel · up to 2,000 rows')}</div>
@@ -393,10 +399,12 @@ export async function render(root) {
   const go = () => render(root);
   root.onclick = e => {
     const pk = e.target.closest('[data-pick]'); if (pk) return pickBrand(pk, pk.dataset.pick === 'broker' ? (tradeMode() ? TRADEBOOKS : BROKERS) : BANKS, pk.dataset.pick === 'broker' ? ui.broker : ui.bank, v => { ui[pk.dataset.pick] = v; go(); });
-    const t = e.target.closest('[data-tab],[data-am],[data-sm],[data-mk],[data-up],[data-tm],[data-tpl],[data-tpltr],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
+    const t = e.target.closest('[data-tab],[data-am],[data-what],[data-src],[data-sm],[data-mk],[data-up],[data-tm],[data-tpl],[data-tpltr],[data-tpltx],[data-cancel],[data-import],[data-all]'); if (!t) return;
     const d = t.dataset;
     if (d.tab) { ui.tab = d.tab; ui.preview = null; return go(); }
     if (d.am) { ui.aMode = d.am; return go(); }
+    if (d.what || d.src) { const what = d.what || (tradeMode() ? 't' : 'h'), src = d.src || (ui.aMode === 'standard' ? 'std' : 'broker');
+      if (src === 'std') { ui.aMode = 'standard'; ui.sMode = what; } else ui.aMode = what === 't' ? 'trades' : 'broker'; ui.preview = null; ui.err = ''; return go(); }
     if (d.sm) { ui.sMode = d.sm; ui.preview = null; ui.err = ''; return go(); }
     if (d.mk) { ui.market = d.mk; return go(); }
     if (d.up) { ui.update = d.up === '1'; return go(); }

@@ -51,4 +51,4 @@ export const GOAL_TEMPLATES = ['Retirement Corpus','Emergency Fund','Home Purcha
 
 /** Settings that describe one person's money (insurance cover, answers in Essentials, budgets, logs…): never copied when a
  *  new profile starts "with my setup". Only app setup (categories, rules, charges, layout, targets) is copied. */
-export const PERSONAL_SETTING = /^(import_log|dismissed|fx_|profile_|term_|health_|liab_|ef_ids|ef_mode|sip_budget|pf_goal|plan_|portfolios|last_|snap|dash_layout|ret_cfg)/;
+export const PERSONAL_SETTING = /^(import_log|dismissed|fx_|profile_|term_|health_|liab_|ef_ids|ef_mode|sip_budget|pf_goal|plan_|portfolios|last_|snap|dash_layout|ret_cfg|asset_order)/;
