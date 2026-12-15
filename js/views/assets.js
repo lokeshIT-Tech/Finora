@@ -441,7 +441,7 @@ function ensureHistory(a) {
   if (!(units0 > 1e-4 * scale) && !(amt0 > Math.max(0.01, 0.001 * invScale))) return;
   const first = [...all].sort((x, y) => x.date.localeCompare(y.date))[0];
   let date = a.bought_on || (a.created_at || C.today()).slice(0, 10); if (first && first.date < date) date = first.date;
-  S.add('Trades', { asset_id: a.id, date, kind: 'buy', units: units0 > 0 ? Math.round(units0 * 1e8) / 1e8 : '', price: units0 > 0 && amt0 > 0 ? amt0 / units0 : '', amount: Math.max(0, Math.round(amt0 * 100) / 100), account_id: '', note: 'Opening position' });
+  S.add('Trades', { asset_id: a.id, date, kind: 'buy', units: units0 > 0 ? Math.round(units0 * 1e9) / 1e9 : '', price: units0 > 0 && amt0 > 0 ? amt0 / units0 : '', amount: Math.max(0, Math.round(amt0 * 100) / 100), account_id: '', note: 'Opening position' });
 }
 ensureHistory.done = new Set();
 

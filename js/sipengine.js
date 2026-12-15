@@ -93,14 +93,14 @@ export function fill(o, px) {
     if (!(q.units > 0)) return null;
     if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
     const nu = units0 + q.units, ni = inv + q.cost * fx;
-    S.update('Assets', a.id, { units: Math.round(nu * 1e8) / 1e8, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
+    S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
       ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
     t = { units: q.units, price: px.price, amount: q.cost };   // the NAV / price you actually got (AMFI, exchange), exactly as published
   } else {
     const su = Math.min(q.units, units0); if (!(su > 0)) return null;
     const net = q.net * su / q.units, gain = net * fx - su * avg, nu = units0 - su;
     if (o.account_id) tx_id = cash(o, a, net * fx, `Sell · ${a.name}`);
-    S.update('Assets', a.id, { units: Math.round(nu * 1e8) / 1e8, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
+    S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(Math.max(0, inv - su * avg)), avg_price: nu ? avg : 0,
       current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)), realized_gain: r2((Number(a.realized_gain) || 0) + gain), status: nu > 0.0001 ? 'active' : 'closed', ...mark });
     t = { units: su, price: px.price, amount: r2(net), cost: r2(su * avg), gain: r2(gain) };
   }
