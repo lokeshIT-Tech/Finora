@@ -85,7 +85,7 @@ function insPeriodSheet(root) {
   sheet('Insights for', `<div class="per"><p class="pk-h" style="margin-top:0">Quick picks</p><div class="per-chips">${quick.map(([k, l]) => `<button type="button" class="per-chip ${cur === k ? 'on' : ''}" data-pk="${k}">${l}</button>`).join('')}</div>
     ${years.map(y => `<p class="pk-h">${y}</p><div class="per-months">${Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(m => `<button type="button" class="per-m ${cur === 'M:' + m || (cur === 'Month' && m === ym) ? 'on' : ''}" data-pk="${m === ym ? 'Month' : 'M:' + m}" ${m > ym ? 'disabled' : ''}>${mon(m)}</button>`).join('')}</div>`).join('')}
     <button type="button" class="btn ghost full" style="margin-top:1rem" data-pk="Custom">${lucide('calendar', 'icon-svg i14')} Custom dates…</button></div>`, { onMount(el, close) {
-    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close(); state.period = k; insights(root); };
+    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close(); if (k === 'Custom') return setTimeout(() => dateRange(state.from || C.monthStart(C.ym()), state.to || C.today(), (f, t) => { state.from = f; state.to = t; state.period = 'Custom'; insights(root); }), 60); state.period = k; insights(root); };
   } });
 }
 /** Period picker: quick ranges as chips, then every month of the last two years, then a custom range. */
@@ -100,7 +100,7 @@ function periodSheet(root) {
     <button type="button" class="btn ghost full" style="margin-top:1rem" data-pk="custom">${lucide('calendar', 'icon-svg i14')} Custom dates…</button>
     <p class="hint" style="margin:.75rem 0 0">Tip: with a month selected, ‹ and › step to the previous or next month.</p></div>`, { onMount(el, close) {
     el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close();
-      if (k === 'custom') return customRange(root);
+      if (k === 'custom') return setTimeout(() => customRange(root), 60);
       if (k.startsWith('m:')) { tstate.period = 'month'; state.month = k.slice(2); } else tstate.period = k;
       transactions(root); };
   } });
@@ -200,10 +200,18 @@ function transactions(root) {
   setLayer('tx-sel', tstate.sel.size > 0, () => { tstate.sel.clear(); transactions(live); });
 }
 
-function customRange(root) {
-  sheet('Custom period', `<form class="form" id="cr"><div class="grid2"><label>From<input type="date" name="from" value="${tstate.from}"></label><label>To<input type="date" name="to" value="${tstate.to || C.today()}"></label></div><button class="btn full">Apply</button></form>`,
-    { onMount(el, close) { el.querySelector('#cr').onsubmit = e => { e.preventDefault(); tstate.from = e.target.from.value; tstate.to = e.target.to.value; tstate.period = 'custom'; close(); }; } });
+/** From / To sheet with quick presets; checks the order and calls back with ISO dates. */
+function dateRange(from, to, onOk) {
+  const iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(C.today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return iso(d); };
+  sheet('Custom dates', `<form class="form" id="dr"><div class="per-chips" style="margin-bottom:.75rem">${[['7', 'Last 7 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months'], ['365', 'Last 1 year']].map(([n, l]) => `<button type="button" class="per-chip" data-back="${n}">${l}</button>`).join('')}</div>
+    <div class="grid2"><label>From<input type="date" name="from" value="${esc(from)}" max="${C.today()}" required></label><label>To<input type="date" name="to" value="${esc(to)}" max="${C.today()}" required></label></div>
+    <p class="hint neg" id="dr-err" hidden>“From” must be on or before “To”.</p><button class="btn full" style="margin-top:.5rem">Show this period</button></form>`, { onMount(el, close) {
+    const f = el.querySelector('#dr');
+    f.onclick = e => { const n = e.target.closest('[data-back]')?.dataset.back; if (n) { f.from.value = back(Number(n) - 1); f.to.value = C.today(); } };
+    f.onsubmit = e => { e.preventDefault(); if (f.from.value > f.to.value) { el.querySelector('#dr-err').hidden = false; return; } close(); onOk(f.from.value, f.to.value); };
+  } });
 }
+function customRange(root) { dateRange(tstate.from || C.monthStart(C.ym()), tstate.to || C.today(), (f, t) => { tstate.from = f; tstate.to = t; tstate.period = 'custom'; transactions(root); }); }
 
 /** Accounts as picker rows, grouped by type, with today's balance. */
 function accItems(list = C.activeAccounts()) {
@@ -345,13 +353,15 @@ function budget(root) {
 }
 
 function planSheet(m, cats, plan) {
-  const prev = Object.fromEntries(S.all('Budgets').filter(b => b.month === C.addMonths(m, -1)).map(b => [b.category, b.amount]));
+  const src = [...new Set(S.all('Budgets').map(b => b.month))].filter(x => x < m).sort().at(-1) || C.addMonths(m, -1);
+  const prev = Object.fromEntries(S.all('Budgets').filter(b => b.month === src).map(b => [b.category, b.amount]));
+  const srcLabel = src === C.addMonths(m, -1) ? 'last month' : monthLabel(src);
   const avg = {};
   for (let k = 1; k <= 3; k++) for (const [c, v] of C.spendByCategory(C.txInRange(...C.monthRange(C.addMonths(m, -k))))) avg[c] = (avg[c] || 0) + v / 3;
   const rows = { ...plan };
   sheet(`Monthly plan · ${monthLabel(m)}`, `<form id="bp" class="bp">
-    <div class="bp-tools"><button type="button" class="per-chip" data-fill="auto">${icon('sparkles', 'icon-svg i14')} Auto-suggest</button><button type="button" class="per-chip" data-fill="copy">${lucide('copy', 'icon-svg i14')} Copy last month</button></div>
-    <p class="hint" style="margin:.5rem 0 0">Auto-suggest uses your average of the last 3 months.</p>
+    <div class="bp-tools"><button type="button" class="per-chip" data-fill="auto">${icon('calculator', 'icon-svg i14')} Use my averages</button><button type="button" class="per-chip" data-fill="copy" ${Object.keys(prev).length ? '' : 'disabled title="No earlier month has a plan yet"'}>${lucide('copy', 'icon-svg i14')} ${Object.keys(prev).length ? `Copy ${esc(srcLabel)}` : 'Nothing to copy yet'}</button></div>
+    <p class="hint" style="margin:.5rem 0 0">“Use my averages” sets each category to what you spent on average over the last 3 months. ${Object.keys(prev).length ? `“Copy” brings over your plan from ${esc(srcLabel)}.` : '“Copy” works once an earlier month has a plan.'}</p>
     <p class="pk-h" id="bp-h">Your plan</p><div id="bp-rows"></div>
     <p class="pk-h">Add a category</p><div class="chip-wrap" id="bp-chips"></div>
     <div class="row" style="gap:1rem;margin-top:.75rem"><button type="button" class="link small row" style="gap:.25rem" data-newcat>${icon('plus', 'icon-svg i14')} New category</button><a class="link small row" style="gap:.25rem" href="#/money/settings" data-manage>${icon('sliders', 'icon-svg i14')} Manage categories</a></div>
@@ -371,7 +381,16 @@ function planSheet(m, cats, plan) {
     el.addEventListener('input', e => { if (e.target.dataset.c) { rows[e.target.dataset.c] = e.target.value; total(); } });
     el.addEventListener('click', e => {
       const k = e.target.closest('[data-fill]')?.dataset.fill;
-      if (k) { cats.forEach(c => { const v = k === 'auto' ? Math.round((avg[c] || 0) / 100) * 100 : Number(prev[c]); if (v) rows[c] = v; }); draw(); }
+      if (k === 'auto') {   // every category you spent on, rounded sensibly; ones with no spending keep what you typed
+        const round = v => v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v / 10) * 10;
+        let n = 0; for (const c of cats) if (avg[c] > 0) { rows[c] = round(avg[c]); n++; }
+        const kept = Object.keys(rows).filter(c => !(avg[c] > 0)); draw();
+        toast(n ? `${n} categor${n === 1 ? 'y' : 'ies'} set to your 3-month average${kept.length ? ` · ${kept.length} with no spending kept as is` : ''}` : 'No spending in the last 3 months to average yet');
+      }
+      if (k === 'copy') {
+        if (!Object.keys(prev).length) toast(`No earlier plan to copy. Set this one, and next month can copy it.`);
+        else { for (const c of Object.keys(rows)) delete rows[c]; Object.assign(rows, prev); draw(); toast(`Copied ${Object.keys(prev).length} categories from ${srcLabel}`); }
+      }
       const ad = e.target.closest('[data-add]')?.dataset.add; if (ad) { rows[ad] = Math.round((avg[ad] || 0) / 100) * 100 || ''; draw(); el.querySelector(`[data-c="${CSS.escape(ad)}"]`)?.focus(); }
       const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm) { delete rows[rm]; draw(); }
       if (e.target.closest('[data-newcat]')) { el.querySelector('#bp-new').hidden = false; el.querySelector('#bp-nn').focus(); }
@@ -450,10 +469,9 @@ function insights(root) {
   const per = n === 1 ? '1-month' : `${n}-month`;
   root.innerHTML = `<h1>Money insights</h1><p class="muted">${esc(label)}${lastExp ? ' · last expense ' + niceDate(lastExp.date) : ''}</p>${subnav('insights')}
   <div class="filter-row ins-filters">
-    <button class="pill-btn" data-iperiod>${lucide('calendar', 'icon-svg i14')} <span class="truncate">${esc({ Month: 'This Month', 'Last Mo': 'Last Month', '12M': 'Last 12 Months', YTD: 'Year to Date', Custom: 'Custom' }[state.period] || label)}</span> ${icon('chev', 'icon-svg i12')}</button>
+    <button class="pill-btn" data-iperiod>${lucide('calendar', 'icon-svg i14')} <span class="truncate">${esc({ Month: 'This Month', 'Last Mo': 'Last Month', '12M': 'Last 12 Months', YTD: 'Year to Date', Custom: label }[state.period] || label)}</span> ${icon('chev', 'icon-svg i12')}</button>
     <button class="pill-btn ${state.iAccs ? 'on' : ''}" data-iaccs>${icon('money', 'icon-svg i14')} <span class="truncate">${state.iAccs ? `${state.iAccs.size} account${state.iAccs.size === 1 ? '' : 's'}` : 'All accounts'}</span> ${icon('chev', 'icon-svg i12')}</button>
     <button class="pill-btn ${state.iCats ? 'on' : ''}" data-icats>${lucide('tag', 'icon-svg i14')} <span class="truncate">${state.iCats ? `${state.iCats.size} categor${state.iCats.size === 1 ? 'y' : 'ies'}` : 'All categories'}</span> ${icon('chev', 'icon-svg i12')}</button></div>
-  ${state.period === 'Custom' ? `<div class="grid2 form"><label>From<input type="date" id="cf" value="${state.from || C.monthStart(C.ym())}"></label><label>To<input type="date" id="ct" value="${state.to || C.today()}"></label></div>` : ''}
   <div class="mi-stats">
     <div class="mi-stat"><span class="mi-ic pos-bg">${icon('trendup', 'icon-svg i18')}</span><div><span class="xs muted">Total Income</span><b class="pos">${inr(t.income)}</b><span class="xs muted">${inr(t.income / n)}/mo</span></div></div>
     <div class="mi-stat"><span class="mi-ic neg-bg">${icon('trenddown', 'icon-svg i18')}</span><div><span class="xs muted">Total Expenses</span><b class="neg">${inr(t.spending)}</b><span class="xs muted">${inr(t.spending / n)}/mo</span></div></div>
@@ -490,8 +508,6 @@ function insights(root) {
       const life = !!e.target.closest('[data-life="1"]'); return nav(`#/money?type=${kind}&category=${encodeURIComponent(cat)}&from=${life ? '2000-01-01' : from}&to=${life ? C.today() : to}`); }
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) openTxForm(S.get('Transactions', tx));
   };
-  root.querySelector('#cf')?.addEventListener('change', e => { state.from = e.target.value; insights(root); });
-  root.querySelector('#ct')?.addEventListener('change', e => { state.to = e.target.value; insights(root); });
 }
 
 // ── Recurring ───────────────────────────────────────────────────────
