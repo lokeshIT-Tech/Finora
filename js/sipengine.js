@@ -92,7 +92,7 @@ export function fill(o, px) {
   if (o.kind === 'buy') {
     if (!(q.units > 0)) return null;
     if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
-    const nu = units0 + q.units, ni = inv + (q.cost - (Number(q.charges) || 0));   // invested = units × NAV / price, charges kept apart (as brokers show it); in the holding's own currency (₹ via each trade's rate, see C.avgFx); the bank entry carries the charges
+    const nu = units0 + q.units, ni = inv + C.tradeValue({ kind: 'buy', units: q.units, price: px.price, amount: q.cost, charges: q.charges });   // invested = units × NAV / price, charges kept apart (as brokers show it); in the holding's own currency (₹ via each trade's rate, see C.avgFx); the bank entry carries the charges
     S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
       ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
     t = { units: q.units, price: px.price, amount: q.cost };   // the NAV / price you actually got (AMFI, exchange), exactly as published
