@@ -92,7 +92,7 @@ export function fill(o, px) {
   if (o.kind === 'buy') {
     if (!(q.units > 0)) return null;
     if (!tx_id && o.account_id) tx_id = cash(o, a, -q.cost * fx, o.label || `${isSipLike(o) ? 'SIP' : 'Buy'} · ${a.name}`);
-    const nu = units0 + q.units, ni = inv + q.cost;   // invested stays in the holding's own currency (₹ via each trade's rate, see C.avgFx); only the bank entry is in ₹
+    const nu = units0 + q.units, ni = inv + (q.cost - (Number(q.charges) || 0));   // invested = units × NAV / price, charges kept apart (as brokers show it); in the holding's own currency (₹ via each trade's rate, see C.avgFx); the bank entry carries the charges
     S.update('Assets', a.id, { units: Math.round(nu * 1e9) / 1e9, invested: r2(ni), avg_price: ni / nu, current_value: r2(nu * (newer ? px.price : Number(a.last_price) || px.price)),
       ...mark, ...(a.status === 'closed' ? { status: 'active' } : {}) });
     t = { units: q.units, price: px.price, amount: q.cost };   // the NAV / price you actually got (AMFI, exchange), exactly as published
@@ -239,3 +239,22 @@ export function history(p) {
 }
 /** What a SIP-plan row put in during [from, to] (done + processing). */
 export const paidIn = (p, from, to) => history(p).filter(t => t.date >= from && t.date <= to).reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+/** v71: holdings' invested now leaves out charges (like Zerodha / Coin). Once per profile, take the charges of
+ *  earlier buys back out of each holding's invested amount (in proportion to the units still held after any sells). */
+export function migrateCharges() {
+  if (S.setting('inv_ex_charges') === '1') return 0;
+  let n = 0;
+  S.bulk(() => {
+    for (const a of S.all('Assets')) {
+      const tr = S.all('Trades').filter(t => t.asset_id === a.id), buys = tr.filter(t => t.kind === 'buy' && Number(t.charges) > 0);
+      if (!buys.length) continue;
+      const ch = buys.reduce((s2, t) => s2 + Number(t.charges), 0), bought = tr.filter(t => t.kind === 'buy').reduce((s2, t) => s2 + (Number(t.units) || 0), 0);
+      const share = tr.some(t => t.kind === 'sell') && bought > 0 ? Math.min(1, (Number(a.units) || 0) / bought) : 1, inv = Number(a.invested) || 0;
+      const ni = Math.max(0, r2(inv - ch * share)); if (Math.abs(ni - inv) < 0.005) continue;
+      S.update('Assets', a.id, { invested: ni, avg_price: Number(a.units) ? ni / Number(a.units) : a.avg_price }); n++;
+    }
+    S.setSetting('inv_ex_charges', '1');
+  });
+  return n;
+}

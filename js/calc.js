@@ -456,3 +456,15 @@ export function gapBands() {
   return { g, a };
 }
 export const gapTone = gap => { const { g, a } = gapBands(), x = Math.abs(gap); return x <= g + 1e-9 ? 'g' : x <= a + 1e-9 ? 'a' : 'r'; };
+
+/** What a trade is worth at its NAV / price, the way brokers show it (Zerodha, Coin, Groww):
+ *  a buy's stored amount is what left your bank (charges included), so the trade value is that minus the charges;
+ *  a sell's stored amount is what reached your bank (charges taken out), so the trade value adds them back.
+ *  No charges recorded: units × price when both are known, else the stored amount (FDs, property, dividends). */
+export function tradeValue(t) {
+  const amt = Number(t.amount) || 0, ch = Number(t.charges) || 0, u = Number(t.units) || 0, p = Number(t.price) || 0;
+  if (ch > 0 && t.kind === 'buy') return Math.round((amt - ch) * 100) / 100;
+  if (ch > 0 && t.kind === 'sell') return Math.round((amt + ch) * 100) / 100;
+  if (u > 0 && p > 0 && (t.kind === 'buy' || t.kind === 'sell')) return Math.round(u * p * 100) / 100;
+  return amt;
+}

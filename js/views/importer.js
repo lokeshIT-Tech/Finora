@@ -288,7 +288,7 @@ export function rebuildFromTrades(assetId, target) {
   // Units held before the first trade in the file (bought earlier than the tradebook covers).
   const gap = target && Number(target.units) - unitsT > 0.001 ? Number(target.units) - unitsT : 0;   // ignore rounding dust (it made a 0-unit trade at a huge price)
   if (gap > 0 && list.length) {
-    const invT = (() => { let u = 0, i = 0; for (const t of list) { const q = Number(t.units) || 0; if (t.kind === 'buy') { u += q; i += Number(t.amount) || q * Number(t.price); } else if (u > 0) { i -= q * i / u; u -= q; } } return i; })();
+    const invT = (() => { let u = 0, i = 0; for (const t of list) { const q = Number(t.units) || 0; if (t.kind === 'buy') { u += q; i += C.tradeValue(t) || q * Number(t.price); } else if (u > 0) { i -= q * i / u; u -= q; } } return i; })();
     let p0 = Math.max(0, (Number(target.invested) || 0) - invT) / gap; if (!(p0 > 0) || p0 > 50 * (Number(target.avg_price) || list[0].price)) p0 = Number(target.avg_price) || list[0].price;
     const d0 = new Date(list[0].date); d0.setDate(d0.getDate() - 1);
     S.add('Trades', { asset_id: assetId, date: d0.toISOString().slice(0, 10), kind: 'buy', units: Math.round(gap * 1e9) / 1e9, price: p0, amount: Math.round(gap * p0 * 100) / 100, account_id: '', note: 'Opening position' });
@@ -296,7 +296,7 @@ export function rebuildFromTrades(assetId, target) {
   }
   for (const t of list) {
     const q = Number(t.units) || 0, p = Number(t.price) || (q ? Number(t.amount) / q : 0), amt = Number(t.amount) || q * p;   // amount paid / received, charges included
-    if (t.kind === 'buy') { units += q; inv += amt; }
+    if (t.kind === 'buy') { units += q; inv += C.tradeValue({ ...t, amount: amt }); }   // invested leaves out charges, like brokers
     else { const avg = units ? inv / units : 0, cost = Math.min(q, units) * avg, gain = amt - cost; units = Math.max(0, units - q); inv = Math.max(0, inv - cost); real += gain;
       if (t.id && (Math.abs((Number(t.cost) || 0) - cost) > 0.01)) S.update('Trades', t.id, { cost: Math.round(cost * 100) / 100, gain: Math.round(gain * 100) / 100 }); }
   }

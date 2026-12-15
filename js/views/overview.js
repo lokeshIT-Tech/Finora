@@ -56,7 +56,7 @@ export function activity(n = 5) {
   for (const tr of S.all('Trades')) { if (tr.note === 'Opening position' || tr.tx_id) continue; const a = S.get('Assets', tr.asset_id); if (!a) continue;
     const k = { buy: a.asset_type === 'Loan Given' ? 'Lent more' : 'Bought', sell: 'Sold', repay: 'Repayment received', dividend: 'Dividend' }[tr.kind] || tr.kind;
     ev.push({ date: tr.date, at: tr.created_at || '', title: `${k} · ${a.name}`, kind: Number(tr.units) ? `${Number(tr.units).toLocaleString('en-IN', { maximumFractionDigits: 8 })} units` : 'Trade',
-      ic: icon(tr.kind === 'buy' ? 'trend' : 'down', 'icon-svg i16'), tone: tr.kind === 'buy' ? 'blue' : 'pos', amt: amt(tr.amount), attr: `data-asset="${a.id}"` }); }
+      ic: icon(tr.kind === 'buy' ? 'trend' : 'down', 'icon-svg i16'), tone: tr.kind === 'buy' ? 'blue' : 'pos', amt: amt(C.tradeValue(tr)), attr: `data-asset="${a.id}"` }); }
   for (const a of S.all('Assets')) ev.push({ date: (a.created_at || a.bought_on || '').slice(0, 10), at: a.created_at || '', title: `Added ${a.name}`, kind: a.asset_type || 'Asset',
     ic: icon('plus', 'icon-svg i16'), tone: 'blue', amt: amt(C.assetValue(a)), attr: `data-asset="${a.id}"` });
   for (const l of S.all('Liabilities')) ev.push({ date: (l.created_at || l.start_date || '').slice(0, 10), at: l.created_at || '', title: `Added ${l.name}`, kind: l.type || 'Liability',
@@ -161,14 +161,10 @@ export function render(root) {
     ${change !== null && Math.abs(change) > 0.5 ? `<div class="nw-change ${change < 0 ? 'down' : ''}">${icon(change >= 0 ? 'trendup' : 'trenddown', 'icon-svg i16')}<b>${change >= 0 ? '+' : '−'}${inr(Math.abs(change))} (${change >= 0 ? '+' : '−'}${pct(Math.abs(last.net_worth ? change / last.net_worth : 0), 1)})</b><span class="xs muted">${prev2 && last === snaps.at(-1) ? 'between last 2 snapshots' : 'since last snapshot'}</span></div>`
       : ''}
     ${(() => { const owed = C.activeAssets().filter(a => a.asset_type === 'Loan Given').reduce((x, a) => x + C.assetValue(a), 0); return owed > 0.5 ? `<a class="owed" href="#/wealth?cls=Debt">incl. ${inr(owed)} owed to you</a>` : ''; })()}
-    ${series.length > 1 && !D.shown('nwtrend') ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
-    ${series.length > 1 && !D.shown('nwtrend') ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
-    ${estimated && !D.shown('nwtrend') ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
+    ${series.length > 1 ? sparkline(series, 300, 80, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) : ''}
+    ${series.length > 1 ? `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` : ''}
+    ${estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : ''}
     <div class="row" style="justify-content:flex-end;margin-top:.5rem"><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'View history →' : 'Take your first snapshot →'}</a></div>
-  </section>`,
-    nwtrend: () => `  <section class="card nw-chart"><div class="row between" style="margin-bottom:.5rem"><span class="label">Net worth chart</span><a class="arrow-link" href="#/wealth?tab=insights&view=snapshots">${snaps.length ? 'History →' : 'Snapshots →'}</a></div>
-    ${series.length > 1 ? sparkline(series, 300, 110, w.netWorth < 0 ? 'var(--neg)' : 'var(--brand)', slabels) + `<div class="date-row"><span>${new Date(pts[0].d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }).toUpperCase()}</span><span>${snapDate.toUpperCase()}</span></div>` + (estimated ? '<p class="xs muted" style="margin:.375rem 0 0">Estimated from your income and spending. Snapshots make this exact.</p>' : '')
-      : '<p class="muted small" style="margin:0">Take a snapshot each month and your net worth chart builds up here.</p>'}
   </section>`,
     quick: () => `  <p class="label" style="margin:0 0 .5rem">Quick add</p>
   <div class="quick">

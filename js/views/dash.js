@@ -10,8 +10,7 @@ import { icon } from '../icons.js';
 
 /** [key, name, what it shows, on by default, top area?] */
 export const WIDGETS = [
-  ['networth', 'Net worth', 'Your net worth today and the change since your last snapshot', true, true],
-  ['nwtrend', 'Net worth chart', 'Your net worth over time, from your snapshots', true, true],
+  ['networth', 'Net worth & chart', 'Your net worth, the change since your last snapshot and its chart over time', true, true],
   ['quick', 'Quick add', 'Buttons for expense, asset, snapshot and import', true, true],
   ['month', 'This month', 'Money in, out and saved, with your budget pace', true, true],
   ['recent', 'Recent activity', 'Your last few entries', true, true],
@@ -32,13 +31,10 @@ export function layout() {
   const saved = S.settingJSON('dash_layout', null), out = [];
   if (Array.isArray(saved)) for (const [k, on] of saved) if (WIDGETS.some(w => w[0] === k) && !out.some(x => x[0] === k)) out.push([k, !!on]);
   for (const w of WIDGETS) if (!out.some(x => x[0] === w[0])) out.push([w[0], w[3]]);
-  // v70 split the net worth card in two: older saved layouts get the chart right under the number, shown if the number is.
-  if (Array.isArray(saved) && !saved.some(x => x[0] === '_v2')) { const i = out.findIndex(x => x[0] === 'nwtrend'), nw = out.find(x => x[0] === 'networth');
-    const [t] = out.splice(i, 1); t[1] = t[1] || !!nw?.[1]; out.splice(out.findIndex(x => x[0] === 'networth') + 1, 0, t); }
   return out;
 }
 export const shown = k => layout().find(x => x[0] === k)?.[1] ?? true;
-export const saveLayout = l => S.setSetting('dash_layout', JSON.stringify([...l.filter(x => x[0] !== '_v2'), ['_v2', 1]]));
+export const saveLayout = l => S.setSetting('dash_layout', JSON.stringify(l.filter(x => x[0] !== '_v2')));
 export const resetLayout = () => S.setSetting('dash_layout', '');
 
 const head = (label, href, link = 'Details →') => `<div class="row between base" style="margin-bottom:.75rem"><span class="label">${label}</span>${href ? `<a class="arrow-link" href="${href}">${link}</a>` : ''}</div>`;
@@ -72,11 +68,6 @@ function portfolios() {
       <div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${x.share * 100}%" data-tip="${esc(x.name)}: ${pct(x.share, 1)}"></span>${x.t != null ? `<i class="tick" style="left:${x.t * 100}%" data-tip="Target ${pct(x.t)}"></i>` : ''}</div>
       <div class="row between xs muted" style="margin-top:.25rem"><span class="row" style="gap:.375rem">Invested ${inr(x.inv)}${R.tag(R.returnOf(x.items), 'sm')}</span><span>${pct(x.share, 1)}${x.t != null ? ` of ${pct(x.t)} target` : ''}</span></div></div>`).join('')}</section>`;
 }
-function nwtrend() {
-  const sn = C.snapshots().slice(-24);
-  if (sn.length < 2) return `<section class="card">${head('Net worth chart', '#/wealth?tab=insights&view=snapshots', 'Snapshots →')}<p class="muted small">Take a snapshot each month and your net worth chart builds up here.</p></section>`;
-  return `<section class="card">${head('Net worth chart', '#/wealth?tab=insights&view=snapshots', 'History →')}${lineChart(sn.map(s => ({ label: new Date(s.date).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }), value: Number(s.net_worth) })), { h: 160, dots: sn.length < 14 })}</section>`;
-}
 function spend() {
   const list = C.spendByCategory(C.txInRange(...C.monthRange(C.ym()))).slice(0, 5), tot = list.reduce((s, [, v]) => s + v, 0);
   return `<section class="card">${head('Top spending this month', '#/money/insights')}
@@ -96,7 +87,7 @@ function upcoming() {
       + (items.length > 8 ? `<p class="xs muted" style="margin:.375rem 0 0">+${items.length - 8} more</p>` : '')
       : '<p class="muted small">Nothing due in the next 30 days. Set up salary, bills and SIPs in Recurring.</p>'}</section>`;
 }
-export const EXTRA = { cashflow, alloc, portfolios, nwtrend, spend, upcoming };
+export const EXTRA = { cashflow, alloc, portfolios, spend, upcoming };
 
 /** Settings → Dashboard: switch cards on/off and move them up or down. */
 export function settingsHtml() {
