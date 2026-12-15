@@ -3,6 +3,7 @@
 import * as S from '../store.js';
 import * as C from '../calc.js';
 import * as PF from '../portfolios.js';
+import * as R from '../returns.js';
 import * as SE from '../sipengine.js';
 import { groupBars, inr, pct, esc, barChart, lineChart, pie, CLASS_COLORS, niceDate } from '../ui.js';
 import { icon } from '../icons.js';
@@ -65,7 +66,7 @@ function portfolios() {
   return `<section class="card">${head('Portfolios', '#/wealth?tab=allocation&view=asset&by=portfolio', 'Details →')}
     ${P.rows.sort((a, b) => b.val - a.val).map(x => `<div class="dash-pf"><div class="row between"><b class="small truncate">${esc(x.name)}</b><span class="small">${inr(x.val)} <span class="xs ${x.pl >= 0 ? 'pos' : 'neg'}">${x.pl >= 0 ? '+' : '−'}${inr(Math.abs(x.pl))} (${x.inv ? pct(x.pl / x.inv, 1) : '—'})</span></span></div>
       <div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${x.share * 100}%" data-tip="${esc(x.name)}: ${pct(x.share, 1)}"></span>${x.t != null ? `<i class="tick" style="left:${x.t * 100}%" data-tip="Target ${pct(x.t)}"></i>` : ''}</div>
-      <div class="row between xs muted" style="margin-top:.25rem"><span>Invested ${inr(x.inv)}</span><span>${pct(x.share, 1)}${x.t != null ? ` of ${pct(x.t)} target` : ''}</span></div></div>`).join('')}</section>`;
+      <div class="row between xs muted" style="margin-top:.25rem"><span class="row" style="gap:.375rem">Invested ${inr(x.inv)}${R.tag(R.returnOf(x.items), 'sm')}</span><span>${pct(x.share, 1)}${x.t != null ? ` of ${pct(x.t)} target` : ''}</span></div></div>`).join('')}</section>`;
 }
 function nwtrend() {
   const sn = C.snapshots().slice(-24);

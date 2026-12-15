@@ -10,6 +10,7 @@
 // Typed values are kept while you move around the app, so a background sync never resets them.
 import * as C from '../calc.js';
 import { inr, esc } from '../ui.js';
+import { icon } from '../icons.js';
 
 const f = (n, d = 0) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: d });
 const rs = n => '₹' + f(Math.round(n));
@@ -286,18 +287,24 @@ function xirrUI(form, out) {
       <label>Current value (₹)<input type="number" inputmode="decimal" step="any" data-s="value" value="${xsip.value}"></label>`;
     sipOut();
   } else {
-    form.innerHTML = seg + `<p class="hint">Enter each investment as a negative amount and today's value (or what you received) as a positive amount.</p>
-      ${xflows.map((fl, i) => `<div class="row gap"><input type="date" data-i="${i}" data-k="date" value="${fl.date}" class="grow" aria-label="Date"><input type="number" inputmode="decimal" step="any" data-i="${i}" data-k="amount" value="${fl.amount}" class="grow" aria-label="Amount"><button type="button" class="icon-btn" data-rm="${i}" aria-label="Remove row">✕</button></div>`).join('')}
-      <button type="button" class="btn small ghost" data-addrow>+ Add row</button>`;
+    form.innerHTML = seg + `<p class="hint" style="margin:0 0 .75rem">Add each amount you invested (<b>−</b>) and what you got back or the value today (<b>+</b>). Tap the sign to switch.</p>
+      <div class="xf"><div class="xf-head"><span>Date</span><span>Amount (₹)</span><span></span></div>
+      ${xflows.map((fl, i) => { const out = Number(fl.amount) < 0 || (Number(fl.amount) === 0 && fl.sign !== '+'); return `<div class="xf-row"><input type="date" data-i="${i}" data-k="date" value="${fl.date}" aria-label="Date ${i + 1}">
+        <div class="xf-amt ${out ? 'out' : 'in'}"><button type="button" class="xf-sg" data-sg="${i}" aria-label="${out ? 'Invested: tap for received' : 'Received: tap for invested'}">${out ? '−' : '+'}</button><input type="number" inputmode="decimal" step="any" min="0" data-i="${i}" data-k="amount" value="${Math.abs(Number(fl.amount)) || ''}" placeholder="0" aria-label="Amount ${i + 1}"></div>
+        <button type="button" class="icon-btn xf-rm" data-rm="${i}" aria-label="Remove row ${i + 1}">${icon('x', 'icon-svg i14')}</button></div>`; }).join('')}</div>
+      <div class="row between" style="margin-top:.75rem"><button type="button" class="btn small ghost" data-addrow>${icon('plus', 'icon-svg i14')} Add row</button><button type="button" class="link xs" data-sortx>Sort by date</button></div>`;
     flowOut();
   }
   form.oninput = form.onchange = e => {
     const s = e.target.dataset.s; if (s) { xsip[s] = Number(e.target.value) || 0; return sipOut(); }
-    const i = e.target.dataset.i; if (i !== undefined) { xflows[i][e.target.dataset.k] = e.target.dataset.k === 'amount' ? Number(e.target.value) : e.target.value; flowOut(); }
+    const i = e.target.dataset.i; if (i !== undefined) { const f = xflows[i];
+      if (e.target.dataset.k === 'amount') { const neg = f.amount < 0 || (f.amount === 0 && f.sign !== '+'); f.amount = (neg ? -1 : 1) * Math.abs(Number(e.target.value) || 0); } else f.date = e.target.value; flowOut(); }
   };
   form.onclick = e => {
     const m = e.target.closest('[data-xm]')?.dataset.xm; if (m) { xmode = m; return xirrUI(form, out); }
-    if (e.target.dataset.rm !== undefined) { xflows.splice(Number(e.target.dataset.rm), 1); return xirrUI(form, out); }
-    if (e.target.hasAttribute('data-addrow')) { xflows.push({ date: C.today(), amount: 0 }); xirrUI(form, out); }
+    const rm = e.target.closest('[data-rm]')?.dataset.rm; if (rm !== undefined) { xflows.splice(Number(rm), 1); return xirrUI(form, out); }
+    const sg = e.target.closest('[data-sg]')?.dataset.sg; if (sg !== undefined) { const f = xflows[sg], neg = f.amount < 0 || (f.amount === 0 && f.sign !== '+'); f.sign = neg ? '+' : '-'; f.amount = (neg ? 1 : -1) * Math.abs(f.amount); return xirrUI(form, out); }
+    if (e.target.closest('[data-sortx]')) { xflows.sort((x, y) => String(x.date).localeCompare(String(y.date))); return xirrUI(form, out); }
+    if (e.target.closest('[data-addrow]')) { xflows.push({ date: C.today(), amount: 0 }); xirrUI(form, out); form.querySelectorAll('[data-k="amount"]')[xflows.length - 1]?.focus(); }
   };
 }

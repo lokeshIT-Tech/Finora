@@ -11,6 +11,8 @@ import { icon } from '../icons.js';
 import { inr, pct, esc, sheet, options, formData, toast, confirmBox, niceDate, bar, lineChart, barChart, donut, pie, CLASS_COLORS, PALETTE, menu, monthLabel } from '../ui.js';
 import { lucide } from '../caticons.js';
 import * as PF from '../portfolios.js';
+import * as R from '../returns.js';
+import * as RU from './returnsui.js';
 import { renderAssets, openAssetForm, openAssetDetail, openAddPicker, renderAssetPage, assetsHeader } from './assets.js';
 import { renderLiabilities, openLoanForm, renderLoanPage } from './loans.js';
 import { takeSnapshot } from './overview.js';
@@ -50,11 +52,13 @@ function insights(el) {
   const sum12 = monthly.reduce((s2, x) => s2 + x.value, 0), active = monthly.filter(x => x.value > 0).length;
   const assets = C.activeAssets().filter(a => a.asset_type !== 'Loan Given');
   const byClass = {};
-  for (const a of assets) { const c = byClass[a.category] ||= { v: 0, i: 0 }; c.v += C.assetValue(a); c.i += C.assetInvested(a); }
+  for (const a of assets) { const c = byClass[a.category] ||= { v: 0, i: 0, xs: [] }; c.v += C.assetValue(a); c.i += C.assetInvested(a); c.xs.push(a); }
+  const rAll = R.returnOf(S.all('Assets'));
   const total = Object.values(byClass).reduce((s2, c) => s2 + c.v, 0) || 1;
   const classes = Object.entries(byClass).sort((x, y) => y[1].v - x[1].v);
   const biggest = [...assets].sort((x, y) => C.assetValue(y) - C.assetValue(x)).slice(0, 5);
-  const perf = assets.filter(a => C.assetInvested(a) > 0).map(a => ({ a, g: C.assetValue(a) - C.assetInvested(a), p: (C.assetValue(a) - C.assetInvested(a)) / C.assetInvested(a) })).sort((x, y) => y.p - x.p);
+  const perf = assets.filter(a => C.assetInvested(a) > 0).map(a => ({ a, r: R.ofAsset(a), g: C.assetValue(a) - C.assetInvested(a), p: (C.assetValue(a) - C.assetInvested(a)) / C.assetInvested(a) })).sort((x, y) => (y.r.rate ?? y.p) - (x.r.rate ?? x.p));
+  { const withR = perf.filter(x => x.r.rate != null); if (withR.length >= 2) perf.splice(0, perf.length, ...withR); }   // rank like with like: yearly returns only, when there are enough
   const at = Number(localStorage.getItem('mm_px_at') || 0), mins = at ? Math.round((Date.now() - at) / 60000) : null;
   const sel = monthly[insUI.m] || monthly.at(-1), selM = months[insUI.m] || months.at(-1);
   const gtxt = (v, i) => `${v - i >= 0 ? '+' : ''}${inr(v - i)} (${i ? (v - i >= 0 ? '+' : '') + pct((v - i) / i, 1) : '0.0%'})`;
@@ -63,7 +67,8 @@ function insights(el) {
     <p class="ins-big">${inr(inv.value, { full: true })}</p>
     <p class="small muted" style="margin:0">${mins == null ? 'Values are as you last saved them' : `Prices updated ${mins < 1 ? 'just now' : mins < 60 ? mins + 'm ago' : Math.round(mins / 60) + 'h ago'}`}</p>
     <div class="grid2 ins-split"><div><span class="label">Invested</span><p>${inr(inv.invested)}</p></div>
-      <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}">${gtxt(inv.value, inv.invested)}</p></div></div></section>
+      <div><span class="label">Overall gain</span><p class="${inv.gain >= 0 ? 'pos' : 'neg'}">${gtxt(inv.value, inv.invested)}</p></div></div>
+    <div class="ins-ret" data-retall><span class="label">Returns</span>${RU.kpi(rAll)}</div></section>
   <section class="card ins-card"><b class="ins-h">Monthly investments</b><p class="small muted" style="margin:.125rem 0 .75rem">${inr(sum12)} in the last 12 months${active ? `, about ${inr(sum12 / active)} in months you invested` : ''}</p>
     <div id="mi-chart">${barChart(monthly, { h: 170, color: '#6366f1', every: 2, thin: .4 })}</div>
     <div class="row between" style="margin-top:.75rem"><span style="font-size:.9375rem" id="mi-sel">${esc(sel.label)}: ${inr(sel.value)}</span><a class="arrow-link small" id="mi-go" href="#/money?type=All&category=Investment&from=${C.monthRange(selM)[0]}&to=${C.monthRange(selM)[1]}">See transactions ${icon('chevr', 'icon-svg i12')}</a></div>
@@ -71,13 +76,15 @@ function insights(el) {
   <section class="card ins-card"><div class="row between"><b class="ins-h">By asset class</b><a class="small arrow-link" href="#/wealth?tab=allocation">See allocation</a></div>
     ${classes.length ? `<div class="cls-strip">${classes.map(([k, c]) => `<span style="flex:${c.v};background:${CLASS_COLORS[k] || '#999'}" data-tip="${esc(k)}: ${inr(c.v)} · ${pct(c.v / total)}"></span>`).join('')}</div>
     ${classes.map(([k, c]) => `<a class="ins-row" href="#/wealth?cls=${encodeURIComponent(k)}"><span class="dot" style="background:${CLASS_COLORS[k]}"></span><div class="grow"><span>${esc(k)} <span class="xs muted">${pct(c.v / total)}</span></span><span class="xs muted" style="display:block">Invested ${inr(c.i)}</span></div>
-      <div style="text-align:right"><b>${inr(c.v)}</b><span class="xs ${c.v - c.i >= 0 ? 'pos' : 'neg'}" style="display:block">${gtxt(c.v, c.i)}</span></div>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}` : '<p class="muted">No holdings yet.</p>'}</section>
+      <div style="text-align:right"><b>${inr(c.v)}</b><span class="xs ${c.v - c.i >= 0 ? 'pos' : 'neg'}" style="display:block">${gtxt(c.v, c.i)}</span>${R.tag(R.returnOf(c.xs), 'sm')}</div>${icon('chevr', 'icon-svg i14 muted')}</a>`).join('')}` : '<p class="muted">No holdings yet.</p>'}</section>
   <section class="card ins-card"><b class="ins-h">Biggest holdings</b>
     ${biggest.map(a => { const v = C.assetValue(a); return `<div class="ins-row" data-asset="${a.id}"><div class="grow"><span class="truncate" style="display:block">${esc(a.name)}</span><div class="hold-bar"><span style="width:${v / total * 100}%"></span></div></div>
-      <div style="text-align:right;flex:none"><b>${inr(v)}</b><span class="xs muted" style="display:block">${pct(v / total)}</span></div>${icon('chevr', 'icon-svg i14 muted')}</div>`; }).join('') || '<p class="muted">No holdings yet.</p>'}</section>
-  ${perf.length > 1 ? `<section class="card ins-card"><b class="ins-h">Best &amp; weakest performers</b>${[...perf.slice(0, 3), ...(perf.length > 3 ? perf.slice(-Math.min(3, perf.length - 3)).reverse() : [])].map(x => `<div class="ins-row" data-asset="${x.a.id}"><span class="grow truncate">${esc(x.a.name)}</span><b class="${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</b>${icon('chevr', 'icon-svg i14 muted')}</div>`).join('')}</section>` : ''}`;
+      <div style="text-align:right;flex:none"><b>${inr(v)}</b><span class="xs muted" style="display:block">${pct(v / total)}</span>${R.tag(R.ofAsset(a), 'sm')}</div>${icon('chevr', 'icon-svg i14 muted')}</div>`; }).join('') || '<p class="muted">No holdings yet.</p>'}</section>
+  ${perf.length > 1 ? `<section class="card ins-card"><b class="ins-h">Best &amp; weakest performers</b>${[...perf.slice(0, 3), ...(perf.length > 3 ? perf.slice(-Math.min(3, perf.length - 3)).reverse() : [])].map(x => `<div class="ins-row" data-asset="${x.a.id}"><span class="grow" style="min-width:0"><span class="truncate" style="display:block">${esc(x.a.name)}</span><span class="xs ${x.g >= 0 ? 'pos' : 'neg'}">${inr(x.g, { sign: true })} (${pct(x.p, 1)})</span></span>${R.tag(x.r) || '<span class="xs muted">—</span>'}${icon('chevr', 'icon-svg i14 muted')}</div>`).join('')}<p class="xs muted" style="margin:.5rem 0 0">Ranked by return: XIRR or CAGR, or the plain gain % for holdings under a year. Holdings without a purchase date are left out.</p></section>` : ''}`;
   el.onclick = e => {
     const id = e.target.closest('[data-asset]')?.dataset.asset; if (id) return openAssetDetail(id);
+    if (e.target.closest('[data-retedit]')) return RU.settings(() => insights(el));
+    if (e.target.closest('[data-retall]')) return RU.detail('All investments', assets, { onDone: () => insights(el) });
     const hb = e.target.closest('#mi-chart .hit-bar'); if (hb) {   // update the footer only, so the chart doesn't redraw
       insUI.m = [...el.querySelectorAll('#mi-chart .hit-bar')].indexOf(hb); const mm = months[insUI.m], x = monthly[insUI.m];
       el.querySelector('#mi-sel').textContent = `${x.label}: ${inr(x.value)}`; el.querySelector('#mi-go').href = `#/money?type=All&category=Investment&from=${C.monthRange(mm)[0]}&to=${C.monthRange(mm)[1]}`; }
@@ -133,19 +140,22 @@ function assetAlloc(el) {
   const gapTone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : Math.abs(r.gap) > 0.2 ? 'r' : 'a';
   const sgn = x => (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1).replace(/\.0$/, '') + '%';
   const tgtList = ASSET_CLASSES.filter(c => targets[c] > 0);
+  const inCls = c => C.activeAssets().filter(a => !a.exclude_allocation && (C.classSplit(a)[c] || 0) > 0), rCls = c => R.returnOf(inCls(c));
+  const allIn = C.activeAssets().filter(a => !a.exclude_allocation);
   el.innerHTML = `
   <section class="panel"><div class="row between" style="margin-bottom:1rem"><h3 class="row" style="gap:.5rem">Target allocation${S.setting('allocation_targets') === DEFAULT_SETTINGS.allocation_targets ? '<span class="chip-mini amberc">Default</span>' : ''}</h3><button class="link small row" style="gap:.375rem" data-edit>${icon('pencil', 'icon-svg i12')} Edit</button></div>
     <div class="donut-box tgt-box"><div class="split tall">${tgtList.map(c => `<span data-k="${esc(c)}" style="flex:${targets[c]};background:${CLASS_COLORS[c]}"></span>`).join('')}</div>
     <div class="row wrap" style="gap:.375rem 1rem;margin-top:.625rem">${tgtList.map(c => `<span class="row xs tgt-leg" data-k="${esc(c)}" style="gap:.375rem"><span class="sq" style="background:${CLASS_COLORS[c]}"></span><span class="muted">${esc(c)}</span><b>${targets[c]}%</b></span>`).join('')}</div></div>
     ${tSum !== 100 ? `<p class="neg small" style="margin-top:.5rem">Targets add up to ${tSum}% — make them 100%.</p>` : ''}</section>
-  <section class="panel"><h3 style="margin-bottom:.75rem">Current allocation</h3>
+  <section class="panel"><div class="row between" style="margin-bottom:.75rem;gap:.5rem"><h3>Current allocation</h3>${total ? `<button class="ret-pill" data-rall>${R.tag(R.returnOf(allIn)) || '<span class="xs muted">Returns</span>'}${icon('chevr', 'icon-svg i12 muted')}</button>` : ''}</div>
     ${total ? `<div class="alert ${off.length ? '' : 'ok'}">${icon(off.length ? 'alert' : 'check')}<span>${off.length ? `Needs rebalancing. ${off.length} categor${off.length > 1 ? 'ies are' : 'y is'} off by over ${pct(thr)}.` : 'Balanced. Every category is within ' + pct(thr) + ' of its target.'}</span></div>` : '<p class="muted small">Add assets to see your allocation.</p>'}
     ${total ? `<div class="donut-box">${donut(rows.map(r => ({ label: r.c, value: r.cur, color: CLASS_COLORS[r.c] })), inr(total), 'Total')}
-    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<div class="legend-row" data-k="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span><span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span></div>`).join('')}</div></div>
+    <div style="margin-top:.75rem">${rows.filter(r => r.cur > 0).map(r => `<button class="legend-row lr-tap" data-k="${esc(r.c)}" data-rc="${esc(r.c)}"><span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span class="grow truncate">${esc(r.c)}</span>${R.tag(rCls(r.c), 'sm')}<span class="p">${pct(r.act, 1)}</span><span class="v">${inr(r.cur)}</span>${icon('chevr', 'icon-svg i12 muted')}</button>`).join('')}</div>
+    <p class="xs muted" style="margin:.5rem 0 0">Tap a class for its holdings and yearly return.</p></div>
     <div class="tva"><h3 style="margin-bottom:.25rem">Target vs Actual</h3>
       ${rows.map(r => `<div class="tva-row" data-tva="${esc(r.c)}"><div class="row" style="gap:.375rem">${icon('chevr', 'icon-svg i14 muted' + (allocUI.open.has(r.c) ? ' rot' : ''))}<span class="sq" style="background:${CLASS_COLORS[r.c]}"></span><span style="font-weight:500">${esc(r.c)}</span>
         <span class="ml-auto row" style="gap:.5rem"><b>${pct(r.act, 1)}</b><span class="xs muted">/ ${pct(r.tgt)}</span><span class="gap-pill ${gapTone(r)}">${sgn(r.gap)}</span></span></div>
-        <div style="margin:.25rem 0 0 1.625rem">${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></div>
+        <div class="row between" style="margin:.25rem 0 0 1.625rem;gap:.5rem"><span>${Math.abs(r.gap) <= 0.005 ? '<span class="small pos" style="font-weight:600">On target</span>' : r.diff > 0 ? `<span class="small blue" style="font-weight:600">Add ${inr(r.diff)}</span>` : `<span class="small amber" style="font-weight:600">Reduce ${inr(-r.diff)}</span>`}<span class="xs muted" style="margin-left:.375rem">(${inr(r.cur)})</span></span>${r.cur > 0 && R.tag(rCls(r.c)) ? `<button class="ret-pill" data-rc="${esc(r.c)}">${R.tag(rCls(r.c), 'sm')}</button>` : ''}</div>
         ${allocUI.open.has(r.c) ? drill(r.c, total) : ''}</div>`).join('')}
     </div>` : ''}</section>
   ${total && rows.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
@@ -154,6 +164,8 @@ function assetAlloc(el) {
       <div class="insight">${icon('bulb')}<div><b>Next investment</b><p>Route your next SIP or lump-sum to ${esc(under.c)} for the biggest impact on balance.</p></div></div>` : ''}
     ${rows.filter(r => Math.abs(r.gap) <= 0.02 && r.tgt).map(r => `<div class="insight g">${icon('check')}<div><b>${esc(r.c)} on target</b><p>Well within your target range.</p></div></div>`).join('')}</section>` : ''}`;
   el.onclick = e => {
+    const rc = e.target.closest('[data-rc]')?.dataset.rc; if (rc) return RU.detail(rc, inCls(rc), { color: CLASS_COLORS[rc], sub: `${pct(rows.find(r => r.c === rc)?.act || 0, 1)} of your portfolio`, onDone: () => assetAlloc(el) });
+    if (e.target.closest('[data-rall]')) return RU.detail('All investments', allIn, { onDone: () => assetAlloc(el) });
     const by = e.target.closest('[data-dby]'); if (by) { allocUI.by = by.dataset.dby; return assetAlloc(el); }
     const rs = e.target.closest('[data-dreset]'); if (rs) { delete allocUI.hide[rs.dataset.dreset]; return assetAlloc(el); }
     if (e.target.closest('.tva-sub')) return;                       // clicks inside the breakdown don't fold the row
@@ -190,7 +202,8 @@ function portfolioAlloc(el) {
   const thr = (Number(S.setting('rebalance_threshold')) || 5) / 100, total = P.total, inv = P.inv, pl = total - inv;
   const goal = S.settingJSON('pf_goal', {}), gAmt = Number(goal.amount) || 0;
   const rows = P.rows.sort((a, b) => b.val - a.val).map((x, i) => ({ ...x, color: pfColor(i, x), act: total ? x.val / total : 0 }))
-    .map(r => ({ ...r, has: r.t != null, gap: r.t == null ? 0 : r.act - r.t, diff: r.t == null ? 0 : r.t * total - r.val }));
+    .map(r => ({ ...r, ret: R.returnOf(r.items), has: r.t != null, gap: r.t == null ? 0 : r.act - r.t, diff: r.t == null ? 0 : r.t * total - r.val }));
+  const rAll = R.returnOf(P.rows.flatMap(r => r.items));
   const withT = rows.filter(r => r.has), tSum = withT.reduce((s, r) => s + r.t * 100, 0), off = withT.filter(r => Math.abs(r.gap) > thr);
   const over = [...withT].sort((a, b) => b.gap - a.gap)[0], under = [...withT].sort((a, b) => a.gap - b.gap)[0];
   const tone = r => Math.abs(r.gap) <= thr ? 'g' : r.gap > 0 ? 'r' : 'a';
@@ -199,6 +212,8 @@ function portfolioAlloc(el) {
   const editBtn = `<button class="link small row" style="gap:.375rem" data-pfedit>${icon('pencil', 'icon-svg i14')} Edit</button>`;
   el.onclick = e => {
     if (e.target.closest('[data-pfedit]')) return portfolioEditor(() => portfolioAlloc(el));
+    if (e.target.closest('[data-retedit]')) return RU.settings(() => portfolioAlloc(el));
+    if (e.target.closest('[data-rall]')) return RU.detail('All portfolios', P.rows.flatMap(r => r.items), { onDone: () => portfolioAlloc(el) });
     const pf = e.target.closest('[data-pf]')?.dataset.pf; if (pf != null) return portfolioSheet(pf, () => portfolioAlloc(el));
   };
   if (!total) { el.innerHTML = `<section class="card"><div class="row between base"><h2>Portfolio allocation</h2>${editBtn}</div><p class="muted small">Add holdings to see your portfolios.</p></section>`; return; }
@@ -209,18 +224,19 @@ function portfolioAlloc(el) {
       <div class="pfo-legend">${rows.map(r => `<span class="pfo-lg" data-k="pf${esc(r.id)}"><span class="sq" style="background:${r.color}"></span>${esc(r.name)}</span>`).join('')}</div></div>
     <div class="pfo-kpis"><div><span class="label">Total invested</span><p class="val">${inr(inv)}</p></div><div><span class="label">Total current</span><p class="val">${inr(total)}</p></div>
       <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${money(pl)} <small>${inv ? pct(pl / inv, 1) : ''}</small></p></div>
+      <div data-rall class="tap"><span class="label">Returns</span><p class="val">${RU.kpi(rAll)}</p></div>
       ${gAmt ? `<div><span class="label">Target amount to be invested</span><p class="val">${inr(Math.max(0, gAmt - inv))}<small> of ${inr(gAmt)}</small></p></div>${goal.date ? `<div><span class="label">Time left</span><p class="val" style="font-size:1rem">${esc(monthsDays(goal.date))}</p></div>` : ''}`
         : '<div><span class="label">Investment target</span><p class="small muted" style="margin:.25rem 0 0">Set an amount and date in Edit</p></div>'}</div></div>
-    <div class="tbl-wrap"><table class="pfo-tbl"><thead><tr><th>Portfolio</th><th>Invested</th><th>Current</th><th>P&amp;L</th><th>Allocation</th>${withT.length ? '<th>Target</th><th>±</th>' : ''}</tr></thead><tbody>
+    <div class="tbl-wrap"><table class="pfo-tbl"><thead><tr><th>Portfolio</th><th>Invested</th><th>Current</th><th>P&amp;L</th><th>Return</th><th>Allocation</th>${withT.length ? '<th>Target</th><th>±</th>' : ''}</tr></thead><tbody>
       ${rows.map(r => `<tr data-pf="${esc(r.id)}" class="tap"><td><span class="sq" style="background:${r.color}"></span> ${esc(r.name)} <span class="xs muted">${r.items.length}</span></td><td>${inr(r.inv)}</td><td>${inr(r.val)}</td>
-        <td class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)}<span class="xs" style="display:block">${r.inv ? pct(r.pl / r.inv, 1) : '—'}</span></td><td>${pct(r.act, 1)}</td>
+        <td class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)}<span class="xs" style="display:block">${r.inv ? pct(r.pl / r.inv, 1) : '—'}</span></td><td>${R.tag(r.ret, 'sm') || '<span class="muted">—</span>'}</td><td>${pct(r.act, 1)}</td>
         ${withT.length ? `<td>${r.has ? pct(r.t) : '<span class="muted">—</span>'}</td><td>${r.has ? `<span class="gap-pill ${tone(r)}">${sg(r.gap)}</span><span style="display:block">${act(r)}</span>` : ''}</td>` : ''}</tr>`).join('')}
-      <tr class="tot"><td>Overall</td><td>${inr(inv)}</td><td>${inr(total)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>100%</td>${withT.length ? `<td>${Math.round(tSum * 10) / 10}%</td><td></td>` : ''}</tr></tbody></table></div>
+      <tr class="tot"><td>Overall</td><td>${inr(inv)}</td><td>${inr(total)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>${R.tag(rAll, 'sm') || '—'}</td><td>100%</td>${withT.length ? `<td>${Math.round(tSum * 10) / 10}%</td><td></td>` : ''}</tr></tbody></table></div>
     <div class="pfo-list">${rows.map(r => `<div class="dash-pf tap" data-pf="${esc(r.id)}"><div class="row between"><b class="small"><span class="sq" style="background:${r.color}"></span> ${esc(r.name)} <span class="xs muted">${r.items.length}</span></b><b class="small">${inr(r.val)} ${icon('chevr', 'icon-svg i12 muted')}</b></div>
-      <div class="row between xs" style="margin-top:.25rem"><span class="muted">Invested ${inr(r.inv)}</span><span class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)} (${r.inv ? pct(r.pl / r.inv, 1) : '—'})</span></div>
+      <div class="row between xs" style="margin-top:.25rem"><span class="muted">Invested ${inr(r.inv)}</span><span class="row" style="gap:.375rem"><span class="${r.pl >= 0 ? 'pos' : 'neg'}">${money(r.pl)} (${r.inv ? pct(r.pl / r.inv, 1) : '—'})</span>${R.tag(r.ret, 'sm')}</span></div>
       <div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${r.act * 100}%;background:${r.color}"></span>${r.has ? `<i class="tick" style="left:${r.t * 100}%" data-tip="Target ${pct(r.t)}"></i>` : ''}</div>
       <div class="row between xs" style="margin-top:.25rem"><span class="muted">${pct(r.act, 1)}${r.has ? ` of ${pct(r.t)} target` : ' of total'}</span><span>${r.has ? `<span class="gap-pill ${tone(r)}">${sg(r.gap)}</span> ${act(r)}` : ''}</span></div></div>`).join('')}
-      <div class="row between small" style="padding-top:.625rem;border-top:2px solid var(--line);font-weight:700"><span>Overall</span><span>${inr(total)} <span class="xs ${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}</span></span></div></div>
+      <div class="row between small" style="padding-top:.625rem;border-top:2px solid var(--line);font-weight:700"><span>Overall</span><span class="row" style="gap:.375rem">${inr(total)} <span class="xs ${pl >= 0 ? 'pos' : 'neg'}">${money(pl)}</span>${R.tag(rAll, 'sm')}</span></div></div>
     <p class="xs muted" style="margin:.625rem 0 0">Foreign holdings count at the rupee rate you paid, so their P&amp;L includes the currency move. Tap a portfolio to see its holdings.</p></section>
   ${withT.length ? `<section class="panel"><h3 class="row" style="gap:.5rem">${icon('target', 'icon-svg i16')} Insights</h3>
     ${over.gap > 0.02 ? `<div class="insight a">${icon('bulb')}<div><b>Trim ${esc(over.name)}</b><p>You planned ${pct(over.t)} but it's ${pct(over.act, 1)} now (overweight by ${(over.gap * 100).toFixed(1)}%). Reducing ${inr(-over.diff)} brings it back to target.</p></div></div>` : ''}
@@ -239,28 +255,31 @@ function portfolioSheet(id, onDone) {
   const rows = items.map((a, i) => { const inv = C.assetInvested(a), val = C.assetValue(a), pl = val - inv, c = a.currency || 'INR';
     return `<tr data-asset="${a.id}" class="tap"><td><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}</td><td class="xs muted" style="text-align:left">${esc(a.asset_type || '')}</td>
       ${foreign ? `<td>${c === 'INR' ? '<span class="muted">—</span>' : fx(a.invested, c)}</td>` : ''}<td>${inr(inv)}</td>${foreign ? `<td>${c === 'INR' ? '<span class="muted">—</span>' : fx(a.current_value, c)}</td>` : ''}<td>${inr(val)}</td>
-      <td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>${pct(val / total, 1)}</td></tr>`; }).join('');
+      <td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></td><td>${R.tag(R.ofAsset(a), 'sm' + (R.isOn(a) ? '' : ' off')) || `<span class="xs muted">${esc(R.whyNot(a) || '—')}</span>`}</td><td>${pct(val / total, 1)}</td></tr>`; }).join('');
   const cards = items.map((a, i) => { const inv = C.assetInvested(a), val = C.assetValue(a), pl = val - inv, c = a.currency || 'INR';
     return `<div class="pfo-hcard tap" data-asset="${a.id}"><div class="row between"><b class="small truncate"><span class="sq" style="background:${PALETTE[i % PALETTE.length]}"></span> ${esc(a.name)}<span class="xs muted" style="display:block;font-weight:400;margin-left:1rem">${esc(a.asset_type || '')}</span></b><span class="small">${pct(val / total, 1)}</span></div>
       <div class="pfo-hgrid"><div><span class="label">Invested</span><p>${c !== 'INR' ? `${fx(a.invested, c)}<span class="xs muted" style="display:block">${inr(inv)}</span>` : inr(inv)}</p></div>
         <div><span class="label">Current</span><p>${c !== 'INR' ? `${fx(a.current_value, c)}<span class="xs muted" style="display:block">${inr(val)}</span>` : inr(val)}</p></div>
-        <div><span class="label">P&amp;L</span><p class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></p></div></div></div>`; }).join('');
-  const sumF = k => items.reduce((s, a) => s + (Number(a[k]) || 0), 0), pl = x.val - x.inv;
+        <div><span class="label">P&amp;L</span><p class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}<span class="xs" style="display:block">${inv ? pct(pl / inv, 1) : '—'}</span></p></div>
+        <div><span class="label">Return</span><p>${R.tag(R.ofAsset(a), 'sm' + (R.isOn(a) ? '' : ' off')) || `<span class="xs muted">${esc(R.whyNot(a) || '—')}</span>`}</p></div></div></div>`; }).join('');
+  const sumF = k => items.reduce((s, a) => s + (Number(a[k]) || 0), 0), pl = x.val - x.inv, ret = R.returnOf(items), retL = one ? R.returnOf(items, { local: true }) : null;
   sheet(`${x.name} portfolio`, `<div class="pfo-sheet">
     ${items.length ? `<div class="pfo-top"><div class="pfo-pie"><p class="label" style="text-align:center;margin:0 0 .375rem">${esc(x.name)} allocation</p>${pie(items.map((a, i) => ({ label: a.name, value: C.assetValue(a), color: PALETTE[i % PALETTE.length], key: a.id })), x.name + ' allocation')}</div>
       <div class="pfo-kpis">${one ? `<div><span class="label">Total invested (${one})</span><p class="val">${fx(sumF('invested'), one)}</p></div>` : ''}<div><span class="label">Total invested (₹)</span><p class="val">${inr(x.inv)}</p></div>
         ${one ? `<div><span class="label">Total current (${one})</span><p class="val">${fx(sumF('current_value'), one)}</p></div>` : ''}<div><span class="label">Total current (₹)</span><p class="val">${inr(x.val)}</p></div>
-        <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))} <small>${x.inv ? pct(pl / x.inv, 1) : ''}</small></p></div></div></div>
+        <div><span class="label">Profit / loss</span><p class="val ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))} <small>${x.inv ? pct(pl / x.inv, 1) : ''}</small></p></div>
+        <div><span class="label">Returns (₹)</span><p class="val">${RU.kpi(ret)}</p></div>${retL?.rate != null ? `<div><span class="label">Returns (${one})</span><p class="val">${RU.kpi(retL, { edit: false })}</p></div>` : ''}</div></div>
     <div class="pfo-hlist">${cards}</div>
-    <div class="tbl-wrap pfo-hwrap"><table class="pfo-tbl pfo-tbl-h"><thead><tr><th>Name</th><th style="text-align:left">Type</th>${foreign ? '<th>Invested</th>' : ''}<th>Invested (₹)</th>${foreign ? '<th>Current</th>' : ''}<th>Current (₹)</th><th>P&amp;L</th><th>Allocation</th></tr></thead>
-      <tbody>${rows}</tbody><tfoot><tr class="tot"><td>Total</td><td></td>${foreign ? `<td>${one ? fx(sumF('invested'), one) : ''}</td>` : ''}<td>${inr(x.inv)}</td>${foreign ? `<td>${one ? fx(sumF('current_value'), one) : ''}</td>` : ''}<td>${inr(x.val)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}</td><td>100%</td></tr></tfoot></table></div>`
+    <div class="tbl-wrap pfo-hwrap"><table class="pfo-tbl pfo-tbl-h"><thead><tr><th>Name</th><th style="text-align:left">Type</th>${foreign ? '<th>Invested</th>' : ''}<th>Invested (₹)</th>${foreign ? '<th>Current</th>' : ''}<th>Current (₹)</th><th>P&amp;L</th><th>Return</th><th>Allocation</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr class="tot"><td>Total</td><td></td>${foreign ? `<td>${one ? fx(sumF('invested'), one) : ''}</td>` : ''}<td>${inr(x.inv)}</td>${foreign ? `<td>${one ? fx(sumF('current_value'), one) : ''}</td>` : ''}<td>${inr(x.val)}</td><td class="${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : '−'}${inr(Math.abs(pl))}</td><td>${R.tag(ret, 'sm') || '—'}</td><td>100%</td></tr></tfoot></table></div>`
     : '<p class="muted">No holdings in this portfolio yet. Edit it to pick holdings or change its rule.</p>'}
     <p class="xs muted" style="margin:.75rem 0 0">${x.id ? `Takes ${esc(PF.describe(x))}.` : 'Holdings that no portfolio takes.'} Tap a holding to open it.</p>
-    <div class="row gap" style="margin-top:.75rem"><button class="btn ghost grow" data-close>Close</button><button class="btn grow" data-pfe>${icon('pencil', 'icon-svg i14')} Edit portfolios</button></div></div>`,
+    <div class="row gap" style="margin-top:.75rem"><button class="btn ghost grow" data-pfret>${icon('sliders', 'icon-svg i14')} What counts</button><button class="btn grow" data-pfe>${icon('pencil', 'icon-svg i14')} Edit portfolios</button></div></div>`,
   { wide: true, onMount(m, close) {
     m.addEventListener('click', e => {
       const as = e.target.closest('[data-asset]')?.dataset.asset; if (as) { close(); setTimeout(() => openAssetDetail(as), 60); return; }
       if (e.target.closest('[data-pfe]')) { close(); setTimeout(() => portfolioEditor(onDone), 60); }
+      if (e.target.closest('[data-pfret],[data-retedit]')) { close(); setTimeout(() => RU.settings(onDone, { only: items, title: `${x.name} portfolio` }), 60); }
     });
   } });
 }

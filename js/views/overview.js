@@ -11,6 +11,8 @@ import { openTxForm } from './txform.js';
 import { dueBanner, reviewRecurring } from './money.js';
 
 import { openAssetDetail } from './assets.js';
+import * as R from '../returns.js';
+import * as RU from './returnsui.js';
 
 const ui = { wealthOpen: true, invOpen: true, goalsOpen: true, cls: 'All' };
 
@@ -126,7 +128,7 @@ export function render(root) {
   const assetShare = w.assets + w.liabilities ? w.assets / (w.assets + w.liabilities) : 1;
   const classes = Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const liabs = Object.entries(w.byLiab).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const inv = C.investments();
+  const inv = C.investments(), rAll = R.returnOf(S.all('Assets'));
   const goals = S.all('Goals');
   const off = goals.filter(g => C.goalStatus(g).status === 'Off track').length;
   const mLabel = new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
@@ -194,14 +196,15 @@ export function render(root) {
       <div class="links muted-links left"><a href="#/accounts">Accounts →</a><a href="#/wealth">All assets →</a><a href="#/wealth?tab=liabilities">All liabilities →</a></div>
     </div></section>`,
     inv: () => `  <section class="sec ${ui.invOpen ? '' : 'closed'}">${secHead('inv', ['trendup'], 'Investments',
-    `<b style="font-size:.875rem">${inr(inv.gain, { sign: true })}</b><span class="row ${inv.gain >= 0 ? 'brand' : 'neg'}" style="gap:.25rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')}<b class="xs">${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)}</b></span>`)}
+    `<b style="font-size:.875rem">${inr(inv.gain, { sign: true })}</b>${rAll.rate != null ? R.tag(rAll, 'sm') : `<span class="row ${inv.gain >= 0 ? 'brand' : 'neg'}" style="gap:.25rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')}<b class="xs">${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)}</b></span>`}`)}
     <div class="sec-body stack">
       <div class="tint ${inv.gain >= 0 ? 'g' : 'r'}" style="padding:1rem 1rem 1rem 1rem"><div class="row between base" style="margin-bottom:.5rem"><span class="row" style="gap:.375rem">${icon(inv.gain >= 0 ? 'trendup' : 'trenddown', 'icon-svg i14 ' + (inv.gain >= 0 ? 'pos' : 'neg'))}<span class="label">Performance</span></span><a class="arrow-link" href="#/wealth?tab=insights">Details →</a></div>
         <div class="row wrap base" style="gap:.25rem .75rem"><span class="${inv.gain >= 0 ? 'pos' : 'neg'}" style="font-size:1.5rem;font-weight:600;line-height:1">${inr(inv.gain, { sign: true })}</span><b class="small ${inv.gain >= 0 ? 'pos' : 'neg'}">(${inv.pct >= 0 ? '+' : ''}${pct(inv.pct, 1)})</b></div>
+        <div class="ov-ret" data-retall><span class="label">Returns</span>${RU.kpi(rAll)}</div>
         <div class="grid2" style="margin-top:.75rem;padding-top:.75rem;border-top:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><div><span class="label">Invested</span><p>${inr(inv.invested)}</p></div><div><span class="label">Current value</span><p><b>${inr(inv.value)}</b></p></div></div></div>
       <div class="tint a" style="padding:0"><div class="row between base" style="padding:.75rem .75rem .5rem 1rem;border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent)"><span class="row" style="gap:.375rem"><span class="amber">${icon('coins', 'icon-svg i14')}</span><span class="label">Top holdings</span></span><a class="arrow-link" href="#/wealth">All assets →</a></div>
         ${hold.length ? `<div class="chips" style="padding:.75rem .75rem .5rem">${['All', ...holdCls].map(c => `<button data-cls="${esc(c)}" class="${ui.cls === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-        <div class="holding-grid">${shown.map(a => `<div class="holding" data-asset="${a.id}"><div class="n truncate">${esc(a.name)}</div><div class="v">${inr(C.assetValue(a))}</div>${typeTag(a.category, a.asset_type)}</div>`).join('')}</div>`
+        <div class="holding-grid">${shown.map(a => `<div class="holding" data-asset="${a.id}"><div class="n truncate">${esc(a.name)}</div><div class="v">${inr(C.assetValue(a))}</div><div class="row between" style="gap:.25rem;flex-wrap:wrap">${typeTag(a.category, a.asset_type)}${a.asset_type === 'Loan Given' ? '' : R.tag(R.ofAsset(a), 'sm')}</div></div>`).join('')}</div>`
         : '<p class="muted small" style="padding:.75rem 1rem">No holdings yet. <a href="#/wealth?new=asset">Add an asset →</a></p>'}</div>
     </div></section>`,
     goals: () => `  <section class="sec ${ui.goalsOpen ? '' : 'closed'}">${secHead('goals', ['target'], `Goals</span><span class="count">${goals.length}`, goals.length ? `<span class="flag ${off ? 'off' : 'on'}">${off ? off + ' off-track' : 'on track'}</span>` : '')}
@@ -232,6 +235,8 @@ export function render(root) {
     if (tg === 'wealth') { ui.wealthOpen = !ui.wealthOpen; return render(root); }
     if (tg === 'inv') { ui.invOpen = !ui.invOpen; return render(root); }
     if (tg === 'goals') { ui.goalsOpen = !ui.goalsOpen; return render(root); }
+    if (e.target.closest('[data-retedit]')) return RU.settings(() => render(root));
+    if (e.target.closest('[data-retall]')) return RU.detail('All investments', S.all('Assets').filter(a => a.status !== 'closed'), { onDone: () => render(root) });
     const cl = e.target.closest('[data-cls]')?.dataset.cls; if (cl) { ui.cls = cl; return render(root); }
     if (e.target.closest('[data-review]')) return reviewRecurring();
     const fk = e.target.closest('[data-fix]')?.dataset.fix;

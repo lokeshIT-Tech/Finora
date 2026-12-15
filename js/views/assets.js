@@ -10,6 +10,8 @@ import { lucide } from '../caticons.js';
 import * as PX from '../prices.js';
 import * as CH from '../charges.js';
 import * as SE from '../sipengine.js';
+import * as R from '../returns.js';
+import * as RU from './returnsui.js';
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR', 'DKK', 'NOK', 'PLN', 'MYR', 'THB', 'IDR', 'BRL', 'MXN', 'ILS', 'TRY', 'BHD', 'OMR'];
 const RATE_TYPES = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit', 'Loan Given', 'Bond / Debenture']);
@@ -345,9 +347,7 @@ export function renderAssetPage(root, id) {
   // Returns like your sheets: XIRR on every holding; for foreign holdings the rupee view — average vs current exchange rate,
   // and how much of the gain came from the stock vs from the rupee moving.
   const trs = S.all('Trades').filter(t => t.asset_id === a.id), fxNow = C.fxRate(a.currency || 'INR');
-  const flows = trs.filter(t => ['buy', 'sell', 'dividend', 'repay'].includes(t.kind)).map(t => ({ date: t.date, amount: (t.kind === 'buy' ? -1 : 1) * (Number(t.amount) || 0) * (foreignA ? (Number(t.fx_rate) || fxNow) : 1) }));
-  if (v > 0) flows.push({ date: C.today(), amount: v });
-  const irr = flows.length > 1 ? C.xirr(flows) : null;
+  const ret = R.ofAsset(a), retL = foreignA ? R.ofAsset(a, { local: true }) : null;
   let fxCard = '';
   if (foreignA && Number(a.units) > 0) {
     const buys = trs.filter(t => t.kind === 'buy'), usd = buys.reduce((s2, t) => s2 + (Number(t.amount) || 0), 0), inrPaid = buys.reduce((s2, t) => s2 + (Number(t.amount) || 0) * (Number(t.fx_rate) || fxNow), 0);
@@ -382,7 +382,7 @@ export function renderAssetPage(root, id) {
     <section class="card"><div class="row between start"><div><span class="type-tag" style="background:color-mix(in srgb, ${CLASS_COLORS[a.category] || '#999'} 14%, var(--card));color:${CLASS_COLORS[a.category] || 'var(--muted)'}">${esc(a.category)}</span>
         <p class="big" style="font-size:1.875rem;margin:.5rem 0 .25rem">${inr(v, { full: true })}</p>
         <p class="small ${loan ? 'muted' : g >= 0 ? 'pos' : 'neg'}">${loan ? `${pct(repaid)} repaid` : `${icon(g >= 0 ? 'trendup' : 'trenddown', 'icon-svg i14')} ${inr(g, { sign: true, full: true })} (${inv ? (g >= 0 ? '+' : '') + pct(g / inv, 1) : '0%'})`}</p>
-        ${irr != null && !loan ? `<p class="xs" style="margin-top:.25rem"><span class="muted">XIRR</span> <b class="${irr >= 0 ? 'pos' : 'neg'}">${irr >= 0 ? '+' : ''}${pct(irr, 1)}</b> <span class="muted">a year</span></p>` : ''}</div>
+        ${loan ? '' : `<button class="ret-line" data-t="ret">${ret.rate != null ? `${R.tag(ret)}${retL?.rate != null ? `<span class="xs muted">in ${esc(a.currency)} ${R.fmt(retL)}</span>` : ''}` : `<span class="xs muted">${esc(R.whyNot(a) || 'Return shows after your first dated buy')}</span>`}${icon('chevr', 'icon-svg i12 muted')}</button>`}</div>
       <div style="text-align:right"><span class="label">${loan ? 'Lent' : 'Invested'}</span><p style="font-weight:600;margin-top:.25rem">${inr(inv, { full: true })}</p>
         ${pxNow && !(Number(a.units) > 0) ? `<span class="label" style="display:block;margin-top:.625rem">${pxLabel}</span><p style="font-weight:600;margin-top:.25rem">${priv(pxNow)}</p>` : ''}</div></div>
       ${Number(a.units) ? `<div class="grid3" style="margin-top:1rem;padding-top:.875rem;border-top:1px solid var(--line)"><div><span class="label">Units</span><p style="font-weight:500">${fmtUnits(a.units)}</p></div>
@@ -411,6 +411,7 @@ export function renderAssetPage(root, id) {
     if (tr) return menu(e.target.closest('[data-trade]'), [{ label: 'Edit', icon: icon('pencil'), onClick: () => editTrade(S.get('Trades', tr)) }, { label: 'Delete', icon: icon('x'), danger: true, onClick: () => deleteTrade(S.get('Trades', tr)) }]);
     const tb = e.target.closest('[data-t]'), t = tb?.dataset.t; if (!t) return;
     if (t === 'back') { goBack('#/wealth'); return; }
+    if (t === 'ret') return RU.assetSheet(a, () => renderAssetPage(root, id));
     if (t === 'kebab') return menu(tb, [{ label: 'Delete', icon: icon('x'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(x => x.asset_id === id).forEach(x => S.remove('Trades', x.id)); S.remove('Assets', id); goBack('#/wealth'); toast('Deleted'); } } }]);
     if (t === 'link') { tb.disabled = true; tb.textContent = 'Searching…'; try { const l = await PX.findLink(a); if (!l) { toast('No match found — edit the holding and search for it', 'err'); return openAssetForm(a); } S.update('Assets', a.id, l); const q = await PX.refreshOne(S.get('Assets', a.id)); toast(`Live price linked: ${priv(q.price)}`); } catch (err) { tb.disabled = false; tb.textContent = 'Find live price'; toast(err.message, 'err'); } return; }
     if (t === 'refresh') { tb.disabled = true; tb.innerHTML = `${lucide('refresh-cw', 'icon-svg i14 spin-ic')} Refreshing…`;
@@ -683,22 +684,25 @@ export function renderAssets(el, cls) {
   const pctTxt = (v, i) => i ? `${v - i >= 0 ? '+' : ''}${pct((v - i) / i, 1)}` : '0.0%';
   const chk = a => `<input type="checkbox" class="a-check" data-check="${(a.ids || [a.id]).join(',')}" ${(a.ids || [a.id]).every(id => state.sel.has(id)) ? 'checked' : ''} aria-label="Select ${esc(a.name)}">`;
   const groups = {}; shown.forEach(a => (groups[a.category] ||= []).push(a));
+  const real = a => (a.ids || [a.id]).map(id => S.get('Assets', id)).filter(Boolean), rOf = xs => R.returnOf(xs.flatMap(real));
+  const rTag = a => R.tag(a.ids?.length > 1 ? R.returnOf(real(a), { ignoreOn: true }) : R.ofAsset(a), 'sm' + (real(a).every(x => R.isOn(x)) ? '' : ' off'));
   el.innerHTML = `
   <section class="card a-sum"><div class="grid2"><div><span class="label">Invested</span><p>${inr(invT, { full: true })}</p></div><div><span class="label">Current value</span><p>${inr(total, { full: true })}</p></div></div>
-    <span class="label" style="display:block;margin-top:.875rem">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></section>
+    <div class="grid2 a-sum2"><div><span class="label">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></div>
+      <div class="a-ret" data-retall><span class="label">Returns</span>${RU.kpi(rOf(shown))}</div></div></section>
   <div class="row between" style="margin:.75rem 0"><button class="fbtn ${nFilters() ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${nFilters() ? ` · ${nFilters()}` : ''}</button>
     <button class="hbtn plain" data-sort aria-label="Sort">${lucide('arrow-up-down', 'icon-svg i16')}</button></div>
   ${!shown.length && list.length ? '<section class="card center"><p class="muted">No holdings match.</p></section>' : ''}
   ${state.view === 'table' && shown.length ? `<section class="a-table"><div class="a-thead"><input type="checkbox" data-checkall ${shown.every(a => (a.ids || [a.id]).every(id => state.sel.has(id))) ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Cur. val ${icon('down', 'icon-svg i12')}</span></div>
       ${shown.map(a => { const v = val(a), i = inv(a);
-        return `<div class="a-trow" data-asset="${a.id}">${chk(a)}<span class="grow a-name">${esc(a.name)}${a.ids?.length > 1 ? ` <span class="cnt">${a.ids.length}</span>` : ''}</span><span class="a-val"><b>${inr(v, { full: true })}</b><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} (${pctTxt(v, i)})</span></span></div>`; }).join('')}
+        return `<div class="a-trow" data-asset="${a.id}">${chk(a)}<span class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}${a.ids?.length > 1 ? ` <span class="cnt">${a.ids.length}</span>` : ''}</span>${a.asset_type === 'Loan Given' ? '' : rTag(a)}</span><span class="a-val"><b>${inr(v, { full: true })}</b><span class="xs ${v - i >= 0 ? 'pos' : 'neg'}">${inr(v - i, { sign: true, full: true })} (${pctTxt(v, i)})</span></span></div>`; }).join('')}
       <div class="a-tfoot">${shown.length} asset${shown.length === 1 ? '' : 's'}</div></section>`
   : Object.entries(groups).sort((x, y) => y[1].reduce((s2, a) => s2 + val(a), 0) - x[1].reduce((s2, a) => s2 + val(a), 0)).map(([cat, items]) => {
       const v = items.reduce((s2, a) => s2 + val(a), 0), i = items.reduce((s2, a) => s2 + inv(a), 0), op = !state.closed.has(cat);   // groups start open, like FinBoom
       return `<section class="a-grp ${op ? 'open' : ''}"><button class="a-ghead" data-grp="${esc(cat)}">${icon('chev', 'icon-svg i16 chev')}<span class="tt-ic" style="color:${CLASS_COLORS[cat]};background:color-mix(in srgb, ${CLASS_COLORS[cat] || '#999'} 13%, var(--card))">${lucide(CLASS_ICON[cat] || 'circle-dashed')}</span>
-        <span class="t">${esc(cat)}</span><span class="count">${items.length}</span><b class="ml-auto">${inr(v)}</b><span class="g ${v - i >= 0 ? 'pos' : 'neg'}">${icon(v - i >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')} ${pctTxt(v, i)}</span></button>
+        <span class="a-gl"><span class="a-gt"><span class="t">${esc(cat)}</span><span class="count">${items.length}</span></span>${R.tag(rOf(items), 'sm')}</span><span class="a-gright"><b>${inr(v)}</b><span class="g ${v - i >= 0 ? 'pos' : 'neg'}">${icon(v - i >= 0 ? 'trendup' : 'trenddown', 'icon-svg i12')} ${pctTxt(v, i)}</span></span></button>
         ${op ? `<div class="a-gbody">${items.map(a => { const av = val(a), ai = inv(a), loan = a.asset_type === 'Loan Given';
-          return `<div class="a-grow" data-asset="${a.id}">${chk(a)}<div class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}</span><span class="xs muted" style="display:block">${esc(a.asset_type)}${a.currency && a.currency !== 'INR' ? ' · ' + esc(a.currency) : ''}${loan && a.counterparty ? ' · ' + esc(a.counterparty) : ''}</span></div>
+          return `<div class="a-grow" data-asset="${a.id}">${chk(a)}<div class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}</span><span class="a-sub"><span class="xs muted truncate">${esc(a.asset_type)}${a.currency && a.currency !== 'INR' ? ' · ' + esc(a.currency) : ''}${loan && a.counterparty ? ' · ' + esc(a.counterparty) : ''}</span>${loan ? '' : rTag(a)}</span></div>
             <span class="a-val"><b>${inr(av)}</b><span class="xs ${loan ? 'muted' : av - ai >= 0 ? 'pos' : 'neg'}">${loan ? pct(ai ? 1 - av / ai : 0) + ' repaid' : pctTxt(av, ai)}</span></span><button class="icon-btn" data-amenu="${a.id}" aria-label="More">${icon('more')}</button></div>`; }).join('')}</div>` : ''}</section>`; }).join('')}
   ${!list.length ? `<section class="card center"><p class="big-icon">📈</p><b>Add your first asset</b><p class="muted">Investments, savings, property, gold, crypto. Anything you own counts toward your net worth.</p><button class="btn" data-add>Add asset</button></section>` : ''}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Past holdings</p><section class="a-table">${closed.map(a => `<div class="a-trow" data-asset="${a.id}"><span class="grow muted a-name">${esc(a.name)}</span><span class="${a.realized_gain >= 0 ? 'pos' : 'neg'} small">${inr(a.realized_gain, { sign: true })} realised</span></div>`).join('')}</section>` : ''}
@@ -710,6 +714,8 @@ export function renderAssets(el, cls) {
     if (e.target.closest('[data-checkall]')) { const ids = shown.flatMap(a => a.ids || [a.id]); const all = ids.every(id => state.sel.has(id)); ids.forEach(id => all ? state.sel.delete(id) : state.sel.add(id)); return patchRender(el, renderAssets); }
     const b = e.target.closest('button');
     if (b?.hasAttribute('data-add')) return openAddPicker('asset');
+    if (e.target.closest('[data-retedit]')) return RU.settings(() => renderAssets(el));
+    if (e.target.closest('[data-retall]')) return RU.detail('All holdings', shown.flatMap(real), { onDone: () => renderAssets(el) });
     if (b?.dataset.grp) { state.closed.has(b.dataset.grp) ? state.closed.delete(b.dataset.grp) : state.closed.add(b.dataset.grp); return renderAssets(el); }
     if (b?.hasAttribute('data-sort')) return menu(b, SORTS.map(([k, l]) => ({ label: l, icon: state.sort === k ? icon('check') : '<span style="width:1rem"></span>', onClick: () => { state.sort = k; renderAssets(el); } })));
     if (b?.hasAttribute('data-filters')) return filterSheet(active, classes, el);
