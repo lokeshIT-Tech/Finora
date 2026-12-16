@@ -10,7 +10,7 @@ export const TABS = {
   Budgets: ["id", "month", "category", "amount", "created_at", "updated_at"],
   Snapshots: ["id", "date", "net_worth", "total_assets", "total_liabilities", "breakdown", "note", "created_at", "updated_at"],
   Orders: ["id", "asset_id", "kind", "date", "amount", "units", "account_id", "tx_id", "note", "source", "created_at", "updated_at"],
-  Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id", "fx_rate", "charges", "nav_date", "nav_fixed"],
+  Trades: ["id", "asset_id", "date", "kind", "units", "price", "amount", "account_id", "cost", "gain", "note", "created_at", "updated_at", "tx_id", "fx_rate", "charges", "nav_date", "nav_fixed", "source"],
   GoalPlans: ["id", "name", "icon", "today_value", "target_date", "expected_return", "inflation", "current_sip", "linked_ids", "notes", "created_at", "updated_at"],
   SipPlan: ["id", "instrument", "asset_id", "percent", "notes", "created_at", "updated_at", "sip_day", "auto", "account_id", "frequency", "weekday", "month", "step_pct", "step_month", "step_day", "amount", "step_from"],
   Categories: ["id", "kind", "name", "exempt", "hidden", "custom", "sort_order", "icon", "color"],

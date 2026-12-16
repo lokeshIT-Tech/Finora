@@ -105,7 +105,7 @@ export function fill(o, px) {
     t = { units: su, price: px.price, amount: r2(net), cost: r2(su * avg), gain: r2(gain) };
   }
   const trade = S.add('Trades', { asset_id: a.id, date: o.date, kind: o.kind, account_id: o.account_id || '', note: o.note || (isSipLike(o) ? 'SIP' : ''),
-    tx_id, fx_rate: fx !== 1 ? fx : '', charges: q.charges || '', nav_date: px.date, ...t });
+    tx_id, fx_rate: fx !== 1 ? fx : '', charges: q.charges || '', nav_date: px.date, source: o.source || '', ...t });   // source rec:<id> ties a SIP instalment to its SIP even with no 'Paid from' account
   if (o.id && S.get('Orders', o.id)) S.remove('Orders', o.id);
   return trade;
 }
@@ -233,7 +233,10 @@ export function syncPlans() {
 export function history(p) {
   if (!p.asset_id) return [];
   const r = sipRecurring(p), tx = id => id && S.get('Transactions', id);
-  const mine = t => { const x = tx(t.tx_id); return (r && (x?.recurring_id === r.id || t.source === `rec:${r.id}`)) || (!!x && sipTx(x, p)); };
+  // Instalments the SIP placed: tied by source rec:<id> (from v76), by their bank entry, or (filled before v76 with no 'Paid from'
+  // account, so no bank entry) by the "SIP" note the SIP gives its own buys, on one of its SIP dates. Your own Buy entries never match.
+  const dates = r ? new Set((() => { const out = []; for (const d of C.occurrences(r)) { if (d > C.today()) break; out.push(d); } return out; })()) : new Set();
+  const mine = t => { const x = tx(t.tx_id); return (r && (x?.recurring_id === r.id || t.source === `rec:${r.id}` || (!t.source && !x && t.note === 'SIP' && dates.has(t.date)))) || (!!x && sipTx(x, p)); };
   return [...pending(p.asset_id).filter(o => o.kind === 'buy' && mine(o)).map(o => ({ ...o, state: 'processing' })),
     ...S.all('Trades').filter(t => t.asset_id === p.asset_id && t.kind === 'buy' && mine(t)).map(t => ({ ...t, state: 'done' }))].sort((x, y) => y.date.localeCompare(x.date));
 }
