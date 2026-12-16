@@ -125,26 +125,49 @@ function shell() {
 
 function loginScreen(msg = '') {
   const ready = google.isConfigured();
-  document.getElementById('app').innerHTML = `<div class="login">
-    <div class="login-card">
-      <div class="logo-mark">${LOGO}</div>
-      <h1>${esc(APP_NAME)}</h1>
-      <p class="muted">Track spending, net worth and goals. Your data is saved in a Google Sheet in <b>your own</b> Google Drive.</p>
-      <button class="btn full google" id="g" ${ready ? '' : 'disabled'}><span class="g">G</span> Sign in with Google</button>
-      ${ready ? '' : '<p class="hint">Google sign-in isn\'t set up yet (add the Client ID in js/config.js).</p>'}
-      <button class="btn ghost full" id="d">Try the demo</button>
-      ${msg ? `<p class="neg small">${esc(msg)}</p>` : ''}
-      <p class="hint">The app can only see the one sheet it creates — nothing else in your Drive.</p>
-    </div></div>`;
+  const F = [['trend', 'Net worth, live', 'Bank accounts, mutual funds, stocks, US shares, gold, PF, FDs and loans in one number, priced every day.'],
+    ['pie', 'Real returns', 'XIRR and CAGR on every holding and portfolio, charges and stamp duty included, the way your broker counts them.'],
+    ['repeat', 'SIPs that run themselves', 'Each instalment is placed on its date and filled at that day\'s NAV, with step-ups and reminders.'],
+    ['money', 'Spending & budgets', 'Income and expenses by category, monthly budgets, recurring bills and insights.'],
+    ['target', 'Goals', 'Plan for an emergency fund, a home or retirement and see the monthly amount each one needs.'],
+    ['download', 'Easy import', 'Bring in Zerodha, Coin, INDmoney or bank statements, or fill a simple template.']];
+  document.getElementById('app').innerHTML = `<div class="land">
+    <section class="land-hero">
+      <div class="land-brand"><span class="logo-mark">${LOGO}</span><span class="land-name">${esc(APP_NAME)}</span></div>
+      <h1 class="land-h1">All your money,<br>in one calm place.</h1>
+      <p class="land-sub">Track spending, investments and net worth. Free, private, and saved in a Google Sheet in <b>your own</b> Google Drive.</p>
+      <div class="land-cta">
+        <button class="btn full google" id="g" ${ready ? '' : 'disabled'}><span class="g">G</span> Sign in with Google</button>
+        ${ready ? '' : '<p class="hint">Google sign-in isn\'t set up yet (add the Client ID in js/config.js).</p>'}
+        <button class="btn ghost full" id="d">${icon('sparkles', 'icon-svg i16')} Try the demo with sample data</button>
+        ${msg ? `<p class="neg small" style="margin:0">${esc(msg)}</p>` : ''}
+      </div>
+      <ul class="land-trust">
+        <li>${icon('shield', 'icon-svg i16')}<span>Finora can open only the one sheet it creates, nothing else in your Drive</span></li>
+        <li>${icon('eyeoff', 'icon-svg i16')}<span>No ads, no trackers. Your data never touches our servers; there aren't any</span></li>
+        <li>${icon('phone', 'icon-svg i16')}<span>Works on phone and desktop, and installs like an app</span></li>
+      </ul>
+    </section>
+    <section class="land-feat" aria-label="Features">
+      ${F.map(([ic, t, d]) => `<div class="land-f"><span class="land-fi">${icon(ic, 'icon-svg i18')}</span><b>${t}</b><p>${d}</p></div>`).join('')}
+    </section>
+    <footer class="land-foot"><a href="privacy.html">Privacy</a><span>·</span><a href="terms.html">Terms</a><span>·</span><span>${esc(APP_VERSION)}</span></footer>
+  </div>`;
   document.getElementById('g').onclick = () => {
     const btn = document.getElementById('g'); btn.disabled = true; btn.textContent = 'Opening Google…';
     localStorage.setItem('mm_mode', 'google'); google.signIn(true);
   };
-  document.getElementById('d').onclick = async () => { localStorage.setItem('mm_mode', 'demo'); await startDemo(); };
+  document.getElementById('d').onclick = async () => { localStorage.setItem('mm_mode', 'demo'); sessionStorage.setItem('mm_demo', '1'); await startDemo(); };
 }
 
 async function startDemo() {
-  S.useBackend(demo); await demo.connect(); shell(); await S.refresh(); wealth.autoSnapshot(); render(); afterLoad();
+  S.useBackend(demo); await demo.connect(); shell(); demoBar(); await S.refresh(); wealth.autoSnapshot(); render(); afterLoad();
+}
+/** A slim bar on every demo screen: it's sample data, and one tap leads back to Google sign-in. */
+function demoBar() {
+  const b = document.getElementById('banner'); if (!b) return;
+  b.innerHTML = `<div class="demo-bar">${icon('sparkles', 'icon-svg i14')}<span class="grow">You're exploring the demo with sample data.</span><button type="button" class="btn small" id="demo-out">Sign in with Google</button></div>`;
+  document.getElementById('demo-out').onclick = () => signOut();
 }
 
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
@@ -221,7 +244,8 @@ initNav();
 const mode = localStorage.getItem('mm_mode');
 if (back?.ok) { sessionStorage.removeItem('mm_auto_silent'); localStorage.setItem('mm_mode', 'google'); startGoogle(true); }
 else if (back?.error && !google.currentUser()) { localStorage.removeItem('mm_mode'); loginScreen(back.needsPrompt ? '' : 'Google sign-in failed: ' + back.error); }
-else if (mode === 'demo') startDemo();
+else if (mode === 'demo' && sessionStorage.getItem('mm_demo')) startDemo();   // same visit (reload): stay in the demo
+else if (mode === 'demo') { try { demo.signOut(); } catch {} ['mm_mode', 'mm_cache_demo', 'mm_queue_demo'].forEach(k => localStorage.removeItem(k)); loginScreen(); }   // demo left open last time: start on the welcome page, sample data cleared
 else if (mode === 'google' && google.currentUser()) {
   const auto = sessionStorage.getItem('mm_auto_silent'); sessionStorage.removeItem('mm_auto_silent');
   startGoogle(); if (back?.needsPrompt && !auto) setTimeout(() => google.signIn(true), 300);   // an automatic quiet try that Google refused just shows Sync
