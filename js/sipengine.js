@@ -236,7 +236,7 @@ export function history(p) {
   // Instalments the SIP placed: tied by source rec:<id> (from v76), by their bank entry, or (filled before v76 with no 'Paid from'
   // account, so no bank entry) by the "SIP" note the SIP gives its own buys, on one of its SIP dates. Your own Buy entries never match.
   const dates = r ? new Set((() => { const out = []; for (const d of C.occurrences(r)) { if (d > C.today()) break; out.push(d); } return out; })()) : new Set();
-  const mine = t => { const x = tx(t.tx_id); return (r && (x?.recurring_id === r.id || t.source === `rec:${r.id}` || (!t.source && !x && t.note === 'SIP' && dates.has(t.date)))) || (!!x && sipTx(x, p)); };
+  const mine = t => { const x = tx(t.tx_id); return (r && (x?.recurring_id === r.id || t.source === `rec:${r.id}` || (!t.source && t.note === 'SIP' && dates.has(t.date) && (!x || (!x.recurring_id && !/\bsip:/.test(x.tags || '')))))) || (!!x && sipTx(x, p)); };
   return [...pending(p.asset_id).filter(o => o.kind === 'buy' && mine(o)).map(o => ({ ...o, state: 'processing' })),
     ...S.all('Trades').filter(t => t.asset_id === p.asset_id && t.kind === 'buy' && mine(t)).map(t => ({ ...t, state: 'done' }))].sort((x, y) => y.date.localeCompare(x.date));
 }
