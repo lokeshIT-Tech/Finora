@@ -676,6 +676,8 @@ export function editTrade(tr) {
         const old = tr.tx_id && S.get('Transactions', tr.tx_id); if (old) S.remove('Transactions', old.id);
         const label = old?.description || (isBuy ? `Bought ${a.name}` : isSell ? `Sold ${a.name}` : `Repayment: ${a.name}`);
         patch.tx_id = acc ? ((isBuy ? paidFrom : creditTo)(acc, amt, date, a, label, fx || undefined)?.id || '') : '';
+        // keep the new bank entry tied to the SIP / recurring it came from, so an edited SIP instalment still counts for its SIP
+        if (patch.tx_id && old && (old.recurring_id || old.tags)) S.update('Transactions', patch.tx_id, { recurring_id: old.recurring_id || '', source: old.source || '', tags: [...new Set(`${old.tags || ''} ${S.get('Transactions', patch.tx_id)?.tags || ''}`.split(/\s+/).filter(Boolean))].join(' ') });
         S.update('Trades', tr.id, patch);
       });
       close(); toast('Trade updated'); };
