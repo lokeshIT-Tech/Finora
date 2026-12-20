@@ -10,7 +10,9 @@ const PALETTE = ['#f59e0b', '#22c55e', '#8b5cf6', '#3b82f6', '#ef4444', '#06b6d4
 function hashCol(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; }
 /** Colour + icon for a category. Custom categories get a stable colour from their name. */
 export function catStyle(name, type) {
-  const rec = name && S.categories?.().find?.(c => c.name === name);
+  const kind = type === 'Income' ? 'income' : type === 'Expense' ? 'expense' : '';
+  const same = name && (S.categories?.() || []).filter(c => c.name === name);   // Income and Expense may share a name: use the one of this kind
+  const rec = same && (same.find(c => c.kind === kind) || (kind ? null : same[0]));
   if (rec && (rec.icon || rec.color)) { const d = CAT_STYLE[name] || ['tag', null]; return [rec.icon || d[0], rec.color || d[1] || hashCol(name)]; }
   if (CAT_STYLE[name]) return CAT_STYLE[name];
   if (!name) return FALLBACK[type] || FALLBACK.Expense;
