@@ -1018,9 +1018,10 @@ select.mini-in { width: auto; }
 .pfo-ed-card .amt-in input { border: 0; padding: 0; }
 .pfo-ed-card .icon-btn[disabled] { opacity: .3; }
 /* ── Dashboard ─────────────────────────────────────────── */
-.dash-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; margin-bottom: 1rem; }
-.dash-grid > .card { margin: 0; }
-@media (min-width: 900px) { .dash-grid { grid-template-columns: 1fr 1fr; } .dash-grid > .card:only-child, .dash-grid > .card:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-bottom: 1rem; }
+.dash-grid > .card { margin: 0; min-width: 0; }
+.dash-due > .truncate, .dash-pf .truncate { flex: 1 1 0; min-width: 0; } .dash-due > b { flex: none; }
+@media (min-width: 900px) { .dash-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dash-grid > .card:only-child, .dash-grid > .card:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 .dash-cust { text-align: center; margin: 1.25rem 0 .5rem; }
 .dash-cust .arrow-link { display: inline-flex; align-items: center; gap: .375rem; }
 .dash-alloc { display: flex; gap: 1.25rem; align-items: center; }
