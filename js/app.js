@@ -45,7 +45,6 @@ function render(animate = false) {
   el.dataset.page = r.page || 'overview';
   // Tool pages (Import, Settings, Help, Calculators…) have their own buttons at the bottom: the floating + would sit on top of them.
   document.body.classList.toggle('no-fab', /^more\/(import|settings|help|calculators|essentials)/.test(location.pathname.replace(/^.*?\/(?=more\/)/, '')) || /\/money\/settings/.test(location.pathname) || /#\/more\/(import|settings|help|calculators)/.test(location.hash));
-  closeFab();
   document.querySelectorAll('.bottom-nav a').forEach(a => a.classList.toggle('on', a.dataset.p === r.page));
   const here = cur().split('?')[0];
   document.querySelectorAll('.side a[data-sp]').forEach(a => { const h = a.getAttribute('href').split('?')[0]; a.classList.toggle('on', h === '#/' ? r.page === '' || r.page === 'overview' : here === h || (h.split('/').length === 2 && here.startsWith(h + '/') && !document.querySelector(`.side a[href^="${here}"]`))); });
@@ -81,7 +80,7 @@ function shellIcons() {
 }
 
 const FAB_ITEMS = [['Expense', 'up', 'neg'], ['Income', 'down', 'pos'], ['Transfer', 'swap', ''], ['Asset', 'coins', 'blue'], ['Liability', 'landmark', 'neg']];
-function closeFab() { document.querySelector('.fab-dim')?.remove(); document.querySelector('.fab-list')?.remove(); document.getElementById('fab')?.classList.remove('open'); }
+function closeFab() { const was = !!document.querySelector('.fab-list'); document.querySelector('.fab-dim')?.remove(); document.querySelector('.fab-list')?.remove(); document.getElementById('fab')?.classList.remove('open'); if (was) window.dispatchEvent(new Event('mm:sheetclosed')); }
 function toggleFab() {
   if (document.querySelector('.fab-list')) return closeFab();
   document.getElementById('fab').classList.add('open');
@@ -225,13 +224,14 @@ S.onChange(() => { clearTimeout(pushT); pushT = setTimeout(pushNow, 1500); });  
 // Data changed (a sync, a price or rate refresh…): redraw the page — but never while you're typing in it, so a
 // background update can't wipe what you entered; the redraw waits until you leave the field.
 const typing = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'); };
-document.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing() && !document.querySelector('.sheet-wrap') && document.getElementById('main')) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } }, 0));
-S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap') && !typing()) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } else { stale = true; renderStatus(); } });
+document.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing() && !document.querySelector('.sheet-wrap, .fab-list') && document.getElementById('main')) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } }, 0));
+S.onChange(() => { if (document.getElementById('main') && !document.querySelector('.sheet-wrap, .fab-list') && !typing()) { stale = false; const y = scrollY; render(); if (scrollY !== y) scrollTo(0, y); } else { stale = true; renderStatus(); } });
 window.addEventListener('mm:route', () => {
+  closeFab();
   document.querySelectorAll('.sheet-wrap, .notif-panel, .pop-menu, .asof-pop, .calc-pop, .brand-pop').forEach(w => w.remove()); document.body.classList.remove('no-scroll');
   render(); scrollTo(0, 0);
 });
-window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap') && stale) { stale = false; const y = scrollY; render(); scrollTo(0, y); } });
+window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.sheet-wrap, .fab-list') && stale) { stale = false; const y = scrollY; render(); scrollTo(0, y); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;
   if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); autoReconnect(); return; }
