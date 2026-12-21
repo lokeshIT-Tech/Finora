@@ -24,7 +24,8 @@ export function subnav(active) {
 export function render(root, { sub, query }) {
   if (!sub && query?.get('noacc')) { tstate.noacc = true; tstate.period = 'all'; state.type = 'All'; replaceRoute('#/money'); }
   if (!sub && query?.get('category')) {   // deep link from Budget / Insights: #/money?type=Expense&category=X&from=..&to=..
-    tstate.cat = query.get('category'); state.type = query.get('type') || 'All';
+    state.type = query.get('type') || 'All'; const cn = query.get('category');
+    tstate.cat = new Set(state.type === 'Income' ? ['i|' + cn] : state.type === 'Expense' ? ['e|' + cn] : ['e|' + cn, 'i|' + cn]);
     if (query.get('from')) { tstate.period = 'custom'; tstate.from = query.get('from'); tstate.to = query.get('to') || C.today(); }
     replaceRoute('#/money');
   }
@@ -66,7 +67,7 @@ export function reviewRecurring() {
 }
 
 // ── Transactions ────────────────────────────────────────────────────
-const tstate = { acc: 'All', cat: '', period: 'month', from: '', to: '', sort: 'new', min: '', max: '', sel: new Set(), search: false };
+const tstate = { acc: 'All', cat: new Set(), period: 'month', from: '', to: '', sort: 'new', min: '', max: '', sel: new Set(), search: false };
 function txRange() {
   const t = C.today();
   if (tstate.period === 'month') return C.monthRange(state.month);
@@ -122,7 +123,7 @@ function filteredTx() {
   const list = S.all('Transactions').filter(t => t.date >= from && t.date <= to)
     .filter(t => state.type === 'All' || t.type === state.type)
     .filter(accOk)
-    .filter(t => !tstate.cat || C.categoryOf(t) === tstate.cat)
+    .filter(t => !tstate.cat.size || tstate.cat.has((t.type === 'Income' ? 'i|' : 'e|') + C.categoryOf(t)))
     .filter(t => !tstate.noacc || (!t.account_id && t.type !== 'Transfer'))
     .filter(t => Number(t.amount) >= min && Number(t.amount) <= max)
     .filter(t => !q || `${t.description} ${C.categoryOf(t)} ${t.tags} ${t.notes} ${t.amount}`.toLowerCase().includes(q));
@@ -143,7 +144,7 @@ function transactions(root) {
   const accEmoji = id => { const a = S.get('Accounts', id); return a ? accGlyph(a, ACC_EMOJI[a.type]) : ''; };
   for (const id of [...tstate.sel]) if (!txs.some(t => t.id === id)) tstate.sel.delete(id);
   const selSum = txs.filter(t => tstate.sel.has(t.id)).reduce((s, t) => s + signed(t), 0);
-  const filtersOn = !!tstate.cat || tstate.sort !== 'new' || tstate.min !== '' || tstate.max !== '';
+  const filtersOn = !!tstate.cat.size || tstate.sort !== 'new' || tstate.min !== '' || tstate.max !== '';
   root.innerHTML = `
   <div class="row between" style="margin-top:.75rem"><div><h1 style="margin:0">Transactions</h1><p class="page-sub">${txs.length} entr${txs.length === 1 ? 'y' : 'ies'}</p></div>
     <div class="row"><button class="icon-btn" data-search aria-label="Search">${icon('search')}</button><button class="icon-btn" data-kebab aria-label="More options">${icon('more')}</button></div></div>
@@ -156,7 +157,7 @@ function transactions(root) {
     <button class="icon-btn round ${filtersOn ? 'on' : ''}" data-filter aria-label="Sort and filter">${icon('sliders')}</button>
   </div>
   ${tstate.noacc ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">No account <button class="mini" data-clrnoacc aria-label="Clear filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
-  ${tstate.cat ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">${catBadge(tstate.cat, state.type === 'Income' ? 'Income' : 'Expense', 'sm')} ${esc(tstate.cat)} <button class="mini" data-clrcat aria-label="Clear category filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
+  ${tstate.cat.size ? `<div class="chip-wrap" style="margin-top:.625rem">${[...tstate.cat].map(k => `<span class="chip on">${catBadge(k.slice(2), k[0] === 'i' ? 'Income' : 'Expense', 'sm')} ${esc(k.slice(2))} <button class="mini" data-clrcat="${esc(k)}" aria-label="Remove ${esc(k.slice(2))}">${icon('x', 'icon-svg i12')}</button></span>`).join('')}${tstate.cat.size > 1 ? `<button class="chip" data-clrcat="*">Clear all</button>` : ''}</div>` : ''}
   <section class="card grid3 tight" style="margin:.75rem 0"><div><span class="label">In</span><p class="pos" style="font-weight:600">${inr(tot.income)}</p></div>
     <div><span class="label">Out</span><p class="neg" style="font-weight:600">${inr(tot.spending)}</p></div><div><span class="label">Invested</span><p style="font-weight:600">${inr(tot.invested)}</p></div></section>
   ${tstate.sel.size ? `<div class="row between xs" style="margin:.25rem 0 .5rem"><span><b>${tstate.sel.size}</b> selected</span><button class="link xs" data-selall>${tstate.sel.size === txs.length ? 'Clear' : 'Select all'}</button></div>` : ''}
@@ -188,7 +189,7 @@ function transactions(root) {
     if (b?.hasAttribute('data-period')) return periodSheet(root);
     if (b?.hasAttribute('data-accpick')) return pickSheet('Accounts', accItems(), { multi: true, value: tstate.acc === 'All' ? null : accSet(), allLabel: 'All accounts', allIcon: icon('money', 'icon-svg i16'), onPick: v => { tstate.acc = v ? (v.size === 1 ? [...v][0] : v) : 'All'; transactions(root); } });
     if (b?.hasAttribute('data-filter')) return filterSheet(root);
-    if (b?.hasAttribute('data-clrcat')) { tstate.cat = ''; return transactions(root); }
+    if (b?.hasAttribute('data-clrcat')) { const k = b.dataset.clrcat; if (k === '*') tstate.cat = new Set(); else { tstate.cat = new Set(tstate.cat); tstate.cat.delete(k); } return transactions(root); }
     if (b?.hasAttribute('data-clrnoacc')) { tstate.noacc = false; return transactions(root); }
     if (b?.hasAttribute('data-selall')) { if (tstate.sel.size === txs.length) tstate.sel.clear(); else txs.forEach(t => tstate.sel.add(t.id)); return patchRender(root, transactions); }
     if (b?.hasAttribute('data-clear')) { tstate.sel.clear(); return transactions(root); }
@@ -241,25 +242,26 @@ function accItems(list = C.activeAccounts()) {
 }
 /** Categories as picker rows: Expense then Income, with their badges. */
 function catItems() {
-  return [{ group: 'Expense' }, ...S.categories('expense').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Expense', 'sm') })),
-    { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))];
+  return [{ group: 'Expense' }, ...S.categories('expense').filter(c => !c.hidden).map(c => ({ value: 'e|' + c.name, label: c.name, icon: catBadge(c.name, 'Expense', 'sm') })),
+    { group: 'Income' }, ...S.categories('income').filter(c => !c.hidden).map(c => ({ value: 'i|' + c.name, label: c.name, icon: catBadge(c.name, 'Income', 'sm') }))];
 }
+const catTxt = set => !set.size ? 'All categories' : set.size === 1 ? [...set][0].slice(2) : `${set.size} categories`;
+const catIc = set => set.size === 1 ? catBadge([...set][0].slice(2), [...set][0][0] === 'i' ? 'Income' : 'Expense', 'sm') : lucide('tag', 'icon-svg i16');
 function filterSheet(root) {
-  const draft = { sort: tstate.sort, cat: tstate.cat, min: tstate.min, max: tstate.max };
+  const draft = { sort: tstate.sort, cat: new Set(tstate.cat), min: tstate.min, max: tstate.max };
   const SORTS = [['new', 'Newest first', 'arrow-down'], ['old', 'Oldest first', 'arrow-up'], ['big', 'Largest amount', 'trending-up'], ['small', 'Smallest amount', 'trending-down']];
   sheet('Sort & filter', `<div class="ff">
     <p class="pk-h" style="margin-top:0">Sort by</p>
     <div class="ff-sorts">${SORTS.map(([k, l]) => `<button type="button" class="per-chip ff-sort ${draft.sort === k ? 'on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div>
     <p class="pk-h">Category</p>
-    <button type="button" class="ff-pick" data-cat>${draft.cat ? `<span class="ps-ic">${catBadge(draft.cat, 'Expense', 'sm')}</span>` : `<span class="ps-ic">${lucide('tag', 'icon-svg i16')}</span>`}<span class="grow" id="ff-cat">${esc(draft.cat || 'All categories')}</span>${icon('chevr', 'icon-svg i14 muted')}</button>
+    <button type="button" class="ff-pick" data-cat><span class="ps-ic" id="ff-ic">${catIc(draft.cat)}</span><span class="grow" id="ff-cat">${esc(catTxt(draft.cat))}</span>${icon('chevr', 'icon-svg i14 muted')}</button>
     <p class="pk-h">Amount</p>
     <div class="ff-amt"><label><span>Min ₹</span><input type="number" inputmode="decimal" step="any" id="ff-min" value="${esc(draft.min)}" placeholder="0"></label><span class="muted">to</span><label><span>Max ₹</span><input type="number" inputmode="decimal" step="any" id="ff-max" value="${esc(draft.max)}" placeholder="No limit"></label></div>
     <div class="pk-foot"><button type="button" class="btn ghost" data-ffreset>Reset</button><button type="button" class="btn grow" data-ffok>Show results</button></div></div>`, { onMount(el, close) {
     el.addEventListener('click', e => {
       const so = e.target.closest('[data-sort]'); if (so) { draft.sort = so.dataset.sort; el.querySelectorAll('.ff-sort').forEach(b => b.classList.toggle('on', b === so)); return; }
-      if (e.target.closest('[data-cat]')) return pickSheet('Category', catItems(), { value: draft.cat, allLabel: 'All categories', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => { draft.cat = v; el.querySelector('#ff-cat').textContent = v || 'All categories';
-        el.querySelector('.ff-pick .ps-ic').innerHTML = v ? catBadge(v, 'Expense', 'sm') : lucide('tag', 'icon-svg i16'); } });
-      if (e.target.closest('[data-ffreset]')) { Object.assign(tstate, { cat: '', sort: 'new', min: '', max: '' }); close(); return transactions(root); }
+      if (e.target.closest('[data-cat]')) return pickSheet('Categories', catItems(), { multi: true, value: draft.cat.size ? draft.cat : null, allLabel: 'All categories', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => { draft.cat = v ? new Set(v) : new Set(); el.querySelector('#ff-cat').textContent = catTxt(draft.cat); el.querySelector('#ff-ic').innerHTML = catIc(draft.cat); } });
+      if (e.target.closest('[data-ffreset]')) { Object.assign(tstate, { cat: new Set(), sort: 'new', min: '', max: '' }); close(); return transactions(root); }
       if (e.target.closest('[data-ffok]')) { Object.assign(tstate, { sort: draft.sort, cat: draft.cat, min: el.querySelector('#ff-min').value, max: el.querySelector('#ff-max').value }); close(); transactions(root); }
     });
   } });
