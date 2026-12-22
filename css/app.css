@@ -1221,8 +1221,10 @@ h2 .scope.app { background: var(--soft); color: var(--muted); }
 .ess-saved > .grow { display: flex; flex-direction: column; gap: .125rem; min-width: 10rem; }
 .ess-saved b { font-size: 1.0625rem; }
 /* Centred dialogs (Add Account, confirmations…): the title bar starts at the dialog's top edge, so nothing scrolls into the gap above it */
-.sheet-wrap.center .sheet-head { top: -1.25rem; margin-top: -1.25rem; padding-top: 1.25rem; border-radius: 8px 8px 0 0; }
-.sheet-wrap.center .sheet-head .icon-btn { top: .75rem; }
+/* The dialog has no top padding of its own: the title bar carries it, so the title sits 1.25rem below the top edge and stays put when a long form scrolls. */
+.sheet-wrap.center .sheet { padding-top: 0; }
+.sheet-wrap.center .sheet-head { position: sticky; top: 0; margin: 0 -1.25rem; padding: 1.25rem 3rem .75rem; border-radius: 8px 8px 0 0; min-height: 0; }
+.sheet-wrap.center .sheet-head .icon-btn { top: .75rem; right: .5rem; }
 /* Learn Finora: the course progress bar fills green as lessons are done */
 .learn-bar { height: 8px; border-radius: 99px; } .learn-bar span { background: var(--pos, var(--brand)); border-radius: 99px; min-width: 0; }
 /* Previous / Next lesson: titles wrap to two lines instead of being cut or overlapping */
