@@ -67,6 +67,7 @@ export function reviewRecurring() {
 }
 
 // ── Transactions ────────────────────────────────────────────────────
+window.addEventListener('mm:route', () => { if (!/money/.test(location.pathname + location.hash)) tstate.cat = new Set(); });   // leaving Money: next visit starts with all categories
 const tstate = { acc: 'All', cat: new Set(), period: 'month', from: '', to: '', sort: 'new', min: '', max: '', sel: new Set(), search: false };
 function txRange() {
   const t = C.today();
@@ -255,12 +256,17 @@ function filterSheet(root) {
     <div class="ff-sorts">${SORTS.map(([k, l]) => `<button type="button" class="per-chip ff-sort ${draft.sort === k ? 'on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div>
     <p class="pk-h">Category</p>
     <button type="button" class="ff-pick" data-cat><span class="ps-ic" id="ff-ic">${catIc(draft.cat)}</span><span class="grow" id="ff-cat">${esc(catTxt(draft.cat))}</span>${icon('chevr', 'icon-svg i14 muted')}</button>
+    <button type="button" class="btn ghost small ff-multi" data-catmulti style="margin-top:.5rem;width:100%">${lucide('layers', 'icon-svg i14')} Select multiple categories</button>
     <p class="pk-h">Amount</p>
     <div class="ff-amt"><label><span>Min ₹</span><input type="number" inputmode="decimal" step="any" id="ff-min" value="${esc(draft.min)}" placeholder="0"></label><span class="muted">to</span><label><span>Max ₹</span><input type="number" inputmode="decimal" step="any" id="ff-max" value="${esc(draft.max)}" placeholder="No limit"></label></div>
     <div class="pk-foot"><button type="button" class="btn ghost" data-ffreset>Reset</button><button type="button" class="btn grow" data-ffok>Show results</button></div></div>`, { onMount(el, close) {
     el.addEventListener('click', e => {
       const so = e.target.closest('[data-sort]'); if (so) { draft.sort = so.dataset.sort; el.querySelectorAll('.ff-sort').forEach(b => b.classList.toggle('on', b === so)); return; }
-      if (e.target.closest('[data-cat]')) return pickSheet('Categories', catItems(), { multi: true, value: draft.cat.size ? draft.cat : null, allLabel: 'All categories', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => { draft.cat = v ? new Set(v) : new Set(); el.querySelector('#ff-cat').textContent = catTxt(draft.cat); el.querySelector('#ff-ic').innerHTML = catIc(draft.cat); } });
+      const setCat = set => { draft.cat = set; el.querySelector('#ff-cat').textContent = catTxt(set); el.querySelector('#ff-ic').innerHTML = catIc(set); };
+      // One category: tap it and it applies, like before.
+      if (e.target.closest('[data-cat]')) return pickSheet('Category', catItems(), { value: draft.cat.size === 1 ? [...draft.cat][0] : '', allLabel: 'All categories', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => setCat(v ? new Set([v]) : new Set()) });
+      // Several categories: nothing ticked to start with — tick the ones you want, then Apply.
+      if (e.target.closest('[data-catmulti]')) return pickSheet('Select categories', catItems(), { multi: true, value: new Set(draft.cat), allLabel: 'Select all', allIcon: lucide('tag', 'icon-svg i16'), onPick: v => setCat(v && v.size < catItems().filter(x => !x.group).length ? new Set(v) : new Set()) });
       if (e.target.closest('[data-ffreset]')) { Object.assign(tstate, { cat: new Set(), sort: 'new', min: '', max: '' }); close(); return transactions(root); }
       if (e.target.closest('[data-ffok]')) { Object.assign(tstate, { sort: draft.sort, cat: draft.cat, min: el.querySelector('#ff-min').value, max: el.querySelector('#ff-max').value }); close(); transactions(root); }
     });
