@@ -46,18 +46,23 @@ export function txLabel(t, inrFn) {
   return `${sym}${a.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}<span class="xs muted" style="font-weight:400"> · ${inrFn(a * fxRate(cur)).replace('−', '')}</span>`;
 }
 /** Income / spending / invested for a list of transactions. */
+/** Borrowed money (cash received from a lender, tagged borrow:<liability id>): it adds to what you owe, so it is never income. */
+export const BORROW_CAT = 'Borrowed';
+export const borrowId = t => (t?.type === 'Income' && /(^|,)\s*borrow:([^,\s]+)/.exec(t.tags || '') || [])[2] || '';
+export const isBorrow = t => !!borrowId(t);
 export function totals(txs) {
   const exE = exemptSet('expense'), exI = exemptSet('income');
-  let income = 0, spending = 0, invested = 0;
+  let income = 0, spending = 0, invested = 0, borrowed = 0;
   for (const t of txs) {
     const c = categoryOf(t), a = txINR(t);
+    if (isBorrow(t)) { borrowed += a; continue; }
     if (t.type === 'Income' && !exI.has(c)) income += a;
     if (t.type === 'Expense') {
       if (c === 'Investment') invested += a;
       else if (!exE.has(c)) spending += a;
     }
   }
-  return { income, spending, invested, saved: income - spending, leftover: income - spending - invested };
+  return { income, spending, invested, borrowed, saved: income - spending, leftover: income - spending - invested };
 }
 
 export function spendByCategory(txs) {
@@ -71,7 +76,7 @@ export function spendByCategory(txs) {
 }
 export function incomeByCategory(txs) {
   const m = {};
-  for (const t of txs) if (t.type === 'Income') { const c = categoryOf(t); m[c] = (m[c] || 0) + txINR(t); }
+  for (const t of txs) if (t.type === 'Income' && !isBorrow(t)) { const c = categoryOf(t); m[c] = (m[c] || 0) + txINR(t); }
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
 
