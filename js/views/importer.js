@@ -336,6 +336,8 @@ const tradeMode = () => ui.aMode === 'trades' || (ui.aMode === 'standard' && ui.
 function addLog(kind, file, n) { const sub = kind === 'assets' ? (tradeMode() ? 'trades' : 'holdings') : 'tx';
   const l = [{ kind, sub, file, n, at: new Date().toISOString() }, ...log()].slice(0, 100); S.setSetting('import_log', JSON.stringify(l)); }
 
+/** Open the Import page on a given tab ('assets' or 'tx') — used by the three-dot menus in Assets and Transactions. */
+export function presetTab(tab) { ui.tab = tab; ui.preview = null; ui.acc = ''; ui._qs = true; }
 export async function render(root) {
   const qs = new URLSearchParams(location.search); if (qs.get('tab') === 'tx' && !ui._qs) { ui.tab = 'tx'; ui.acc = qs.get('acc') || ''; ui._qs = true; }
   window.__ASSET_TYPES ||= (await import('../schema.js')).ASSET_TYPES;

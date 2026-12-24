@@ -744,7 +744,7 @@ export function assetsHeader(head, el) {
     if (b.hasAttribute('data-akebab')) return menu(b, [
       { label: 'Group same ticker', icon: lucide('layers', 'icon-svg') || icon('sliders'), right: state.group ? icon('check') : '', onClick: () => { state.group = !state.group; localStorage.setItem('mm_agroup', state.group ? '1' : '0'); renderAssets(el); } }, '-',
       { label: 'Export CSV', icon: icon('download'), onClick: () => exportAssets(S.all('Assets').filter(a => a.status !== 'closed')) },
-      { label: 'Import', icon: icon('up'), onClick: () => { nav('#/more/import'); } },
+      { label: 'Import', icon: icon('up'), onClick: async () => { (await import('./importer.js')).presetTab('assets'); nav('#/more/import'); } },
       { label: 'Refresh live prices', icon: lucide('refresh-cw'), onClick: async () => { toast('Updating prices…'); const r = await PX.refreshAll({ force: true }); toast(`${r.updated} price${r.updated === 1 ? '' : 's'} updated${r.stocksSkipped ? ` · ${r.stocksSkipped} stock${r.stocksSkipped === 1 ? '' : 's'} need Google sign-in` : ''}`); } }]);
   };
   const inp = head.querySelector('input');
