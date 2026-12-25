@@ -1655,3 +1655,10 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .liab-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
 .liab-actions .btn { width: 100%; justify-content: center; min-height: 2.5rem; white-space: nowrap; }
 .liab-actions .wide { grid-column: 1 / -1; }
+
+/* v87: dashboard "This month" with a liability tile: four even tiles (In, Out, Liability, Saved / Overspent) */
+.m4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
+.m4 > div { background: var(--soft); border-radius: 12px; padding: .75rem .875rem; min-width: 0; }
+.m4 .val { font-size: 1.25rem; font-weight: 600; line-height: 1; margin: .5rem 0 0; font-variant-numeric: tabular-nums; }
+.m4 .xs { margin: .375rem 0 0; }
+.m4-ic { color: var(--ink); opacity: .75; display: inline-flex; }
