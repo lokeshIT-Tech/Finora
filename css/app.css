@@ -1645,10 +1645,13 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 @media (max-width: 420px) { .demo-bar { margin: .5rem .75rem 0; } .demo-bar span { font-size: .75rem; } }
 @media (min-width: 900px) { .demo-bar { margin: .75rem 2rem 0; max-width: none; } }
 
-/* Borrowed money: a fourth tile next to In / Out / Invested (or Saved), in the liability teal */
-.liab-c { color: #0891b2; }
-.liab-bg { background: color-mix(in srgb, #0891b2 14%, var(--card)); color: #0891b2; }
-.grid3.g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
-.grid3.g4 .label { font-size: .625rem; letter-spacing: .04em; white-space: nowrap; }
-.grid3.g4 .val, .grid3.g4 p { font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.grid3.g4 p.xs { white-space: normal; overflow: visible; font-size: .6875rem; line-height: 1.25; }
+/* Liability added: a fourth tile after In / Out / Invested, in the app's normal colours, evenly spaced */
+.mi-ic.neu-bg { background: var(--line); color: var(--ink); }
+.grid3.g4 { display: flex; justify-content: space-between; gap: .5rem; }
+.grid3.g4 > div { flex: 0 1 auto; min-width: 0; }
+.grid3.g4 .label { white-space: nowrap; }
+.grid3.g4 p { white-space: nowrap; }
+/* Liability actions: equal-size buttons in a tidy grid */
+.liab-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+.liab-actions .btn { width: 100%; justify-content: center; min-height: 2.5rem; white-space: nowrap; }
+.liab-actions .wide { grid-column: 1 / -1; }
