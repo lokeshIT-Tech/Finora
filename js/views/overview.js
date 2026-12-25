@@ -139,6 +139,8 @@ export function render(root) {
   const t = C.totals(C.txInRange(...C.monthRange(m)));
   const budgets = S.all('Budgets').filter(b => b.month === m);
   const budgetTotal = budgets.reduce((a, b) => a + (Number(b.amount) || 0), 0);
+  // Only spending in categories you planned counts against the plan (same as the Budget screen); the rest is "outside your plan".
+  const planned = new Set(budgets.filter(b => Number(b.amount) > 0).map(b => b.category)), spentInPlan = C.spendByCategory(C.txInRange(...C.monthRange(m))).reduce((a, [c, v]) => a + (planned.has(c) ? v : 0), 0);
   const recent = activity(3);
   const assetShare = w.assets + w.liabilities ? w.assets / (w.assets + w.liabilities) : 1;
   const classes = Object.entries(w.byClass).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
@@ -182,9 +184,9 @@ export function render(root) {
     </div>` : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
       if (!budgetTotal) return '';
-      const used = Math.round(t.spending / budgetTotal * 100), pace = Math.round(day / days * 100), over = used > pace + 5, under = used < pace - 5;
+      const used = Math.round(spentInPlan / budgetTotal * 100), pace = Math.round(day / days * 100), over = used > pace + 5, under = used < pace - 5;
       const col = over ? 'var(--neg)' : under ? 'var(--pos)' : 'var(--ink)';
-      return `<div class="bud-track" data-tip="Spent ${inr(t.spending)} of ${inr(budgetTotal)} · day ${day} of ${days}"><span style="width:${Math.max(2, Math.min(100, used))}%;background:${col}"></span><i style="left:${Math.min(100, pace)}%"></i></div>
+      return `<div class="bud-track" data-tip="Spent ${inr(spentInPlan)} of ${inr(budgetTotal)} planned · day ${day} of ${days}${t.spending > spentInPlan ? ` · ${inr(t.spending - spentInPlan)} outside your plan` : ''}"><span style="width:${Math.max(2, Math.min(100, used))}%;background:${col}"></span><i style="left:${Math.min(100, pace)}%"></i></div>
         <a class="bud-line" href="#/money/budget" style="color:${col}">Budget ${used}% spent · day ${day}/${days} →</a>`; })()}
     <div class="links">${budgetTotal ? '' : '<a href="#/money/budget" class="first">Set a budget →</a>'}${S.all('Recurring').some(r => r.active) ? '<a href="#/money/settings">Recurring →</a>' : ''}<a href="#/money/insights">Insights →</a></div>
   </section>`,
