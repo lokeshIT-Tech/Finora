@@ -177,18 +177,11 @@ export function render(root) {
   </div>`,
     month: () => `  <section class="card month3">
     <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
-    ${t.income || t.spending || t.liab ? (() => { const sv = t.income - t.spending, svL = sv >= 0 ? 'Saved' : 'Overspent';
-      if (t.liab) return `<div class="m4">
-        <div><span class="label">In</span><p class="val pos truncate">${inr(t.income)}</p><p class="xs muted">excl. liability</p></div>
-        <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p><p class="xs ${t.invested ? 'pos' : 'muted'}">${t.invested ? '+ ' + inr(t.invested) + ' invested' : '&nbsp;'}</p></div>
-        <div><div class="row between base"><span class="label">Liability</span><span class="m4-ic">${lucide('landmark', 'icon-svg i16')}</span></div><p class="val truncate">${inr(t.liab)}</p><p class="xs muted">loan amounts · not income</p></div>
-        <div><span class="label">${svL}</span><p class="val ${sv < 0 ? 'neg' : ''} truncate">${inr(Math.abs(sv))}</p><p class="xs muted">in − out</p></div>
-      </div>`;
-      return `<div class="grid3">
-      <div><span class="label">In</span><p class="val pos truncate">${inr(t.income)}</p></div>
-      <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
-      <div class="truncate"><span class="label">${svL}</span><p class="val saved ${sv < 0 ? 'neg' : ''}">${inr(Math.abs(sv))}</p></div>
-    </div>`; })() : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
+    ${t.income || t.spending || t.liab || t.invested ? (() => {
+      // Income, Expenses and Saved/Overspent always show; Invested, EMI & Loans and Liability show only when the month has them (up to six tiles). Exact amounts, so In − Out can be checked by hand.
+      const sv = t.income - t.spending, full = v => inr(v, { full: true }), loans = C.loansPaid(C.txInRange(...C.monthRange(m)));
+      const tiles = [['Income', t.income, 'pos'], ['Expenses', t.spending, 'neg'], t.invested ? ['Invested', t.invested, ''] : null, loans ? ['EMI & Loans', loans, ''] : null, [sv < 0 ? 'Overspent' : 'Saved', Math.abs(sv), sv < 0 ? 'neg' : ''], t.liab ? ['Liability', t.liab, ''] : null].filter(Boolean);
+      return `<div class="m4">${tiles.map(([lab, v, cls]) => `<div><span class="label">${lab}</span><p class="val ${cls} ${full(v).length > 9 ? 'long' : ''}">${full(v)}</p></div>`).join('')}</div>`; })() : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
       if (!budgetTotal) return '';
       const used = Math.round(spentInPlan / budgetTotal * 100), pace = Math.round(day / days * 100), over = used > pace + 5, under = used < pace - 5;

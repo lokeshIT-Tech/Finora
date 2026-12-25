@@ -50,10 +50,17 @@ export function editCategory(cat, kind, onSaved) {
     <div class="tog-card">
       <label class="switch"><span><b>${icon('eyeoff', 'icon-svg i14')} Hide from the picker</b><span class="hint">Old entries keep it; it just won't show when you add new ones.</span></span><input type="checkbox" class="toggle" name="hidden" ${cat?.hidden ? 'checked' : ''}></label>
       <label class="switch"><span><b>${lucide('circle-slash', 'icon-svg i14')} Don't count in ${kind} totals</b><span class="hint">For money that just moves — investments, card bills, transfers.</span></span><input type="checkbox" class="toggle" name="exempt" ${cat?.exempt ? 'checked' : ''}></label></div>
+    <p class="cm-warn" id="ce-warn" hidden></p>
     ${!isNew ? `<p class="xs muted">${n} entr${n === 1 ? 'y uses' : 'ies use'} this category.${cat.custom ? '' : ' Built-in categories can be renamed, restyled or hidden.'}</p>` : ''}
     <div class="row gap" style="margin-top:.75rem">${!isNew ? `<button type="button" class="btn ghost" data-more aria-label="More">${icon('more')}</button>` : ''}<button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${isNew ? 'Add category' : 'Save'}</button></div></form>`,
   { onMount(el, close) {
     const f = el.querySelector('#cef'); preview(el);
+    // Warn when a switch would make a number misleading: loan money counted as income, or EMI & loan payments left out of spending.
+    const warn = () => { const nm = f.name.value.trim(), w = el.querySelector('#ce-warn'); let msg = '';
+      if (kind === 'income' && /^(liability|borrowed)$/i.test(nm) && !f.exempt.checked) msg = 'Warning: with this off, loan money (liability) is counted as income, so Income and Saved will look higher than they really are. Turn it on to keep loan money out of income.';
+      if (kind === 'expense' && /^emi\s*&\s*loans$/i.test(nm) && f.exempt.checked) msg = 'Warning: with this on, EMI and loan payments are left out of Expenses, so Expenses and Saved will not include them. Turn it off to count them as spending.';
+      w.textContent = msg; w.hidden = !msg; };
+    f.exempt.addEventListener('change', warn); f.name.addEventListener('input', warn); warn();
     bindColorFields(el, hex => { col = hex; preview(el); });
     const chooseIcon = () => pickIcon({ current: ic, color: col }, name => { ic = name; el.querySelector('#ce-ic span').innerHTML = `${lucide(ic, 'icon-svg i16')} <span>${esc(ic.replace(/-/g, ' '))}</span>`; preview(el); });
     el.querySelector('#ce-ic').onclick = chooseIcon; el.querySelector('#ce-prev').onclick = chooseIcon;

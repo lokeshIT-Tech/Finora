@@ -42,15 +42,14 @@ const head = (label, href, link = 'Details →') => `<div class="row between bas
 function cashflow() {
   const months = Array.from({ length: 6 }, (_, i) => C.addMonths(C.ym(), i - 5));
   const rows = months.map(m => ({ m, ...C.totals(C.txInRange(...C.monthRange(m))) }));
-  if (!rows.some(r => r.income || r.spending || r.liab)) return `<section class="card">${head('Income vs spending', '#/money/insights')}<p class="muted small">Log income and expenses to see the last 6 months here.</p></section>`;
+  if (!rows.some(r => r.income || r.spending)) return `<section class="card">${head('Income vs spending', '#/money/insights')}<p class="muted small">Log income and expenses to see the last 6 months here.</p></section>`;
   const lbl = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
-  const shown = rows.slice(Math.min(rows.findIndex(r => r.income || r.spending || r.liab), rows.length - 3));   // start at the first month with entries (at least 3 months)
-  const anyLiab = shown.some(r => r.liab);   // loan money received that month: its own bar, because it is never counted as income
-  const groups = shown.map(r => ({ label: lbl(r.m), values: [{ name: 'Income', value: r.income, color: 'var(--pos)' }, { name: 'Spending', value: r.spending, color: 'var(--neg)' }, ...(anyLiab ? [{ name: 'Liability', value: r.liab, color: 'var(--ink)' }] : [])] }));
+  const shown = rows.slice(Math.min(rows.findIndex(r => r.income || r.spending), rows.length - 3));   // start at the first month with entries (at least 3 months)
+  const groups = shown.map(r => ({ label: lbl(r.m), values: [{ name: 'Income', value: r.income, color: 'var(--pos)' }, { name: 'Spending', value: r.spending, color: 'var(--neg)' }] }));
   const avgSave = shown.reduce((s, r) => s + r.income - r.spending, 0) / shown.length;
   return `<section class="card">${head(`Income vs spending · ${shown.length} months`, '#/money/insights')}
     ${groupBars(groups, { h: 170 })}
-    <div class="row wrap xs" style="gap:.25rem 1rem;margin-top:.375rem"><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--pos)"></span>Income</span><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--neg)"></span>Spending</span>${anyLiab ? '<span class="row" style="gap:.375rem"><span class="sq" style="background:var(--ink)"></span>Liability</span>' : ''}
+    <div class="row wrap xs" style="gap:.25rem 1rem;margin-top:.375rem"><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--pos)"></span>Income</span><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--neg)"></span>Spending</span>
       <span class="grow" style="text-align:right">Saved on average <b class="${avgSave >= 0 ? 'pos' : 'neg'}">${inr(avgSave)}</b>/mo</span></div></section>`;
 }
 function alloc() {
@@ -70,9 +69,9 @@ function portfolios() {
       <div class="row between xs muted" style="margin-top:.25rem"><span class="row" style="gap:.375rem">Invested ${inr(x.inv)}${R.tag(R.returnOf(x.items), 'sm')}</span><span>${pct(x.share, 1)}${x.t != null ? ` of ${pct(x.t)} target` : ''}</span></div></div>`).join('')}</section>`;
 }
 function spend() {
-  const list = C.spendByCategory(C.txInRange(...C.monthRange(C.ym()))).slice(0, 5), tot = list.reduce((s, [, v]) => s + v, 0);
+  const all = C.spendByCategory(C.txInRange(...C.monthRange(C.ym()))), list = all.slice(0, 5), tot = all.reduce((s, [, v]) => s + v, 0);   // bars show each category's share of the whole month's spending, like the other bars in the app
   return `<section class="card">${head('Top spending this month', '#/money/insights')}
-    ${list.length ? list.map(([c, v]) => `<div class="dash-pf"><div class="row between small"><span class="truncate">${esc(c)}</span><b>${inr(v)}</b></div><div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${v / list[0][1] * 100}%;background:var(--neg)" data-tip="${esc(c)}: ${pct(v / tot)} of the top 5"></span></div></div>`).join('') : '<p class="muted small">No spending logged this month.</p>'}</section>`;
+    ${list.length ? list.map(([c, v]) => `<div class="dash-pf"><div class="row between small"><span class="truncate">${esc(c)}</span><span><b>${inr(v)}</b> <span class="xs muted">· ${pct(v / tot)}</span></span></div><div class="bar" style="height:5px;margin:.375rem 0 0"><span style="width:${v / tot * 100}%;background:var(--neg)" data-tip="${esc(c)}: ${pct(v / tot)} of this month's spending"></span></div></div>`).join('') : '<p class="muted small">No spending logged this month.</p>'}</section>`;
 }
 function upcoming() {
   const end = new Date(C.today()); end.setDate(end.getDate() + 30); const lim = end.toISOString().slice(0, 10), t0 = C.today(), items = [];

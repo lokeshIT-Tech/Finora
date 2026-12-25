@@ -160,10 +160,10 @@ function transactions(root) {
     <button class="icon-btn round ${filtersOn ? 'on' : ''}" data-filter aria-label="Sort and filter">${icon('sliders')}</button>
   </div>
   ${tstate.noacc ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">No account <button class="mini" data-clrnoacc aria-label="Clear filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
-  ${tstate.cat.size ? `<div class="chip-wrap" style="margin-top:.625rem">${[...tstate.cat].map(k => `<span class="chip on">${catBadge(k.slice(2), k[0] === 'i' ? 'Income' : 'Expense', 'sm')} ${esc(k.slice(2))} <button class="mini" data-clrcat="${esc(k)}" aria-label="Remove ${esc(k.slice(2))}">${icon('x', 'icon-svg i12')}</button></span>`).join('')}${tstate.cat.size > 1 ? `<button class="chip" data-clrcat="*">Clear all</button>` : ''}</div>` : ''}
-  <section class="card grid3 tight ${tot.liab ? 'g4' : ''}" style="margin:.75rem 0"><div><span class="label">In</span><p class="pos" style="font-weight:600">${inr(tot.income)}</p></div>
-    <div><span class="label">Out</span><p class="neg" style="font-weight:600">${inr(tot.spending)}</p></div><div><span class="label">Invested</span><p style="font-weight:600">${inr(tot.invested)}</p></div>
-    ${tot.liab ? `<div><span class="label">Liability</span><p style="font-weight:600">${inr(tot.liab)}</p></div>` : ''}</section>
+  ${tstate.cat.size ? `<div class="chip-scroll" style="margin-top:.625rem">${[...tstate.cat].map(k => `<span class="chip on">${catBadge(k.slice(2), k[0] === 'i' ? 'Income' : 'Expense', 'sm')} ${esc(k.slice(2))} <button class="mini" data-clrcat="${esc(k)}" aria-label="Remove ${esc(k.slice(2))}">${icon('x', 'icon-svg i12')}</button></span>`).join('')}${tstate.cat.size > 1 ? `<button class="chip" data-clrcat="*">Clear all</button>` : ''}</div>` : ''}
+  <section class="card grid3 tight" style="margin:.75rem 0"><div><span class="label">Income</span><p class="pos" style="font-weight:600">${inr(tot.income, { full: true })}</p></div>
+    <div><span class="label">Expenses</span><p class="neg" style="font-weight:600">${inr(tot.spending, { full: true })}</p></div>
+    <div><span class="label">${tot.income - tot.spending < 0 ? 'Overspent' : 'Saved'}</span><p class="${tot.income - tot.spending < 0 ? 'neg' : ''}" style="font-weight:600">${inr(Math.abs(tot.income - tot.spending), { full: true })}</p></div></section>
   ${tstate.sel.size ? `<div class="row between xs" style="margin:.25rem 0 .5rem"><span><b>${tstate.sel.size}</b> selected</span><button class="link xs" data-selall>${tstate.sel.size === txs.length ? 'Clear' : 'Select all'}</button></div>` : ''}
   ${txs.length ? `<section class="card p0">${txs.map(x => { const cat = C.categoryOf(x), on = tstate.sel.has(x.id);
     return `<div class="tx-row ${on ? 'sel' : ''}" data-tx="${x.id}"><input type="checkbox" class="tx-check" data-check="${x.id}" ${on ? 'checked' : ''} aria-label="Select">
@@ -515,7 +515,8 @@ function insights(root) {
   <div class="mi-stats">
     <div class="mi-stat"><span class="mi-ic pos-bg">${icon('trendup', 'icon-svg i18')}</span><div><span class="xs muted">Total Income</span><b class="pos">${inr(t.income)}</b><span class="xs muted">${inr(t.income / n)}/mo</span></div></div>
     <div class="mi-stat"><span class="mi-ic neg-bg">${icon('trenddown', 'icon-svg i18')}</span><div><span class="xs muted">Total Expenses</span><b class="neg">${inr(t.spending)}</b><span class="xs muted">${inr(t.spending / n)}/mo</span></div></div>
-    <div class="mi-stat"><span class="mi-ic blue-bg">${lucide('briefcase', 'icon-svg i18')}</span><div><span class="xs muted">Total Invested</span><b class="blue">${inr(t.invested)}</b><span class="xs muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div>
+    ${t.invested ? `<div class="mi-stat"><span class="mi-ic neu-bg">${lucide('briefcase', 'icon-svg i18')}</span><div><span class="xs muted">Total Invested</span><b>${inr(t.invested)}</b><span class="xs muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div>` : ''}
+    ${C.loansPaid(txs) ? `<div class="mi-stat"><span class="mi-ic neu-bg">${lucide('credit-card', 'icon-svg i18')}</span><div><span class="xs muted">EMI & Loans paid</span><b>${inr(C.loansPaid(txs))}</b><span class="xs muted">${inr(C.loansPaid(txs) / n)}/mo · already in expenses</span></div></div>` : ''}
     ${t.liab ? `<div class="mi-stat"><span class="mi-ic neu-bg">${lucide('landmark', 'icon-svg i18')}</span><div><span class="xs muted">Liability added</span><b>${inr(t.liab)}</b><span class="xs muted">loan amounts · not income</span></div></div>` : ''}</div>
   ${(() => { const ins = insightList(t, left, exp, spends); const hidden = sessionStorage.getItem('mm_ins_x_' + from + to); if (!ins.length || hidden) return '';
     const k = (state.insIdx || 0) % ins.length, it = ins[k];
@@ -533,8 +534,7 @@ function insights(root) {
     ${state.life ? (() => { const all = S.all('Transactions').filter(x => !x.exclude_reports && inAcc(x) && inCat(x)), lt = C.totals(all), saved = lt.income - lt.spending;
       const linc = C.incomeByCategory(all.filter(x => x.type === 'Income'));
       return `<div class="life-tiles"><div><span class="xs muted">Income</span><b class="pos">${inr(lt.income)}</b></div><div><span class="xs muted">Expenses</span><b class="neg">${inr(lt.spending)}</b></div>
-        <div><span class="xs muted">Invested</span><b class="blue">${inr(lt.invested)}</b><span class="xs muted">${pct(lt.income ? lt.invested / lt.income : 0)} of income</span></div><div><span class="xs muted">${saved >= 0 ? 'Saved' : 'Overspent'}</span><b class="${saved < 0 ? 'neg' : ''}">${inr(Math.abs(saved))}</b><span class="xs muted">${saved >= 0 ? pct(lt.income ? saved / lt.income : 0) + ' savings rate' : 'spent more than income'}</span></div>
-        ${lt.liab ? `<div style="grid-column:1 / -1"><span class="xs muted">Liability added</span><b>${inr(lt.liab)}</b><span class="xs muted">loan amounts received · not income</span></div>` : ''}</div>
+        <div><span class="xs muted">Invested</span><b class="blue">${inr(lt.invested)}</b><span class="xs muted">${pct(lt.income ? lt.invested / lt.income : 0)} of income</span></div><div><span class="xs muted">${saved >= 0 ? 'Saved' : 'Overspent'}</span><b class="${saved < 0 ? 'neg' : ''}">${inr(Math.abs(saved))}</b><span class="xs muted">${saved >= 0 ? pct(lt.income ? saved / lt.income : 0) + ' savings rate' : 'spent more than income'}</span></div></div>
         ${catCard('Expenses by category · lifetime', '% of expenses', life, lt.spending, 'Expense', 'Nothing yet.', true)}${catCard('Income by category · lifetime', '% of income', linc, lt.income, 'Income', 'Nothing yet.', true)}`; })() : ''}</section>`;
   root.onchange = null;
   root.onclick = e => {
