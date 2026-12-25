@@ -51,7 +51,12 @@ export const LIAB_CAT = 'Liability';
 export const liabId = t => (t?.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '') || [])[2] || '';
 /** Old entries saved under the category "Borrowed" (earlier versions) are the same thing as "Liability": loan money, not income. */
 const LEGACY_LIAB = /^\s*(liability|borrowed)\s*$/i;
-export const isLiabAdd = t => t?.type === 'Income' && (!!liabId(t) || LEGACY_LIAB.test(t.category || ''));
+/** Follows the "Don't count in income totals" switch of the Liability category (on by default): entries saved under that category are loan money while it is on. Entries made with Add loan amount are always loan money. */
+const liabExempt = () => { const c = S.categories('income').find(c => LEGACY_LIAB.test(c.name)); return !c || !!c.exempt; };
+export const isLiabAdd = t => t?.type === 'Income' && (!!liabId(t) || (LEGACY_LIAB.test(t.category || '') && liabExempt()));
+export const LOAN_CAT = 'EMI & Loans';
+/** What was paid towards EMIs and loans in these entries (already part of spending; shown on its own as well). */
+export const loansPaid = txs => (spendByCategory(txs).find(([c]) => c === LOAN_CAT) || [0, 0])[1];
 /** Budget bar colour from how much of the plan is used: green while comfortable, orange when close (80%+), red once it is reached or passed. */
 export const budgetColor = r => `color-mix(in srgb, var(--neg) ${Math.round(Math.max(0, Math.min(1, r)) * 100)}%, var(--brand))`;
 export function totals(txs) {

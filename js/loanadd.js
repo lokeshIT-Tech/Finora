@@ -33,12 +33,17 @@ export function editLoanAmount(tx, { amount, date, acc, notes }) {
 export function ensureLiabCategory() {
   if (!S.categories().length) return;   // data not loaded yet
   const inc = S.categories('income'), has = inc.find(c => c.name === LIAB_CAT), old = inc.find(c => /^\s*borrowed\s*$/i.test(c.name));
+  const look = { icon: 'landmark', color: '#475569', exempt: true, hidden: false };   // neutral colour, and "Don't count in income totals" on, so the switch matches how loan money is treated
   S.bulk(() => {
-    if (!has && old) S.update('Categories', old.id, { name: LIAB_CAT, hidden: false });
-    else if (!has) S.add('Categories', { id: S.newId('Categories'), kind: 'income', name: LIAB_CAT, exempt: false, hidden: false, custom: false, sort_order: 12 });
-    else if (old && !old.hidden) S.update('Categories', old.id, { hidden: true });
+    if (!has && old) S.update('Categories', old.id, { name: LIAB_CAT, ...look });
+    else if (!has) S.add('Categories', { id: S.newId('Categories'), kind: 'income', name: LIAB_CAT, custom: false, sort_order: 12, ...look });
+    else {
+      if (old && !old.hidden) S.update('Categories', old.id, { hidden: true });
+      if (S.setting('liab_cat_v88') !== '1') S.update('Categories', has.id, look);   // once: fixes the version made earlier (switch off, blue); after that the person's own choice stays
+    }
     for (const t of S.all('Transactions')) if (t.type === 'Income' && /^\s*borrowed\s*$/i.test(t.category || '')) S.update('Transactions', t.id, { category: LIAB_CAT });
   });
+  if (S.setting('liab_cat_v88') !== '1') S.setSetting('liab_cat_v88', '1');
 }
 
 export const liabAddTotal = txs => txs.filter(isLiabAdd).reduce((s, t) => s + C.txINR(t), 0);
