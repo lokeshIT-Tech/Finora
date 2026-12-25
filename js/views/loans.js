@@ -32,6 +32,8 @@ export const loanRecurring = l => S.all('Recurring').find(r => String(r.tags || 
 /** How a loan type behaves, so each type asks only for what makes sense (a loan from a friend has no EMI or bank). */
 export const loanKind = l => { const t = typeof l === 'string' ? l : l?.type;
   return t === 'Friends / Family' ? 'informal' : t === 'Credit Card' ? 'card' : t === 'Gold Loan' ? 'gold' : t === 'Other' ? 'other' : 'emi'; };
+/** What the original amount is called for each kind of liability (a bank loan has a principal; money from friends or family is a total borrowed; a card has none). */
+const amtLabel = k => ({ emi: 'Principal', gold: 'Loan amount', informal: 'Total borrowed', other: 'Total amount' })[k] || '';
 const KIND_HELP = {
   emi: 'Add the loan amount, rate, start and end dates to see the EMI split, the point where principal overtakes interest, prepayment savings and the full schedule.',
   gold: 'Gold loans are often interest-only: you pay interest every month and the full amount at the end. Pick how yours is repaid.',
@@ -214,7 +216,7 @@ export function renderLiabilities(el, act = null) {
       return `<div class="liab-row ${op ? 'open' : ''}"><button class="liab-main" data-tog="${l.id}">${icon('chevr', 'icon-svg i14 ' + (op ? 'rot' : ''))}${loanIcon(l)}
           <span class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(l.name)}</b>${autoTrack(l) ? '<span class="chip-mini">Tracked</span>' : ''}</span>
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
-        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], [k === 'informal' ? 'Borrowed' : 'Principal', l.principal ? inr(l.principal, { full: true }) : '-'], ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
+        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
             k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
           <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a>${loanKind(l) === 'card' ? `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>` : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}
             ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>`}<button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic wide" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
@@ -302,7 +304,7 @@ export function renderLoanPage(root, id) {
       <div class="det-grid" style="margin-top:.75rem">${rateN ? `<div><span class="micro">Interest each month</span><p class="amber">${inr(out * r, { full: true })}</p></div>` : '<div><span class="micro">Interest</span><p>None</p></div>'}
         ${left && l.due_date > C.today() ? `<div><span class="micro">To clear by ${fmtD(l.due_date)}</span><p>${inr(need, { full: true })} a month</p></div>` : ''}
         ${Number(l.emi) && isFinite(proj.months) && proj.months ? `<div><span class="micro">At ${inr(l.emi)} a month</span><p>Cleared in ${ym(proj.months)}</p></div>` : ''}
-        ${P ? `<div><span class="micro">${kind === 'informal' ? 'Borrowed' : 'Original amount'}</span><p>${inr(P, { full: true })}</p></div>` : ''}</div>
+        ${P ? `<div><span class="micro">${amtLabel(kind) || 'Original amount'}</span><p>${inr(P, { full: true })}</p></div>` : ''}</div>
       ${kind === 'card' && rateN ? `<p class="xs muted" style="margin:.5rem 0 0">Paying only the minimum keeps most of this balance accruing ${rateN}% a year. Clearing it first usually beats investing.</p>` : ''}
       ${kind === 'informal' && !l.due_date ? '<p class="xs muted" style="margin:.5rem 0 0">No repay-by date set. Add one (Edit) to see a monthly amount that clears it in time.</p>' : ''}</section>`;
   } else {
@@ -318,7 +320,7 @@ export function renderLoanPage(root, id) {
   <h1 style="margin:.25rem 0 0">${esc(l.name)}</h1><p class="page-sub">${esc(l.type)}${closedL ? ' · Closed' : ''}</p>
   <section class="card" style="margin-top:.75rem"><div class="row between start"><div><b>${esc(l.name)}</b><p class="xs muted" style="margin:0">${esc([l.type, l.lender, l.account_no].filter(Boolean).join(' · '))}</p></div>
       <div class="row" style="gap:.125rem"><button class="icon-btn" data-a="edit" aria-label="Edit">${icon('pencil')}</button><button class="icon-btn danger-ic" data-a="del" aria-label="Delete">${lucide('trash-2')}</button></div></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div><div><span class="micro">Principal</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>
+    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div>${amtLabel(kind) ? `<div><span class="micro">${amtLabel(kind)}</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>` : ''}
       <div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
       <div><span class="micro">Interest rate</span><p>${rateN ? rateN.toFixed(2) + '% a year' : 'Interest-free'}</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
     <div style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.875rem">${closedL ? '<button class="btn ghost small" data-a="open">Reopen</button>' : `<button class="btn ghost small" data-a="close">${icon('check', 'icon-svg i14')} Mark as paid off</button>`}</div></section>

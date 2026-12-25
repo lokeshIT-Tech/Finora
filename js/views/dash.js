@@ -42,14 +42,15 @@ const head = (label, href, link = 'Details →') => `<div class="row between bas
 function cashflow() {
   const months = Array.from({ length: 6 }, (_, i) => C.addMonths(C.ym(), i - 5));
   const rows = months.map(m => ({ m, ...C.totals(C.txInRange(...C.monthRange(m))) }));
-  if (!rows.some(r => r.income || r.spending)) return `<section class="card">${head('Income vs spending', '#/money/insights')}<p class="muted small">Log income and expenses to see the last 6 months here.</p></section>`;
+  if (!rows.some(r => r.income || r.spending || r.liab)) return `<section class="card">${head('Income vs spending', '#/money/insights')}<p class="muted small">Log income and expenses to see the last 6 months here.</p></section>`;
   const lbl = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
-  const shown = rows.slice(Math.min(rows.findIndex(r => r.income || r.spending), rows.length - 3));   // start at the first month with entries (at least 3 months)
-  const groups = shown.map(r => ({ label: lbl(r.m), values: [{ name: 'Income', value: r.income, color: 'var(--pos)' }, { name: 'Spending', value: r.spending, color: 'var(--neg)' }] }));
+  const shown = rows.slice(Math.min(rows.findIndex(r => r.income || r.spending || r.liab), rows.length - 3));   // start at the first month with entries (at least 3 months)
+  const anyLiab = shown.some(r => r.liab);   // loan money received that month: its own bar, because it is never counted as income
+  const groups = shown.map(r => ({ label: lbl(r.m), values: [{ name: 'Income', value: r.income, color: 'var(--pos)' }, { name: 'Spending', value: r.spending, color: 'var(--neg)' }, ...(anyLiab ? [{ name: 'Liability', value: r.liab, color: 'var(--ink)' }] : [])] }));
   const avgSave = shown.reduce((s, r) => s + r.income - r.spending, 0) / shown.length;
   return `<section class="card">${head(`Income vs spending · ${shown.length} months`, '#/money/insights')}
     ${groupBars(groups, { h: 170 })}
-    <div class="row wrap xs" style="gap:.25rem 1rem;margin-top:.375rem"><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--pos)"></span>Income</span><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--neg)"></span>Spending</span>
+    <div class="row wrap xs" style="gap:.25rem 1rem;margin-top:.375rem"><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--pos)"></span>Income</span><span class="row" style="gap:.375rem"><span class="sq" style="background:var(--neg)"></span>Spending</span>${anyLiab ? '<span class="row" style="gap:.375rem"><span class="sq" style="background:var(--ink)"></span>Liability</span>' : ''}
       <span class="grow" style="text-align:right">Saved on average <b class="${avgSave >= 0 ? 'pos' : 'neg'}">${inr(avgSave)}</b>/mo</span></div></section>`;
 }
 function alloc() {

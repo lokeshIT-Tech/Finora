@@ -460,6 +460,7 @@ function planSheet(m, cats, plan) {
 /** Short observations shown one at a time, like FinBoom's insight cards. */
 function insightList(t, left, exp, spends) {
   const out = [];
+  if (t.liab) out.push({ tone: 'red', icon: 'alert', go: '#/money?type=Income&category=Liability', html: `<b>${inr(t.liab)} came in as loan amounts (liability), not income.</b> ${left < 0 || t.spending + t.invested > t.income ? `Without it you spent and invested ${inr(t.spending + t.invested - t.income)} more than you earned, so part of this period was paid with loan money.` : `It is kept out of income and Saved, and it adds to what you owe.`} Tap to see these entries.` });
   if (t.income) out.push(left >= 0
     ? { tone: 'blue', icon: 'bulb', html: `<b>${inr(left)} (${pct(left / t.income)}) of income is left over.</b> That's income minus spending and investments, so it's still in your accounts or went somewhere not logged yet. If you invested it, pick "Investment" as the category.` }
     : { tone: 'red', icon: 'alert', html: `<b>You spent and invested ${inr(-left)} more than you earned.</b> Check for big one-off costs or income that wasn't logged.` });
@@ -532,7 +533,8 @@ function insights(root) {
     ${state.life ? (() => { const all = S.all('Transactions').filter(x => !x.exclude_reports && inAcc(x) && inCat(x)), lt = C.totals(all), saved = lt.income - lt.spending;
       const linc = C.incomeByCategory(all.filter(x => x.type === 'Income'));
       return `<div class="life-tiles"><div><span class="xs muted">Income</span><b class="pos">${inr(lt.income)}</b></div><div><span class="xs muted">Expenses</span><b class="neg">${inr(lt.spending)}</b></div>
-        <div><span class="xs muted">Invested</span><b class="blue">${inr(lt.invested)}</b><span class="xs muted">${pct(lt.income ? lt.invested / lt.income : 0)} of income</span></div><div><span class="xs muted">Saved</span><b>${inr(saved)}</b><span class="xs muted">${pct(lt.income ? saved / lt.income : 0)} savings rate</span></div></div>
+        <div><span class="xs muted">Invested</span><b class="blue">${inr(lt.invested)}</b><span class="xs muted">${pct(lt.income ? lt.invested / lt.income : 0)} of income</span></div><div><span class="xs muted">${saved >= 0 ? 'Saved' : 'Overspent'}</span><b class="${saved < 0 ? 'neg' : ''}">${inr(Math.abs(saved))}</b><span class="xs muted">${saved >= 0 ? pct(lt.income ? saved / lt.income : 0) + ' savings rate' : 'spent more than income'}</span></div>
+        ${lt.liab ? `<div style="grid-column:1 / -1"><span class="xs muted">Liability added</span><b>${inr(lt.liab)}</b><span class="xs muted">loan amounts received · not income</span></div>` : ''}</div>
         ${catCard('Expenses by category · lifetime', '% of expenses', life, lt.spending, 'Expense', 'Nothing yet.', true)}${catCard('Income by category · lifetime', '% of income', linc, lt.income, 'Income', 'Nothing yet.', true)}`; })() : ''}</section>`;
   root.onchange = null;
   root.onclick = e => {
