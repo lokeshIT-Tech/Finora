@@ -10,7 +10,7 @@ import { lucide } from '../caticons.js';
 import { LOAN_ICON } from './assets.js';
 import { exportCsv } from './accounts.js';
 import * as SCH from '../schedule.js';
-import { borrowedList, addBorrow, editBorrow } from '../borrow.js';
+import { loanAddList, addLoanAmount, editLoanAmount } from '../loanadd.js';
 
 const ui = { open: new Set(), sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
@@ -124,7 +124,7 @@ export function openLoanForm(existing = null, preset = {}) {
       const saved = existing ? (S.update('Liabilities', existing.id, d), S.get('Liabilities', existing.id)) : S.add('Liabilities', { ...d, status: 'active', auto_track: true });
       // New loan: the money you received goes to that account, as an entry in Transactions.
       if (!existing && saved && k !== 'card' && recvAcc) { const amt = Number(d.principal) || Number(d.outstanding) || 0;
-        if (amt > 0) S.add('Transactions', { date: d.start_date || C.today(), type: 'Income', category: 'Borrowed', description: `Borrowed: ${d.name}`, amount: amt, account_id: recvAcc, to_account_id: '', tags: `borrow:${saved.id}`, notes: '', source: 'Borrowed', exclude_reports: false }); }
+        if (amt > 0) S.add('Transactions', { date: d.start_date || C.today(), type: 'Income', category: 'Liability', description: `Loan received: ${d.name}`, amount: amt, account_id: recvAcc, to_account_id: '', tags: `liab:${saved.id}`, notes: '', source: 'Liability', exclude_reports: false }); }
       let recMsg = '';
       if (mk && saved) {
         const amt = k === 'card' ? Number(d.min_due) || Number(d.outstanding) : Number(d.emi) || (C.loanTerms(saved) ? Math.round(C.loanTerms(saved).emi) : 0);
@@ -139,36 +139,28 @@ export function openLoanForm(existing = null, preset = {}) {
   } });
 }
 
-/** Add borrowed money to a liability (or edit / delete one of those entries). The amount goes to an account and to the amount owed. */
-export function openBorrowForm(l, tx = null) {
-  const accs = C.activeAccounts(), k = loanKind(l), rated = Number(l.interest_rate) > 0 || Number(l.emi) > 0, withTerms = k !== 'informal' && (Number(l.emi) > 0 || l.due_date);
+/** Add loan amount to a liability (or edit / delete one of those entries). The amount goes to an account and to the amount owed; interest and everything else is worked out on the whole amount. */
+export function openLoanAmountForm(l, tx = null) {
+  const accs = C.activeAccounts();
   const defAcc = tx ? tx.account_id : (accs.find(a => a.is_default) || accs[0])?.id || '';
-  sheet(tx ? 'Edit borrowed money' : 'Add borrowed money', `<form id="bf" class="form">
+  sheet(tx ? 'Edit loan amount' : 'Add loan amount', `<form id="bf" class="form">
     <label>Amount received<input name="amount" type="number" step="any" inputmode="decimal" required value="${tx ? esc(tx.amount) : ''}" placeholder="₹0"></label>
     <label>Date<input name="date" type="date" value="${esc(tx?.date || C.today())}"></label>
     <label>Where did the money go?<select name="acc">${options(accs.map(a => [a.id, a.name]), defAcc, { blank: 'Not added to any account' })}</select></label>
     <label>Note (optional)<input name="notes" value="${esc(tx?.notes || '')}" placeholder="e.g. Year 2 fees"></label>
-    ${!tx && withTerms ? `<details><summary class="small">Did the lender change your EMI or end date?</summary>
-      <div class="grid2" style="margin-top:.5rem"><label>New monthly EMI<input name="emi" type="number" step="any" placeholder="${l.emi ? esc(l.emi) : 'unchanged'}"></label><label>New end date<input name="due_date" type="date" value=""></label></div>
-      <p class="hint">Leave blank to keep the current ones.</p></details>` : ''}
     <p class="hint" id="bf-h" style="margin:.25rem 0 0"></p>
-    <div class="row gap" style="margin-top:.75rem">${tx ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">${tx ? 'Save changes' : 'Add money'}</button></div></form>`,
+    <div class="row gap" style="margin-top:.75rem">${tx ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">${tx ? 'Save changes' : 'Add amount'}</button></div></form>`,
   { sub: l.name, onMount(el, close) {
     const f = el.querySelector('#bf'), out = Number(l.outstanding) || 0;
-    const note = () => { const a = Number(f.amount.value) || 0, d = a - (Number(tx?.amount) || 0), now = Math.max(0, out + d), h = el.querySelector('#bf-h');
-      let t = a ? `Amount owed goes from ${inr(out, { full: true })} to ${inr(now, { full: true })}.` : '';
-      const emi = Number(f.emi?.value) || Number(l.emi) || 0, r = Number(l.interest_rate) || 0;
-      if (a && emi && r) { const A = C.amortize(out, r, emi), B = C.amortize(now, r, emi);
-        t += B.months === Infinity ? ' This EMI no longer covers the interest, so it needs to go up.' : ` At the EMI of ${inr(emi)} it takes ${ym(B.months)} to clear${A.months && A.months !== Infinity ? ` (now ${ym(A.months)})` : ''}. Interest is worked out on the whole amount owed.`; }
-      h.textContent = t; };
+    const note = () => { const a = Number(f.amount.value) || 0, d = a - (Number(tx?.amount) || 0);
+      el.querySelector('#bf-h').textContent = a ? `Amount owed goes from ${inr(out, { full: true })} to ${inr(Math.max(0, out + d), { full: true })}. This is a liability, not income.` : ''; };
     f.addEventListener('input', note); note();
     f.onsubmit = e => {
       e.preventDefault();
       const d = formData(f), amount = Number(d.amount);
       if (!(amount > 0)) return toast('Enter the amount you received', 'err');
-      if (tx) editBorrow(tx, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
-      else { addBorrow(l, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
-        const patch = {}; if (Number(d.emi) > 0) patch.emi = Number(d.emi); if (d.due_date) patch.due_date = d.due_date; if (Object.keys(patch).length) S.update('Liabilities', l.id, patch); }
+      if (tx) editLoanAmount(tx, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
+      else addLoanAmount(l, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
       window.dispatchEvent(new Event('mm:txsaved')); toast(tx ? 'Changes saved' : `${inr(amount)} added to ${l.name}`); close();
     };
     el.querySelector('[data-del]')?.addEventListener('click', async () => { if (await confirmBox('This takes the amount off what you owe on this liability and off the account.')) { S.remove('Transactions', tx.id); window.dispatchEvent(new Event('mm:txsaved')); toast('Deleted'); close(); } });
@@ -224,19 +216,19 @@ export function renderLiabilities(el, act = null) {
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
         ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], [k === 'informal' ? 'Borrowed' : 'Principal', l.principal ? inr(l.principal, { full: true }) : '-'], ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
             k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
-          <div class="row gap wrap" style="margin-top:.75rem"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a><button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>
-            ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-borrow="${l.id}">${icon('plus', 'icon-svg i12')} Add borrowed money</button>`}<button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
+          <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a>${loanKind(l) === 'card' ? `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>` : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}
+            ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>`}<button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic wide" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
     ${cards.map(x => `<div class="liab-row"><a class="liab-main" href="#/accounts/${x.a.id}"><span style="width:14px"></span><span class="acc-tile" style="width:1.75rem;height:1.75rem;background:color-mix(in srgb, var(--neg) 10%, var(--card));color:var(--neg)">${lucide('credit-card', 'icon-svg i14')}</span>
       <span class="grow" style="text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(x.a.name)}</b><span class="xs muted">Credit card${x.a.credit_limit ? ` · ${inr(Number(x.a.credit_limit) + x.bal)} available` : ''}</span></span><b class="neg">${inr(-x.bal, { full: true })}</b></a></div>`).join('')}
     <div class="liab-foot">${rows.length + cards.length}/${rows.length + cards.length} liabilities</div></section>`
   : `<section class="card center" style="margin-top:1rem"><p class="big-icon">🏛️</p><b>No loans, nice!</b><p class="muted">Add home, car or personal loans to see what you owe, the interest in each EMI and when you'll be debt-free.</p><button class="btn" data-add>Add liability</button></section>`}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Closed loans</p><section class="liab-table">${closed.map(l => `<div class="liab-row"><a class="liab-main" href="#/wealth/loan/${l.id}"><span style="width:14px"></span>${loanIcon(l)}<span class="grow muted" style="text-align:left">${esc(l.name)}</span><span class="small pos">Paid off</span></a></div>`).join('')}</section>` : ''}`;
   el.onclick = async e => {
-    const t = e.target.closest('[data-tog],[data-edit],[data-borrow],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
+    const t = e.target.closest('[data-tog],[data-edit],[data-addloan],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
     const d = t.dataset, get = id => S.get('Liabilities', id);
     if (d.tog) { ui.open.has(d.tog) ? ui.open.delete(d.tog) : ui.open.add(d.tog); return renderLiabilities(el); }
     if (d.edit) return openLoanForm(get(d.edit));
-    if (d.borrow) return openBorrowForm(get(d.borrow));
+    if (d.addloan) return openLoanAmountForm(get(d.addloan));
     if (d.paid) return paidOff(get(d.paid));
     if (d.del) return delLoan(get(d.del));
     if ('add' in d) return import('./assets.js').then(m => m.openAddPicker('liability'));
@@ -326,7 +318,8 @@ export function renderLoanPage(root, id) {
   <h1 style="margin:.25rem 0 0">${esc(l.name)}</h1><p class="page-sub">${esc(l.type)}${closedL ? ' · Closed' : ''}</p>
   <section class="card" style="margin-top:.75rem"><div class="row between start"><div><b>${esc(l.name)}</b><p class="xs muted" style="margin:0">${esc([l.type, l.lender, l.account_no].filter(Boolean).join(' · '))}</p></div>
       <div class="row" style="gap:.125rem"><button class="icon-btn" data-a="edit" aria-label="Edit">${icon('pencil')}</button><button class="icon-btn danger-ic" data-a="del" aria-label="Delete">${lucide('trash-2')}</button></div></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div><div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
+    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div><div><span class="micro">Principal</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>
+      <div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
       <div><span class="micro">Interest rate</span><p>${rateN ? rateN.toFixed(2) + '% a year' : 'Interest-free'}</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
     <div style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.875rem">${closedL ? '<button class="btn ghost small" data-a="open">Reopen</button>' : `<button class="btn ghost small" data-a="close">${icon('check', 'icon-svg i14')} Mark as paid off</button>`}</div></section>
   <section class="card"><div class="row between"><span class="label">Payoff progress</span><b>${P ? pct(paidPct, 1) : '-'}</b></div>
@@ -340,9 +333,9 @@ export function renderLoanPage(root, id) {
     ${payments.length ? `<ul class="list">${payments.map(t => `<li data-tx="${t.id}"><div class="grow"><span>${fmtD(t.date)}</span><span class="xs muted" style="display:block">${esc(S.get('Accounts', t.account_id)?.name || 'No account')}</span></div><b>${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>
       <div class="row between xs muted" style="margin-top:.5rem"><span>${payments.length} payment${payments.length === 1 ? '' : 's'}</span><span>Total ${inr(payments.reduce((s, t) => s + Number(t.amount), 0), { full: true })}</span></div>`
       : '<p class="xs muted" style="margin:0">No payments recorded yet. Use “Record payment” to log your first EMI.</p>'}</section>
-  ${kind === 'card' ? '' : (() => { const bl = borrowedList(l.id);
-    return `<section class="card"><div class="row between"><b>Money borrowed</b><button class="btn small" data-a="borrow">${icon('plus', 'icon-svg i14')} Add borrowed money</button></div>
-    ${bl.length ? `<ul class="list" style="margin-top:.5rem">${bl.map(t => `<li data-tx="${t.id}"><div class="grow"><span>${fmtD(t.date)}</span><span class="xs muted" style="display:block">${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b class="pos">+${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>
+  ${kind === 'card' ? '' : (() => { const bl = loanAddList(l.id);
+    return `<section class="card"><div class="row between"><b>Loan amount added</b><button class="btn small" data-a="addloan">${icon('plus', 'icon-svg i14')} Add loan amount</button></div>
+    ${bl.length ? `<ul class="list" style="margin-top:.5rem">${bl.map(t => `<li data-tx="${t.id}"><div class="grow"><span>${fmtD(t.date)}</span><span class="xs muted" style="display:block">${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b>+${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>
       <div class="row between xs muted" style="margin-top:.5rem"><span>${bl.length} time${bl.length === 1 ? '' : 's'}</span><span>Total ${inr(bl.reduce((x, t) => x + Number(t.amount), 0), { full: true })}</span></div>`
       : '<p class="xs muted" style="margin:.5rem 0 0">Got more money from this lender, like the next year of an education loan? Add it here and the amount owed, your account and Transactions all update.</p>'}</section>`; })()}
   ${termsHtml}
@@ -365,7 +358,7 @@ export function renderLoanPage(root, id) {
     if (a === 'close') return paidOff(l);
     if (a === 'open') { S.update('Liabilities', l.id, { status: 'active' }); return; }
     if (a === 'pay') return recordPayment(l);
-    if (a === 'borrow') return openBorrowForm(l);
+    if (a === 'addloan') return openLoanAmountForm(l);
     if (a === 'track') { S.update('Liabilities', l.id, { auto_track: !tr }); toast(tr ? 'Auto-tracking off: edit the outstanding amount yourself' : 'Auto-tracking on'); return; }
     if (a === 'rec') { const m = await import('./money.js'); const T = C.loanTerms(l); return m.openRecurringForm(null, { type: 'Expense', category: 'EMI & Loans', amount: l.emi || (T ? Math.round(T.emi) : ''), description: `EMI: ${l.name}`, account_id: l.account_id || '', date: T?.next || C.today() }); }
   };

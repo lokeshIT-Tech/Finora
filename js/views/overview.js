@@ -175,11 +175,10 @@ export function render(root) {
   </div>`,
     month: () => `  <section class="card month3">
     <div class="row between base" style="margin-bottom:1rem"><span class="label">This month</span><span class="pill">${esc(mLabel)}</span></div>
-    ${t.income || t.spending || t.borrowed ? `<div class="grid3 ${t.borrowed ? 'g4' : ''}">
-      <div class="truncate"><span class="label">In</span><p class="val pos">${inr(t.income)}</p></div>
+    ${t.income || t.spending || t.liab ? `<div class="grid3">
+      <div><span class="label">In</span><p class="val pos truncate">${inr(t.income)}</p>${t.liab ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.liab)} liability</p>` : ''}</div>
       <div><span class="label">Out</span><p class="val neg truncate">${inr(t.spending)}</p>${t.invested ? `<p class="xs pos" style="margin-top:.375rem">+ ${inr(t.invested)} invested</p>` : ''}</div>
       <div class="truncate"><span class="label">${t.income - t.spending >= 0 ? 'Saved' : 'Overspent'}</span><p class="val saved ${t.income - t.spending < 0 ? 'neg' : ''}">${inr(Math.abs(t.income - t.spending))}</p></div>
-      ${t.borrowed ? `<div class="truncate"><span class="label">Borrowed</span><p class="val liab-c">${inr(t.borrowed)}</p></div>` : ''}
     </div>` : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
       if (!budgetTotal) return '';

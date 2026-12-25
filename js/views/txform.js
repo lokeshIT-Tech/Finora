@@ -88,8 +88,8 @@ export function openTxForm(existing = null, defaults = {}) {
   // The cash side of a buy, sell, dividend or repayment is edited through its trade, so the holding stays in step.
   const trd = existing?.id && S.all('Trades').find(x => x.tx_id === existing.id);
   if (trd) return import('./assets.js').then(m => m.editTrade(trd));
-  // Borrowed money is edited from its liability, so the amount owed stays in step.
-  if (existing?.id && C2.isBorrow(existing) && S.get('Liabilities', C2.borrowId(existing))) return import('./loans.js').then(m => m.openBorrowForm(S.get('Liabilities', C2.borrowId(existing)), existing));
+  // A loan amount added to a liability is edited from its liability, so the amount owed stays in step.
+  if (existing?.id && C2.isLiabAdd(existing) && S.get('Liabilities', C2.liabId(existing))) return import('./loans.js').then(m => m.openLoanAmountForm(S.get('Liabilities', C2.liabId(existing)), existing));
   const type0 = existing?.type || defaults.type || 'Expense';
   if (type0 === 'Transfer') return openTransferForm(existing, defaults);
   const t = existing ? { ...existing } : { type: type0, date: today(), amount: defaults.amount || '', account_id: defaults.account_id ?? defaultAcc(), category: defaults.category || '',

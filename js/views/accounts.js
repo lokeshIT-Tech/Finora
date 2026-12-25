@@ -173,7 +173,7 @@ export function render(root, { sub, query }) {
     if (e.target.closest('[data-add]')) return openAccountForm();
     const g = e.target.closest('[data-grp]')?.dataset.grp; if (g) { ui.closed.has(g) ? ui.closed.delete(g) : ui.closed.add(g); return render(root, { query }); }
     const lm = e.target.closest('[data-lmenu]'); if (lm) { const l = S.get('Liabilities', lm.dataset.lmenu); return menu(lm, [{ label: 'Edit account', icon: icon('pencil'), onClick: () => import('./loans.js').then(x => x.openLoanForm(l)) },
-      ...(/card/i.test(l.type) ? [] : [{ label: 'Add borrowed money', icon: icon('plus'), onClick: () => import('./loans.js').then(x => x.openBorrowForm(l)) }]),
+      ...(/card/i.test(l.type) ? [] : [{ label: 'Add loan amount', icon: icon('plus'), onClick: () => import('./loans.js').then(x => x.openLoanAmountForm(l)) }]),
       { label: 'Delete account', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${l.name}?`)) S.remove('Liabilities', l.id); } }]); }
     const lnid = e.target.closest('[data-loan]')?.dataset.loan; if (lnid) { nav(`#/wealth/loan/${lnid}`); return; }
     const m = e.target.closest('[data-menu]'); if (m) return accMenu(m, S.get('Accounts', m.dataset.menu));

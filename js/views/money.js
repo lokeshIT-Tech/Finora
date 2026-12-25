@@ -141,7 +141,7 @@ function transactions(root) {
   state.month = state.month || C.ym();
   const txs = filteredTx();
   const [from, to] = txRange();
-  // In / Out / Invested / Borrowed follow every filter (account, period, category, amount, search); the Expense / Income tabs only choose which rows are listed.
+  // In / Out / Invested / Liability follow every filter (account, period, category, amount, search); the Expense / Income tabs only choose which rows are listed.
   const tot = C.totals(filteredTx(true));
   const accName = id => S.get('Accounts', id)?.name || '';
   const accEmoji = id => { const a = S.get('Accounts', id); return a ? accGlyph(a, ACC_EMOJI[a.type]) : ''; };
@@ -161,9 +161,9 @@ function transactions(root) {
   </div>
   ${tstate.noacc ? `<div class="chip-wrap" style="margin-top:.625rem"><span class="chip on">No account <button class="mini" data-clrnoacc aria-label="Clear filter">${icon('x', 'icon-svg i12')}</button></span></div>` : ''}
   ${tstate.cat.size ? `<div class="chip-wrap" style="margin-top:.625rem">${[...tstate.cat].map(k => `<span class="chip on">${catBadge(k.slice(2), k[0] === 'i' ? 'Income' : 'Expense', 'sm')} ${esc(k.slice(2))} <button class="mini" data-clrcat="${esc(k)}" aria-label="Remove ${esc(k.slice(2))}">${icon('x', 'icon-svg i12')}</button></span>`).join('')}${tstate.cat.size > 1 ? `<button class="chip" data-clrcat="*">Clear all</button>` : ''}</div>` : ''}
-  <section class="card grid3 tight ${tot.borrowed ? 'g4' : ''}" style="margin:.75rem 0"><div><span class="label">In</span><p class="pos" style="font-weight:600">${inr(tot.income)}</p></div>
+  <section class="card grid3 tight ${tot.liab ? 'g4' : ''}" style="margin:.75rem 0"><div><span class="label">In</span><p class="pos" style="font-weight:600">${inr(tot.income)}</p></div>
     <div><span class="label">Out</span><p class="neg" style="font-weight:600">${inr(tot.spending)}</p></div><div><span class="label">Invested</span><p style="font-weight:600">${inr(tot.invested)}</p></div>
-    ${tot.borrowed ? `<div><span class="label">Borrowed</span><p class="liab-c" style="font-weight:600">${inr(tot.borrowed)}</p></div>` : ''}</section>
+    ${tot.liab ? `<div><span class="label">Liability</span><p style="font-weight:600">${inr(tot.liab)}</p></div>` : ''}</section>
   ${tstate.sel.size ? `<div class="row between xs" style="margin:.25rem 0 .5rem"><span><b>${tstate.sel.size}</b> selected</span><button class="link xs" data-selall>${tstate.sel.size === txs.length ? 'Clear' : 'Select all'}</button></div>` : ''}
   ${txs.length ? `<section class="card p0">${txs.map(x => { const cat = C.categoryOf(x), on = tstate.sel.has(x.id);
     return `<div class="tx-row ${on ? 'sel' : ''}" data-tx="${x.id}"><input type="checkbox" class="tx-check" data-check="${x.id}" ${on ? 'checked' : ''} aria-label="Select">
@@ -171,7 +171,7 @@ function transactions(root) {
         <div class="chips-line"><span class="cat-chip ${x.type === 'Income' ? 'g' : x.type === 'Transfer' ? 'b' : 'a'}">${lucide(catStyle(cat, x.type)[0], 'icon-svg i12')} ${esc(x.type === 'Transfer' ? 'Transfer' : cat)}</span>
           <span class="acc-chip">${accEmoji(x.account_id)} ${esc(accName(x.account_id))}${x.type === 'Transfer' ? ' → ' + esc(accName(x.to_account_id)) : ''}</span>
           <span class="xs muted">${new Date(x.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}${x.source === 'Recurring' ? ` · ${lucide('calendar-clock', 'icon-svg i12')} recurring` : ''}${x.exclude_reports ? ' · not in reports' : ''}</span></div></div>
-      <b class="${C.isBorrow(x) ? 'liab-c' : x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${C.txLabel(x, inr)}</b></div>`; }).join('')}</section>`
+      <b class="${x.type === 'Income' ? 'pos' : x.type === 'Expense' ? 'neg' : ''}" style="white-space:nowrap">${x.type === 'Income' ? '+' : x.type === 'Expense' ? '−' : ''}${C.txLabel(x, inr)}</b></div>`; }).join('')}</section>`
     : `<section class="card center"><p class="muted">No transactions in this period.</p></section>`}
   ${tstate.sel.size ? `<div class="bulk-bar ${barStill('tx', tstate.sel.size) ? 'still' : ''}"><div><b>${tstate.sel.size} selected</b><span class="xs ${selSum >= 0 ? 'pos' : 'neg'}">${selSum >= 0 ? '+' : '−'}${inr(Math.abs(selSum), { full: true })}</span></div>
     <button class="btn ghost small" data-bulk>${icon('more')} Actions</button><button class="hbtn danger" data-bulkdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-clear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
@@ -515,7 +515,7 @@ function insights(root) {
     <div class="mi-stat"><span class="mi-ic pos-bg">${icon('trendup', 'icon-svg i18')}</span><div><span class="xs muted">Total Income</span><b class="pos">${inr(t.income)}</b><span class="xs muted">${inr(t.income / n)}/mo</span></div></div>
     <div class="mi-stat"><span class="mi-ic neg-bg">${icon('trenddown', 'icon-svg i18')}</span><div><span class="xs muted">Total Expenses</span><b class="neg">${inr(t.spending)}</b><span class="xs muted">${inr(t.spending / n)}/mo</span></div></div>
     <div class="mi-stat"><span class="mi-ic blue-bg">${lucide('briefcase', 'icon-svg i18')}</span><div><span class="xs muted">Total Invested</span><b class="blue">${inr(t.invested)}</b><span class="xs muted">${inr(t.invested / n)}/mo · ${pct(t.income ? t.invested / t.income : 0)} of income</span></div></div>
-    ${t.borrowed ? `<div class="mi-stat"><span class="mi-ic liab-bg">${lucide('landmark', 'icon-svg i18')}</span><div><span class="xs muted">New liabilities</span><b class="liab-c">${inr(t.borrowed)}</b><span class="xs muted">borrowed · not income</span></div></div>` : ''}</div>
+    ${t.liab ? `<div class="mi-stat"><span class="mi-ic neu-bg">${lucide('landmark', 'icon-svg i18')}</span><div><span class="xs muted">Liability added</span><b>${inr(t.liab)}</b><span class="xs muted">loan amounts · not income</span></div></div>` : ''}</div>
   ${(() => { const ins = insightList(t, left, exp, spends); const hidden = sessionStorage.getItem('mm_ins_x_' + from + to); if (!ins.length || hidden) return '';
     const k = (state.insIdx || 0) % ins.length, it = ins[k];
     return `<div class="ins-stack"><section class="insight-card tone-${it.tone}" data-ins-go="${esc(it.go || '')}"><span class="ins-ic">${icon(it.icon, 'icon-svg i16')}</span><p class="grow">${it.html}</p>
