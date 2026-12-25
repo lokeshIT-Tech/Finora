@@ -1656,9 +1656,15 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .liab-actions .btn { width: 100%; justify-content: center; min-height: 2.5rem; white-space: nowrap; }
 .liab-actions .wide { grid-column: 1 / -1; }
 
-/* v87: dashboard "This month" with a liability tile: four even tiles (In, Out, Liability, Saved / Overspent) */
+/* v88: dashboard "This month": variable tiles (Income, Expenses, Invested, EMI & Loans, Saved/Overspent, Liability), two per row; an odd last tile takes the full row */
 .m4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
 .m4 > div { background: var(--soft); border-radius: 12px; padding: .75rem .875rem; min-width: 0; }
-.m4 .val { font-size: 1.25rem; font-weight: 600; line-height: 1; margin: .5rem 0 0; font-variant-numeric: tabular-nums; }
-.m4 .xs { margin: .375rem 0 0; }
-.m4-ic { color: var(--ink); opacity: .75; display: inline-flex; }
+.m4 > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.m4 .val { font-size: 1.25rem; font-weight: 600; line-height: 1.1; margin: .5rem 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m4 .val.long { font-size: 1.0625rem; }
+/* selected category chips: one line you can swipe sideways, like the reference app */
+.chip-scroll { display: flex; flex-wrap: nowrap; gap: .5rem; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: .125rem; }
+.chip-scroll::-webkit-scrollbar { display: none; }
+.chip-scroll > * { flex: none; white-space: nowrap; }
+/* warning shown in the category editor */
+.cm-warn { margin: .75rem 0 0; padding: .625rem .75rem; border-radius: 10px; background: color-mix(in srgb, var(--neg) 10%, transparent); color: var(--neg); font-size: .8125rem; line-height: 1.35; }
