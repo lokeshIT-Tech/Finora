@@ -124,8 +124,8 @@ export function update(tab, id, patch) {
   return row;
 }
 export function remove(tab, id) {
-  if (tab === 'Transactions') {   // deleting borrowed money takes it back off that liability's outstanding amount
-    const t = db.Transactions.find(x => x.id === id), m = t && t.type === 'Income' && /(^|,)\s*borrow:([^,\s]+)/.exec(t.tags || '');
+  if (tab === 'Transactions') {   // deleting a loan amount entry takes it back off that liability's outstanding amount
+    const t = db.Transactions.find(x => x.id === id), m = t && t.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '');
     const l = m && db.Liabilities.find(x => x.id === m[2]);
     if (l) { const a = Number(t.amount) || 0, r2 = v => Math.max(0, Math.round(v * 100) / 100), patch = { outstanding: r2((Number(l.outstanding) || 0) - a) };
       if (l.principal !== '' && l.principal != null) patch.principal = r2((Number(l.principal) || 0) - a);
