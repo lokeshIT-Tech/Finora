@@ -28,5 +28,18 @@ export function editLoanAmount(tx, { amount, date, acc, notes }) {
   S.update('Transactions', tx.id, { amount, date, account_id: acc || '', notes: notes || '' });
 }
 
+/** Makes sure Liability is a default Income category (so it can be picked and filtered in Transactions), and turns anything saved
+ *  under the old name "Borrowed" into "Liability". Safe to run on every load: it only writes when something needs changing. */
+export function ensureLiabCategory() {
+  if (!S.categories().length) return;   // data not loaded yet
+  const inc = S.categories('income'), has = inc.find(c => c.name === LIAB_CAT), old = inc.find(c => /^\s*borrowed\s*$/i.test(c.name));
+  S.bulk(() => {
+    if (!has && old) S.update('Categories', old.id, { name: LIAB_CAT, hidden: false });
+    else if (!has) S.add('Categories', { id: S.newId('Categories'), kind: 'income', name: LIAB_CAT, exempt: false, hidden: false, custom: false, sort_order: 12 });
+    else if (old && !old.hidden) S.update('Categories', old.id, { hidden: true });
+    for (const t of S.all('Transactions')) if (t.type === 'Income' && /^\s*borrowed\s*$/i.test(t.category || '')) S.update('Transactions', t.id, { category: LIAB_CAT });
+  });
+}
+
 export const liabAddTotal = txs => txs.filter(isLiabAdd).reduce((s, t) => s + C.txINR(t), 0);
 export const loanAddList = id => S.all('Transactions').filter(t => liabId(t) === id).sort((a, b) => b.date.localeCompare(a.date));

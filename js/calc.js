@@ -14,7 +14,7 @@ const exemptSet = kind => new Set(S.categories(kind).filter(c => c.exempt).map(c
 
 /** Category actually used: typed one, else first matching rule, else Uncategorised. */
 export function categoryOf(tx) {
-  if (tx.category) return tx.category;
+  if (tx.category) return tx.type === 'Income' && LEGACY_LIAB.test(tx.category) ? LIAB_CAT : tx.category;
   if (tx.type === 'Transfer') return 'Transfer';
   return ruleFor(tx.description, tx.type) || 'Uncategorised';
 }
@@ -49,7 +49,9 @@ export function txLabel(t, inrFn) {
 /** Loan amount added to a liability (cash received from a lender, tagged liab:<liability id>): it adds to what you owe, so it is never income. */
 export const LIAB_CAT = 'Liability';
 export const liabId = t => (t?.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '') || [])[2] || '';
-export const isLiabAdd = t => !!liabId(t);
+/** Old entries saved under the category "Borrowed" (earlier versions) are the same thing as "Liability": loan money, not income. */
+const LEGACY_LIAB = /^\s*(liability|borrowed)\s*$/i;
+export const isLiabAdd = t => t?.type === 'Income' && (!!liabId(t) || LEGACY_LIAB.test(t.category || ''));
 /** Budget bar colour from how much of the plan is used: green while comfortable, orange when close (80%+), red once it is reached or passed. */
 export const budgetColor = r => `color-mix(in srgb, var(--neg) ${Math.round(Math.max(0, Math.min(1, r)) * 100)}%, var(--brand))`;
 export function totals(txs) {

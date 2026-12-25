@@ -12,6 +12,7 @@ import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
 import * as PX from './prices.js';
 import * as SE from './sipengine.js';
+import { ensureLiabCategory } from './loanadd.js';
 import { initSwipe } from './swipe.js';
 import { openMore, openNotifications, notifications, suggestions, pushNow } from './views/menu.js';
 import * as overview from './views/overview.js';
@@ -172,7 +173,7 @@ function demoBar() {
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
 // new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
 /** After data loads: keep SIP-plan SIPs in Recurring, place due SIP orders and fill those whose NAV / price is out, then refresh prices. */
-async function afterLoad() { try { SE.migrateCharges(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
+async function afterLoad() { try { SE.migrateCharges(); } catch (e) { console.warn(e); } try { ensureLiabCategory(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
 async function runOrders() {
   try { SE.syncPlans(); const r = await SE.run(); if (r.filled) toast(`${r.filled} order${r.filled === 1 ? '' : 's'} filled at the published NAV / price`); SE.repairNavs().catch(() => {}); } catch (e) { console.warn('orders', e); }
 }
