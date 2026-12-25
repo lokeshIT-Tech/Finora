@@ -51,7 +51,7 @@ export const LIAB_CAT = 'Liability';
 export const liabId = t => (t?.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '') || [])[2] || '';
 export const isLiabAdd = t => !!liabId(t);
 /** Budget bar colour from how much of the plan is used: green while comfortable, orange when close (80%+), red once it is reached or passed. */
-export const budgetColor = r => r >= 1 ? 'var(--neg)' : r >= 0.8 ? '#e07b00' : 'var(--brand)';
+export const budgetColor = r => `color-mix(in srgb, var(--neg) ${Math.round(Math.max(0, Math.min(1, r)) * 100)}%, var(--brand))`;
 export function totals(txs) {
   const exE = exemptSet('expense'), exI = exemptSet('income');
   let income = 0, spending = 0, invested = 0, liab = 0;
