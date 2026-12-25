@@ -185,7 +185,7 @@ export function render(root) {
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
       if (!budgetTotal) return '';
       const used = Math.round(spentInPlan / budgetTotal * 100), pace = Math.round(day / days * 100), over = used > pace + 5, under = used < pace - 5;
-      const col = over ? 'var(--neg)' : under ? 'var(--pos)' : 'var(--ink)';
+      const col = C.budgetColor(used / 100);
       return `<div class="bud-track" data-tip="Spent ${inr(spentInPlan)} of ${inr(budgetTotal)} planned · day ${day} of ${days}${t.spending > spentInPlan ? ` · ${inr(t.spending - spentInPlan)} outside your plan` : ''}"><span style="width:${Math.max(2, Math.min(100, used))}%;background:${col}"></span><i style="left:${Math.min(100, pace)}%"></i></div>
         <a class="bud-line" href="#/money/budget" style="color:${col}">Budget ${used}% spent · day ${day}/${days} →</a>`; })()}
     <div class="links">${budgetTotal ? '' : '<a href="#/money/budget" class="first">Set a budget →</a>'}${S.all('Recurring').some(r => r.active) ? '<a href="#/money/settings">Recurring →</a>' : ''}<a href="#/money/insights">Insights →</a></div>

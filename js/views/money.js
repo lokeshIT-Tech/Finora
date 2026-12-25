@@ -360,12 +360,12 @@ function budget(root) {
   <div class="row" style="gap:.25rem;margin-bottom:.75rem"><button class="icon-btn" data-m="-1" aria-label="Previous month">${icon('chevr', 'icon-svg flip')}</button><b style="font-size:1.125rem">${esc(monthLabel(m))}</b><button class="icon-btn" data-m="1" aria-label="Next month">${icon('chevr')}</button></div>
   ${planned.length ? `<section class="card"><div class="row between start"><div><span class="xs muted">Spent this month</span><p class="big" style="font-size:1.75rem;margin:.25rem 0">${inr(inPlan + outside, { full: true })}</p>
       <span class="xs muted">${inr(inPlan, { full: true })} in plan of ${inr(totalPlan, { full: true })}</span></div><button class="btn ghost small" data-plan>${icon('pencil', 'icon-svg i14')} Edit</button></div>
-    <div class="bar" style="height:8px;margin-top:.875rem"><span style="width:${Math.min(1, used) * 100}%;background:${used > 1 ? 'var(--neg)' : 'var(--blue)'}" data-tip="Plan used: ${pct(used)} · ${inr(inPlan)} of ${inr(totalPlan)}"></span></div>
+    <div class="bar" style="height:8px;margin-top:.875rem"><span style="width:${Math.min(1, used) * 100}%;background:${C.budgetColor(used)}" data-tip="Plan used: ${pct(used)} · ${inr(inPlan)} of ${inr(totalPlan)}"></span></div>
     <div class="row between xs" style="margin-top:.375rem"><span class="muted">${pct(used)} of plan used</span><b class="${inPlan > totalPlan ? 'neg' : ''}">${inPlan <= totalPlan ? inr(totalPlan - inPlan, { full: true }) + ' left in plan' : inr(inPlan - totalPlan, { full: true }) + ' over plan'}</b></div>
     ${outside ? `<div class="row between small" style="margin-top:.875rem;padding-top:.75rem;border-top:1px solid var(--line)"><span><b>${inr(outside, { full: true })}</b> spent outside your plan</span><button class="link small" data-review-out>Review ${icon('chevr', 'icon-svg i12')}</button></div>` : ''}
     <p class="xs muted" style="margin-top:.75rem">Day ${day} of ${days}</p></section>
   ${planned.map(([c, v]) => { const sp = spent[c] || 0, f = v ? sp / v : 0, proj = cur && day ? sp / day * days : sp;
-    const col = sp > v ? 'var(--neg)' : f > 0.85 ? '#d4a20b' : 'var(--blue)';
+    const col = C.budgetColor(f);
     return `<section class="card tight bud-cat" data-cat="${esc(c)}"><div class="row between"><span class="row" style="gap:.5rem">${catBadge(c, 'Expense', 'sm')}<b style="font-weight:600">${esc(c)}</b></span><span class="xs muted">${pct(f)}</span></div>
       <div class="bar" style="height:6px;margin:.625rem 0 .375rem"><span style="width:${Math.min(1, f) * 100}%;background:${col}" data-tip="${esc(c)}: ${inr(sp)} of ${inr(v)}"></span></div>
       <div class="row between xs"><span class="${sp > v ? 'neg' : 'muted'}">${inr(sp, { full: true })} / ${inr(v, { full: true })}</span><span class="${sp > v ? 'neg' : 'muted'}">${sp > v ? inr(sp - v, { full: true }) + ' over' : inr(v - sp, { full: true }) + ' left'}</span></div>
