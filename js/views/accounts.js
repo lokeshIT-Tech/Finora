@@ -193,6 +193,9 @@ function detail(root, id) {
   const bal = C.accountBalance(a);
   const txs = S.all('Transactions').filter(t => t.account_id === id || t.to_account_id === id).sort((x, y) => (y.date + y.created_at).localeCompare(x.date + x.created_at));
   const byMonth = {}; txs.forEach(t => (byMonth[t.date.slice(0, 7)] ||= []).push(t));
+  // Running balance after each entry, like a bank statement (only entries on/after the balance date move the balance).
+  const runBal = {}; { let run = Number(a.opening_balance) || 0, since = a.balance_as_of || '0000-00-00';
+    for (const t of [...txs].reverse()) { if (t.date < since) continue; run += signedFor(t, id); runBal[t.id] = Math.round(run * 100) / 100; } }
   const name = n => S.get('Accounts', n)?.name || '';
   root.innerHTML = `
   <a class="back-link" href="#/accounts">${lucide('arrow-left', 'icon-svg i12')} Accounts</a>
@@ -209,7 +212,7 @@ function detail(root, id) {
       <section class="card p0">${list.map(t => { const v = signedFor(t, id), cat = t.type === 'Transfer' ? (v > 0 ? 'From ' + name(t.account_id) : 'To ' + name(t.to_account_id)) : C.categoryOf(t);
         return `<div class="tx-row" data-tx="${t.id}"><span class="cat-sq">${lucide(catStyle(C.categoryOf(t), t.type)[0], 'icon-svg i16')}</span><div class="grow" style="min-width:0"><div class="truncate">${esc(t.description || C.categoryOf(t))}</div>
           <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} · ${esc(cat)}</span></div>
-          <b class="${v > 0 ? 'pos' : ''}" style="white-space:nowrap">${v > 0 ? '+' : '−'}${money(a, Math.abs(v))}</b><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
+          <div class="tx-amt"><b class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? '+' : '−'}${money(a, Math.abs(v))}</b>${t.id in runBal ? `<span class="xs muted tx-bal">Bal ${money(a, runBal[t.id])}</span>` : ''}</div><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
     : `<section class="card center" style="margin-top:1rem"><p class="muted">No entries in this account yet.</p><button class="btn" data-new>Add an entry</button></section>`)
   : `<p class="label" style="margin:1.25rem 0 .5rem">Settings</p><section class="card" style="padding:.25rem 1rem">
       <label class="switch"><span><b style="font-weight:500">${icon('star', 'icon-svg i14')} Default account</b><span class="hint" style="display:block;margin:0">Pre-selected when adding expenses or income.${a.is_default ? ' Set another account as default to change it.' : ''}</span></span><input type="checkbox" class="toggle" data-set="is_default" ${a.is_default ? 'checked' : ''} ${a.is_default ? 'disabled' : ''}></label>
