@@ -1672,3 +1672,9 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 /* v89: running balance under each account entry */
 .tx-amt { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; line-height: 1.25; }
 .tx-bal { font-size: .6875rem; font-variant-numeric: tabular-nums; }
+/* v90: account period summary */
+.per-sum { margin-top: 1rem; padding: .75rem 1rem; }
+.per-btn { display: flex; align-items: center; gap: .5rem; background: var(--soft); border: 0; border-radius: 999px; padding: .375rem .75rem; font: inherit; font-size: .875rem; cursor: pointer; color: var(--ink); }
+.ps-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .625rem 1rem; margin-top: .75rem; }
+.ps-grid p { margin: .125rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tx-row.pre { opacity: .55; }
