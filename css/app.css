@@ -1668,3 +1668,7 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .chip-scroll > * { flex: none; white-space: nowrap; }
 /* warning shown in the category editor */
 .cm-warn { margin: .75rem 0 0; padding: .625rem .75rem; border-radius: 10px; background: color-mix(in srgb, var(--neg) 10%, transparent); color: var(--neg); font-size: .8125rem; line-height: 1.35; }
+
+/* v89: running balance under each account entry */
+.tx-amt { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; line-height: 1.25; }
+.tx-bal { font-size: .6875rem; font-variant-numeric: tabular-nums; }
