@@ -7,11 +7,12 @@ import { inr, esc, sheet, formData, toast, confirmBox, menu, options, colorField
 import { icon } from '../icons.js';
 import { PROVIDERS, providerKind, ACC_EMOJI, ACC_GROUP, ACC_ICONS, ACC_COLORS, catEmoji } from '../cats.js';
 import { openTxForm } from './txform.js';
+import { customBlock, bindCustom } from './money.js';
 import { catBadge, catStyle, lucide, accGlyph } from '../caticons.js';
 import { LOAN_ICON } from './assets.js';
 import { CURRENCIES } from './assets.js';
 
-const ui = { closed: new Set(['LOANS']), tab: 'tx' };
+const ui = { closed: new Set(['LOANS']), tab: 'tx', per: 'all', from: '', to: '', pid: '' };
 const accIcon = a => accGlyph(a, ACC_EMOJI[a.type] || '🏦');
 const accColor = a => a.color || ACC_COLORS[Math.max(0, ACCOUNT_TYPES.indexOf(a.type))];
 const tile = a => `<span class="acc-tile" style="background:color-mix(in srgb, ${accColor(a)} 14%, var(--card))">${accIcon(a)}</span>`;
@@ -187,12 +188,49 @@ export function render(root, { sub, query }) {
 // In this account's own currency: money arriving from an account in another currency is what arrived (to_amount), not what was sent.
 const signedFor = (t, id) => t.type === 'Transfer' ? (t.to_account_id === id ? Number(t.to_amount) > 0 ? Number(t.to_amount) : Number(t.amount) : -Number(t.amount)) : (t.type === 'Income' ? 1 : -1) * Number(t.amount);
 
+/** Date range for the account entry list. */
+function perRange() {
+  const t = C.today(), ym = C.ym(), k = ui.per;
+  if (k === 'all') return ['0000-01-01', '9999-12-31'];
+  if (k === 'custom') return [ui.from || '0000-01-01', ui.to || '9999-12-31'];
+  if (k === '3m') return [C.monthRange(C.addMonths(ym, -2))[0], t];
+  if (k === 'ytd') return [t.slice(0, 4) + '-01-01', t];
+  if (k === '12m') { const d = new Date(t); d.setFullYear(d.getFullYear() - 1); d.setDate(d.getDate() + 1); return [d.toISOString().slice(0, 10), t]; }
+  if (k.startsWith('m:')) return C.monthRange(k.slice(2));
+  return ['0000-01-01', '9999-12-31'];
+}
+function perLabel() {
+  const k = ui.per, ym = C.ym();
+  if (k === 'all') return 'All time';
+  if (k === '3m') return 'Last 3 months'; if (k === 'ytd') return 'This year'; if (k === '12m') return 'Last 12 months';
+  if (k.startsWith('m:')) { const m = k.slice(2); return m === ym ? 'This month' : m === C.addMonths(ym, -1) ? 'Last month' : new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }); }
+  const d = x => x ? new Date(x).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '…'; return `${d(ui.from)} – ${d(ui.to)}`;
+}
+function perSheet(root, id) {
+  const ym = C.ym(), cur = ui.per, years = [0, 1].map(k => String(Number(ym.slice(0, 4)) - k));
+  const quick = [['m:' + ym, 'This month'], ['m:' + C.addMonths(ym, -1), 'Last month'], ['3m', 'Last 3 months'], ['12m', 'Last 12 months'], ['ytd', 'This year'], ['all', 'All time']];
+  const mon = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short' });
+  sheet('Show entries for', `<div class="per"><p class="pk-h" style="margin-top:0">Quick picks</p><div class="per-chips">${quick.map(([k, l]) => `<button type="button" class="per-chip ${cur === k ? 'on' : ''}" data-pk="${k}">${l}</button>`).join('')}</div>
+    ${years.map(y => `<p class="pk-h">${y}</p><div class="per-months">${Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(m => `<button type="button" class="per-m ${cur === 'm:' + m ? 'on' : ''}" data-pk="m:${m}" ${m > ym ? 'disabled' : ''}>${mon(m)}</button>`).join('')}</div>`).join('')}
+    ${customBlock(ui.from || C.monthStart(ym), ui.to || C.today(), cur === 'custom')}</div>`, { onMount(el, close) {
+    bindCustom(el, close, (f, t) => { ui.per = 'custom'; ui.from = f; ui.to = t; detail(root, id); });
+    el.onclick = e => { const k = e.target.closest('[data-pk]')?.dataset.pk; if (!k) return; close(); ui.per = k; detail(root, id); };
+  } });
+}
+
 function detail(root, id) {
   const a = S.get('Accounts', id);
   if (!a) { root.innerHTML = '<p class="muted" style="margin-top:2rem">This account no longer exists. <a href="#/accounts">Back to accounts</a></p>'; return; }
   const bal = C.accountBalance(a);
   const txs = S.all('Transactions').filter(t => t.account_id === id || t.to_account_id === id).sort((x, y) => (y.date + y.created_at).localeCompare(x.date + x.created_at));
-  const byMonth = {}; txs.forEach(t => (byMonth[t.date.slice(0, 7)] ||= []).push(t));
+  if (ui.pid !== id) { ui.pid = id; ui.per = 'all'; }
+  const since = a.balance_as_of || '0000-00-00', counted = t => t.date >= since;
+  const [rFrom, rTo] = perRange(), allTxs = txs, inRange = allTxs.filter(t => t.date >= rFrom && t.date <= rTo);
+  const sgn = t => signedFor(t, id);
+  const startBal = (Number(a.opening_balance) || 0) + allTxs.filter(t => counted(t) && t.date < rFrom).reduce((s, t) => s + sgn(t), 0);
+  const pIn = inRange.filter(counted).map(sgn).filter(v => v > 0).reduce((s, v) => s + v, 0), pOut = -inRange.filter(counted).map(sgn).filter(v => v < 0).reduce((s, v) => s + v, 0);
+  const endBal = Math.round((startBal + pIn - pOut) * 100) / 100, preCount = inRange.filter(t => !counted(t)).length;
+  const byMonth = {}; inRange.forEach(t => (byMonth[t.date.slice(0, 7)] ||= []).push(t));
   // Running balance after each entry, like a bank statement (only entries on/after the balance date move the balance).
   const runBal = {}; { let run = Number(a.opening_balance) || 0, since = a.balance_as_of || '0000-00-00';
     for (const t of [...txs].reverse()) { if (t.date < since) continue; run += signedFor(t, id); runBal[t.id] = Math.round(run * 100) / 100; } }
@@ -207,13 +245,16 @@ function detail(root, id) {
     <button class="hbtn big" data-adjust aria-label="Adjust balance" title="Adjust balance">${icon('sliders', 'icon-svg i16')}</button></div></section>
   <div class="row between"><div class="wseg">${[['tx', 'Transactions'], ['settings', 'Settings']].map(([k, l]) => `<button data-tab="${k}" class="${ui.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${ui.tab === 'tx' ? `<div class="row gap"><button class="hbtn big" data-import aria-label="Import statement" title="Import statement"><svg class="icon-svg i16" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></button><button class="hbtn big" data-export aria-label="Export CSV" title="Export CSV">${icon('download', 'icon-svg i16')}</button></div>` : ''}</div>
-  ${ui.tab === 'tx' ? (txs.length ? Object.entries(byMonth).map(([m, list]) => { const inn = list.map(t => signedFor(t, id)).filter(v => v > 0).reduce((s, v) => s + v, 0), out = list.map(t => signedFor(t, id)).filter(v => v < 0).reduce((s, v) => s - v, 0);
+  ${ui.tab === 'tx' ? `<section class="card per-sum"><button class="per-btn" data-per>${lucide('calendar', 'icon-svg i14')}<b>${esc(perLabel())}</b>${icon('chev', 'icon-svg i14')}</button>
+      <div class="ps-grid"><div><span class="label">Start</span><p>${money(a, startBal)}</p></div><div><span class="label">Money in</span><p class="pos">+${money(a, pIn)}</p></div><div><span class="label">Money out</span><p class="neg">−${money(a, pOut)}</p></div><div><span class="label">End</span><p>${money(a, endBal)}</p></div></div>
+      ${preCount ? `<p class="xs muted" style="margin:.5rem 0 0">${preCount} entr${preCount === 1 ? 'y is' : 'ies are'} dated before the opening-balance date (${new Date(since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}) and not counted.</p>` : ''}</section>` : ''}
+  ${ui.tab === 'tx' ? (inRange.length ? Object.entries(byMonth).map(([m, list]) => { const inn = list.filter(counted).map(t => signedFor(t, id)).filter(v => v > 0).reduce((s, v) => s + v, 0), out = list.filter(counted).map(t => signedFor(t, id)).filter(v => v < 0).reduce((s, v) => s - v, 0);
       return `<div class="row between" style="margin:1.25rem 0 .5rem"><span class="label">${new Date(m + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }).toUpperCase()}</span><span class="xs"><span class="pos">+${money(a, inn)}</span> · <span class="neg">−${money(a, out)}</span></span></div>
       <section class="card p0">${list.map(t => { const v = signedFor(t, id), cat = t.type === 'Transfer' ? (v > 0 ? 'From ' + name(t.account_id) : 'To ' + name(t.to_account_id)) : C.categoryOf(t);
-        return `<div class="tx-row" data-tx="${t.id}"><span class="cat-sq">${lucide(catStyle(C.categoryOf(t), t.type)[0], 'icon-svg i16')}</span><div class="grow" style="min-width:0"><div class="truncate">${esc(t.description || C.categoryOf(t))}</div>
+        return `<div class="tx-row ${counted(t) ? '' : 'pre'}" data-tx="${t.id}"><span class="cat-sq">${lucide(catStyle(C.categoryOf(t), t.type)[0], 'icon-svg i16')}</span><div class="grow" style="min-width:0"><div class="truncate">${esc(t.description || C.categoryOf(t))}</div>
           <span class="xs muted">${new Date(t.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} · ${esc(cat)}</span></div>
-          <div class="tx-amt"><b class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? '+' : '−'}${money(a, Math.abs(v))}</b>${t.id in runBal ? `<span class="xs muted tx-bal">Bal ${money(a, runBal[t.id])}</span>` : ''}</div><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
-    : `<section class="card center" style="margin-top:1rem"><p class="muted">No entries in this account yet.</p><button class="btn" data-new>Add an entry</button></section>`)
+          <div class="tx-amt"><b class="${v > 0 ? 'pos' : 'neg'}">${v > 0 ? '+' : '−'}${money(a, Math.abs(v))}</b>${t.id in runBal ? `<span class="xs muted tx-bal">Bal ${money(a, runBal[t.id])}</span>` : `<span class="xs muted tx-bal">before opening date</span>`}</div><button class="icon-btn" data-txm="${t.id}" aria-label="Entry actions">${icon('more')}</button></div>`; }).join('')}</section>`; }).join('')
+    : `<section class="card center" style="margin-top:1rem"><p class="muted">${allTxs.length ? 'No entries in this period.' : 'No entries in this account yet.'}</p>${allTxs.length ? '' : '<button class="btn" data-new>Add an entry</button>'}</section>`)
   : `<p class="label" style="margin:1.25rem 0 .5rem">Settings</p><section class="card" style="padding:.25rem 1rem">
       <label class="switch"><span><b style="font-weight:500">${icon('star', 'icon-svg i14')} Default account</b><span class="hint" style="display:block;margin:0">Pre-selected when adding expenses or income.${a.is_default ? ' Set another account as default to change it.' : ''}</span></span><input type="checkbox" class="toggle" data-set="is_default" ${a.is_default ? 'checked' : ''} ${a.is_default ? 'disabled' : ''}></label>
       <label class="switch"><span><b style="font-weight:500">${lucide('shield', 'icon-svg i14')} Part of emergency fund</b><span class="hint" style="display:block;margin:0">Counts toward your runway in Essentials.</span></span><input type="checkbox" class="toggle" data-set="emergency_fund" ${C.efCounts(a.id) ? 'checked' : ''}></label>
@@ -222,6 +263,7 @@ function detail(root, id) {
     <div class="row gap" style="margin-top:1rem"><button class="btn ghost grow" data-archive>${a.archived ? 'Unarchive' : 'Archive'}</button><button class="btn danger ghost grow" data-del>Delete account</button></div>`}`;
   root.onclick = e => {
     const t = e.target.closest('[data-tab]')?.dataset.tab; if (t) { ui.tab = t; return detail(root, id); }
+    if (e.target.closest('[data-per]')) return perSheet(root, id, since);
     if (e.target.closest('[data-edit]')) return openAccountForm(a);
     if (e.target.closest('[data-new]')) return openTxForm(null, { type: 'Expense', account_id: id });
     if (e.target.closest('[data-adjust]')) return adjust(a);

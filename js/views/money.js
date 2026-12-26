@@ -212,13 +212,13 @@ function transactions(root) {
 }
 
 /** Custom dates inside the period sheet itself: tap to unfold (no second sheet, so no wait), presets, From / To, Show. */
-function customBlock(from, to, open) {
+export function customBlock(from, to, open) {
   return `<div class="cb ${open ? 'open' : ''}"><button type="button" class="cb-head" data-cbtoggle aria-expanded="${open}">${lucide('calendar', 'icon-svg i16')}<span class="grow">Custom dates</span>${icon('chev', 'icon-svg i14 cb-chev')}</button>
     <div class="cb-body"><div class="per-chips">${[['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['180', '6 months'], ['365', '1 year']].map(([n, l]) => `<button type="button" class="per-chip" data-back="${n}">${l}</button>`).join('')}</div>
       <div class="grid2" style="margin-top:.75rem"><label class="cb-f">From<input type="date" id="cb-from" value="${esc(from)}" max="${C.today()}"></label><label class="cb-f">To<input type="date" id="cb-to" value="${esc(to)}" max="${C.today()}"></label></div>
       <p class="hint neg" id="cb-err" hidden>“From” must be on or before “To”.</p><button type="button" class="btn full" style="margin-top:.75rem" data-cbgo>Show this period</button></div></div>`;
 }
-function bindCustom(el, close, onOk) {
+export function bindCustom(el, close, onOk) {
   const iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(C.today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return iso(d); };
   el.addEventListener('click', e => {
     if (e.target.closest('[data-cbtoggle]')) { const b = el.querySelector('.cb'); b.classList.toggle('open'); e.target.closest('[data-cbtoggle]').setAttribute('aria-expanded', b.classList.contains('open')); if (b.classList.contains('open')) setTimeout(() => b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 180); e.stopPropagation(); return; }
