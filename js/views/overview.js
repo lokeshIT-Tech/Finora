@@ -180,7 +180,7 @@ export function render(root) {
     ${t.income || t.spending || t.liab || t.invested ? (() => {
       // Income, Expenses and Saved/Overspent always show; Invested, EMI & Loans and Liability show only when the month has them (up to six tiles). Exact amounts, so In − Out can be checked by hand.
       const sv = t.income - t.spending, full = v => inr(v, { full: true }), loans = C.loansPaid(C.txInRange(...C.monthRange(m)));
-      const tiles = [['Income', t.income, 'pos'], ['Expenses', t.spending, 'neg'], t.invested ? ['Invested', t.invested, ''] : null, loans ? ['EMI & Loans', loans, ''] : null, [sv < 0 ? 'Overspent' : 'Saved', Math.abs(sv), sv < 0 ? 'neg' : ''], t.liab ? ['Liability', t.liab, ''] : null].filter(Boolean);
+      const tiles = [['Income', t.income, 'pos'], ['Expenses', t.spending, 'neg'], [sv < 0 ? 'Overspent' : 'Saved', Math.abs(sv), sv < 0 ? 'neg' : ''], t.invested ? ['Invested', t.invested, ''] : null, loans ? ['EMI & Loans', loans, ''] : null, t.liab ? ['Liability', t.liab, ''] : null].filter(Boolean);
       return `<div class="m4">${tiles.map(([lab, v, cls]) => `<div><span class="label">${lab}</span><p class="val ${cls} ${full(v).length > 9 ? 'long' : ''}">${full(v)}</p></div>`).join('')}</div>`; })() : `<div class="month-empty"><p>No income or spending logged this month.</p><div><button class="link small" data-act="income">Add income →</button><span class="muted">·</span><button class="link small" data-act="expense">Add expense →</button></div></div>`}
     ${(() => { const day = Number(C.today().slice(8)), days = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
       if (!budgetTotal) return '';
