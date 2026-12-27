@@ -12,7 +12,7 @@ import { exportCsv } from './accounts.js';
 import * as SCH from '../schedule.js';
 import { loanAddList, addLoanAmount, editLoanAmount } from '../loanadd.js';
 
-const ui = { open: new Set(), sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
+const ui = { open: new Set(), lf: 'all', sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
 const fmtD = d => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 /** Results under the prepayment calculator (redrawn alone while you type, so the keyboard stays open). */
@@ -218,19 +218,21 @@ export function renderLiabilities(el, act = null) {
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
         ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
             k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
-          <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a>${loanKind(l) === 'card' ? `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>` : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}
-            ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>`}<button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic wide" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
+          <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a><button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>
+            ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}<button class="btn ghost small ${loanKind(l) === 'card' ? 'wide' : ''}" data-pay="${l.id}">${lucide('wallet', 'icon-svg i12')} Add payment</button>
+            <button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
     ${cards.map(x => `<div class="liab-row"><a class="liab-main" href="#/accounts/${x.a.id}"><span style="width:14px"></span><span class="acc-tile" style="width:1.75rem;height:1.75rem;background:color-mix(in srgb, var(--neg) 10%, var(--card));color:var(--neg)">${lucide('credit-card', 'icon-svg i14')}</span>
       <span class="grow" style="text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(x.a.name)}</b><span class="xs muted">Credit card${x.a.credit_limit ? ` · ${inr(Number(x.a.credit_limit) + x.bal)} available` : ''}</span></span><b class="neg">${inr(-x.bal, { full: true })}</b></a></div>`).join('')}
     <div class="liab-foot">${rows.length + cards.length}/${rows.length + cards.length} liabilities</div></section>`
   : `<section class="card center" style="margin-top:1rem"><p class="big-icon">🏛️</p><b>No loans, nice!</b><p class="muted">Add home, car or personal loans to see what you owe, the interest in each EMI and when you'll be debt-free.</p><button class="btn" data-add>Add liability</button></section>`}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Closed loans</p><section class="liab-table">${closed.map(l => `<div class="liab-row"><a class="liab-main" href="#/wealth/loan/${l.id}"><span style="width:14px"></span>${loanIcon(l)}<span class="grow muted" style="text-align:left">${esc(l.name)}</span><span class="small pos">Paid off</span></a></div>`).join('')}</section>` : ''}`;
   el.onclick = async e => {
-    const t = e.target.closest('[data-tog],[data-edit],[data-addloan],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
+    const t = e.target.closest('[data-tog],[data-edit],[data-addloan],[data-pay],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
     const d = t.dataset, get = id => S.get('Liabilities', id);
     if (d.tog) { ui.open.has(d.tog) ? ui.open.delete(d.tog) : ui.open.add(d.tog); return renderLiabilities(el); }
     if (d.edit) return openLoanForm(get(d.edit));
     if (d.addloan) return openLoanAmountForm(get(d.addloan));
+    if (d.pay) return recordPayment(get(d.pay));
     if (d.paid) return paidOff(get(d.paid));
     if (d.del) return delLoan(get(d.del));
     if ('add' in d) return import('./assets.js').then(m => m.openAddPicker('liability'));
@@ -329,22 +331,25 @@ export function renderLoanPage(root, id) {
     <div class="row between xs muted"><span>${P ? inr(Math.max(0, P - out), { full: true }) + ' paid' : 'Add the principal to see progress'}</span><span>${inr(out, { full: true })} remaining</span></div>
     <div class="det-grid" style="margin-top:.875rem">${kind === 'card' ? '' : `<div><span class="micro">${kind === 'informal' ? 'Borrowed on' : 'Start'}</span><p>${fmtD(l.start_date)}</p></div>`}<div><span class="micro">${kind === 'informal' ? 'Repay by' : kind === 'card' ? 'Payment due' : 'Maturity'}</span><p>${fmtD(l.due_date || T?.end)}${!l.due_date && T ? ' <span class="xs muted">(from the EMI)</span>' : ''}</p></div>
       ${T?.next && !closedL ? `<div><span class="micro">Next EMI</span><p>${fmtD(T.next)}</p></div>` : ''}</div></section>
-  <section class="card"><div class="row between"><b>Payments</b>${tr ? '<span class="chip-mini">Auto-tracked</span>' : '<span class="chip-mini off">Manual</span>'}</div>
-    ${closedL ? '' : `<div class="row gap wrap" style="margin:.75rem 0"><button class="btn small" data-a="pay">Record payment</button><button class="btn ghost small" data-a="rec">${lucide('calendar', 'icon-svg i14')} Schedule recurring</button>
-      <button class="link small" data-a="track">${tr ? 'Disable' : 'Enable auto-tracking'}</button></div>`}
-    ${payments.length ? `<ul class="list">${payments.map(t => `<li data-tx="${t.id}"><div class="grow"><span>${fmtD(t.date)}</span><span class="xs muted" style="display:block">${esc(S.get('Accounts', t.account_id)?.name || 'No account')}</span></div><b>${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>
-      <div class="row between xs muted" style="margin-top:.5rem"><span>${payments.length} payment${payments.length === 1 ? '' : 's'}</span><span>Total ${inr(payments.reduce((s, t) => s + Number(t.amount), 0), { full: true })}</span></div>`
-      : '<p class="xs muted" style="margin:0">No payments recorded yet. Use “Record payment” to log your first EMI.</p>'}</section>
-  ${kind === 'card' ? '' : (() => { const bl = loanAddList(l.id);
-    return `<section class="card"><div class="row between"><b>Loan amount added</b><button class="btn small" data-a="addloan">${icon('plus', 'icon-svg i14')} Add loan amount</button></div>
-    ${bl.length ? `<ul class="list" style="margin-top:.5rem">${bl.map(t => `<li data-tx="${t.id}"><div class="grow"><span>${fmtD(t.date)}</span><span class="xs muted" style="display:block">${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b>+${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>
-      <div class="row between xs muted" style="margin-top:.5rem"><span>${bl.length} time${bl.length === 1 ? '' : 's'}</span><span>Total ${inr(bl.reduce((x, t) => x + Number(t.amount), 0), { full: true })}</span></div>`
-      : '<p class="xs muted" style="margin:.5rem 0 0">Got more money from this lender, like the next year of an education loan? Add it here and the amount owed, your account and Transactions all update.</p>'}</section>`; })()}
+  ${(() => { const bl = kind === 'card' ? [] : loanAddList(l.id), pTot = payments.reduce((x, t) => x + Number(t.amount), 0), bTot = bl.reduce((x, t) => x + Number(t.amount), 0);
+    const items = [...payments.map(t => ({ t, k: 'pay' })), ...bl.map(t => ({ t, k: 'add' }))].sort((x, y) => y.t.date.localeCompare(x.t.date) || String(y.t.created_at || '').localeCompare(String(x.t.created_at || '')));
+    const shown = items.filter(i => ui.lf === 'all' || i.k === ui.lf);
+    return `<section class="card"><div class="row between"><b>Loan transactions</b></div>
+    ${closedL ? '' : `<div class="lt-actions"><button class="lt-box prim" data-a="pay">${lucide('wallet', 'icon-svg i16')}<span>Record payment</span></button>
+      ${kind === 'card' ? '' : `<button class="lt-box" data-a="addloan">${icon('plus', 'icon-svg i16')}<span>Add loan amount</span></button>`}
+      <button class="lt-box" data-a="rec">${lucide('calendar', 'icon-svg i16')}<span>Schedule recurring</span></button>
+      <button class="lt-box track ${tr ? 'on' : ''}" data-a="track" aria-pressed="${tr}"><i class="lt-dot"></i><span>Auto-tracking<small>${tr ? 'On · tap to turn off' : 'Off · tap to turn on'}</small></span></button></div>`}
+    <div class="lt-sum"><div><span class="micro">Paid</span><b>${inr(pTot, { full: true })}</b><span class="xs muted">${payments.length} payment${payments.length === 1 ? '' : 's'}</span></div>
+      ${kind === 'card' ? '' : `<div><span class="micro">Loan added</span><b class="pos">${inr(bTot, { full: true })}</b><span class="xs muted">${bl.length} time${bl.length === 1 ? '' : 's'}</span></div>`}</div>
+    ${kind === 'card' || !items.length ? '' : `<div class="lt-filter">${[['all', 'All'], ['pay', 'Payments'], ['add', 'Loan added']].map(([k, n]) => `<button class="${ui.lf === k ? 'on' : ''}" data-lf="${k}">${n}</button>`).join('')}</div>`}
+    ${shown.length ? `<ul class="list lt-list">${shown.map(({ t, k }) => `<li data-tx="${t.id}"><span class="lt-ic ${k}">${k === 'pay' ? lucide('wallet', 'icon-svg i14') : icon('plus', 'icon-svg i14')}</span><div class="grow"><span>${k === 'pay' ? 'Payment' : 'Loan amount added'}</span><span class="xs muted" style="display:block">${fmtD(t.date)} · ${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b class="${k === 'pay' ? 'neg' : 'pos'}">${k === 'pay' ? '−' : '+'}${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>`
+      : `<p class="xs muted" style="margin:.75rem 0 0">${items.length ? 'Nothing of this kind yet.' : 'No transactions yet. Record a payment, or add loan amount when you get more money from this lender; the amount owed, your account and Transactions all update.'}</p>`}</section>`; })()}
   ${termsHtml}
   ${l.collateral || l.notes ? `<section class="card"><div class="det-grid">${l.collateral ? `<div><span class="micro">Collateral</span><p>${esc(l.collateral)}</p></div>` : ''}${l.notes ? `<div><span class="micro">Notes</span><p>${esc(l.notes)}</p></div>` : ''}</div></section>` : ''}`;
 
   root.onclick = async e => {
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) return (await import('./txform.js')).openTxForm(S.get('Transactions', tx));
+    const lf = e.target.closest('[data-lf]')?.dataset.lf; if (lf) { ui.lf = lf; return renderLoanPage(root, id); }
     const pe = e.target.closest('[data-ppe]')?.dataset.ppe; if (pe != null) { ui.pp.every = Number(pe); return renderLoanPage(root, id); }
     const pm = e.target.closest('[data-ppm]')?.dataset.ppm; if (pm) { ui.pp.mode = pm; return renderLoanPage(root, id); }
     if (e.target.closest('[data-sched]')) { ui.schedOpen = !ui.schedOpen; return renderLoanPage(root, id); }
