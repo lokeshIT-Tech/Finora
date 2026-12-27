@@ -48,3 +48,10 @@ export function ensureLiabCategory() {
 
 export const liabAddTotal = txs => txs.filter(isLiabAdd).reduce((s, t) => s + C.txINR(t), 0);
 export const loanAddList = id => S.all('Transactions').filter(t => liabId(t) === id).sort((a, b) => b.date.localeCompare(a.date));
+
+/** One-time repair: an EMI payment recorded with "No account" used to be saved as "not in reports", so it never reached Overview or Insights. Put those back in the reports. */
+export function fixLoanPayments() {
+  if (S.setting('loanpay_v91') === '1') return;
+  for (const t of S.all('Transactions')) if (t.type === 'Expense' && !t.account_id && /(^|,)\s*loan:/.test(t.tags || '') && [true, 'TRUE', 'true'].includes(t.exclude_reports)) S.update('Transactions', t.id, { exclude_reports: false });
+  S.setSetting('loanpay_v91', '1');
+}
