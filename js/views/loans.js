@@ -183,7 +183,7 @@ function recordPayment(l) {
     f.onsubmit = e => {
       e.preventDefault();
       const d = formData(f), a = Number(d.amount), int = Math.min(a, out * r);
-      S.add('Transactions', { date: d.date, type: 'Expense', category: 'EMI & Loans', description: `EMI: ${l.name}`, amount: a, account_id: d.acc, tags: `loan:${l.id}`, source: 'One-off', exclude_reports: !d.acc });
+      S.add('Transactions', { date: d.date, type: 'Expense', category: 'EMI & Loans', description: `EMI: ${l.name}`, amount: a, account_id: d.acc, tags: `loan:${l.id}`, source: 'One-off', exclude_reports: false });
       if (tr) { const left = Math.max(0, out - (a - int)); S.update('Liabilities', l.id, { outstanding: Math.round(left * 100) / 100, account_id: d.acc || l.account_id, status: left > 0 ? 'active' : 'closed' }); }
       toast('Payment recorded'); close();
     };
