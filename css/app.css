@@ -1683,3 +1683,15 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .mi-stat > div > .xs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mi-stat > div { flex: 1; }
 @media (max-width: 400px) { .mi-stat { padding: .875rem .75rem; gap: .5rem; } .mi-ic { width: 2rem; height: 2rem; } }
+/* v92: loan transactions card, chevrons that turn */
+.icon-svg { transition: transform .2s ease; }
+.lt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .75rem 0; }
+.lt-box { display: flex; align-items: center; gap: .5rem; min-height: 3rem; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: .8125rem; font-weight: 500; text-align: left; cursor: pointer; }
+.lt-box.prim { background: var(--brand); border-color: var(--brand); color: #fff; }
+.lt-box small { display: block; font-weight: 400; font-size: .6875rem; color: var(--muted); }
+.lt-dot { width: .625rem; height: .625rem; border-radius: 50%; background: var(--muted); flex: none; } .lt-box.track.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--card)); } .lt-box.track.on .lt-dot { background: var(--brand); }
+.lt-sum { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.lt-sum > div { background: var(--soft); border-radius: 12px; padding: .625rem .75rem; display: flex; flex-direction: column; gap: .125rem; } .lt-sum b { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.lt-filter { display: flex; gap: .375rem; margin: .75rem 0 .25rem; } .lt-filter button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: .25rem .75rem; font: inherit; font-size: .75rem; color: var(--muted); cursor: pointer; } .lt-filter button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.lt-list li { align-items: center; gap: .625rem; } .lt-list b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lt-ic { width: 1.75rem; height: 1.75rem; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--soft); } .lt-ic.pay { color: var(--neg); } .lt-ic.add { color: var(--pos); }
