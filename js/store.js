@@ -117,8 +117,26 @@ export function add(tab, obj) {
   enqueue({ op: 'insert', tab, key: row.id, obj: row });
   return row;
 }
+/** EMI payments are Expense entries tagged loan:<liability id> (plus prin:<principal part>). While the liability is auto-tracked, the payment's principal is off its outstanding amount,
+ *  so deleting or editing the entry in Transactions has to put it back. */
+const r2m = v => Math.round(v * 100) / 100;
+function loanPayOf(t) {
+  if (!t || t.type !== 'Expense') return null;
+  const m = /(^|,)\s*loan:([^,\s]+)/.exec(t.tags || ''), l = m && db.Liabilities.find(x => x.id === m[2]);
+  return l && String(l.auto_track) !== 'false' ? l : null;
+}
+function paidPrincipal(t, l, outNow) {   // what this payment took off the outstanding amount
+  const a = Number(t.amount) || 0, pm = /(^|,)\s*prin:([\d.]+)/.exec(t.tags || ''); if (pm) return Math.min(a, Number(pm[2]));
+  const r = (Number(l.interest_rate) || 0) / 1200; return Math.max(0, Math.min(a, (a - outNow * r) / (1 + r)));   // older entries: work it back from the balance
+}
 export function update(tab, id, patch) {
   const cur = get(tab, id); if (!cur) return;
+  if (tab === 'Transactions' && patch && 'amount' in patch && Number(patch.amount) !== Number(cur.amount)) {
+    const l = loanPayOf(cur);
+    if (l) { const out0 = Number(l.outstanding) || 0, back = out0 + paidPrincipal(cur, l, out0), a = Number(patch.amount) || 0, r = (Number(l.interest_rate) || 0) / 1200, p = r2m(a - Math.min(a, back * r)), left = Math.max(0, r2m(back - p));
+      update('Liabilities', l.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
+      patch = { ...patch, tags: String(patch.tags ?? cur.tags ?? '').replace(/(^|,)\s*prin:[\d.]+/, '') + `,prin:${p}` }; }
+  }
   const row = { ...cur, ...patch, updated_at: new Date().toISOString() };
   enqueue({ op: 'update', tab, key: id, obj: row });
   return row;
@@ -130,6 +148,8 @@ export function remove(tab, id) {
     if (l) { const a = Number(t.amount) || 0, r2 = v => Math.max(0, Math.round(v * 100) / 100), patch = { outstanding: r2((Number(l.outstanding) || 0) - a) };
       if (l.principal !== '' && l.principal != null) patch.principal = r2((Number(l.principal) || 0) - a);
       update('Liabilities', l.id, patch); }
+    const pl = loanPayOf(t);   // deleting an EMI payment gives its principal back to what you owe
+    if (pl) { const out0 = Number(pl.outstanding) || 0; update('Liabilities', pl.id, { outstanding: r2m(out0 + paidPrincipal(t, pl, out0)), status: 'active' }); }
   }
   enqueue({ op: 'remove', tab, key: id });
 }
