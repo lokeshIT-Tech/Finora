@@ -1,3 +1,4 @@
+import './chevfx.js';
 import { nav, initNav, cur, replaceRoute } from './nav.js';
 import { applyCustomClasses } from './types.js';
 import * as S from './store.js';
