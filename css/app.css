@@ -1678,3 +1678,8 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .ps-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .625rem 1rem; margin-top: .75rem; }
 .ps-grid p { margin: .125rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .tx-row.pre { opacity: .55; }
+/* v91: Insights stat cards line up: icon and text start at the top, one-line labels, equal heights per row */
+.mi-stat { align-items: flex-start; }
+.mi-stat > div > .xs { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-stat > div { flex: 1; }
+@media (max-width: 400px) { .mi-stat { padding: .875rem .75rem; gap: .5rem; } .mi-ic { width: 2rem; height: 2rem; } }
