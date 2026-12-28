@@ -57,7 +57,7 @@ export const isLiabAdd = t => t?.type === 'Income' && (!!liabId(t) || (LEGACY_LI
 export const LOAN_CAT = 'EMI & Loans';
 /** What was paid towards EMIs and loans in these entries (already part of spending; shown on its own as well). */
 export const loansPaid = txs => (spendByCategory(txs).find(([c]) => c === LOAN_CAT) || [0, 0])[1];
-/** Budget bar colour from how much of the plan is used: green while comfortable, orange when close (80%+), red once it is reached or passed. */
+/** Budget bar colour from how much of the plan is used: green while comfortable, blending smoothly into red, fully red once it is reached or passed. */
 export const budgetColor = r => `color-mix(in srgb, var(--neg) ${Math.round(Math.max(0, Math.min(1, r)) * 100)}%, var(--brand))`;
 export function totals(txs) {
   const exE = exemptSet('expense'), exI = exemptSet('income');
