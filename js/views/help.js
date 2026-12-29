@@ -59,7 +59,7 @@ const A = [
       ['Enter what you hold', 'Units and buy price for listed investments, or the amount for FDs, PPF or property. FDs and RDs with a rate grow on their own.'],
       ['Or import from your broker', 'More → Import → Assets. Zerodha, Groww, CAS statements and others.'],
       ['Prices', 'Prices refresh when you open the app. Refresh one holding from its page, or all of them in Settings → Investing. On weekends and holidays nothing changes, because markets are closed.']],
-    [['Why does my fund show yesterday\'s NAV?', 'AMFI publishes each day\'s NAV in the evening, so during the day the latest NAV is the previous working day\'s.'],
+    [['Why does my fund show yesterday\'s NAV?', 'AMFI publishes each day\'s NAV in the evening, so during the day the latest NAV is the previous working day\'s. Finora copies AMFI\'s files a few times each night; "mfapi (backup)" beside a price means the backup service supplied it.'],
       ['Sold everything?', 'The holding moves to Past holdings with what you made on it.']]],
   ['trades', 'wealth', 'Buy, sell and "Processing" orders', 'How a buy or sell gets its NAV or price, and charges.',
     'A buy or sell fills at the price of its date, just like at your broker or fund house. If that price isn\'t published yet, the order shows as Processing and fills by itself later.',

@@ -1,11 +1,12 @@
 // Live prices for holdings.
-//  • Mutual funds: AMFI NAVs, read through api.mfapi.in, with mf.captnemo.in (by ISIN) as a backup (both republish AMFI's NAVAll file daily; AMFI's own
-//    file can't be read by a browser app because it doesn't allow cross-site requests).
+//  • Mutual funds: AMFI's official NAVs, through the copy a GitHub job keeps (navdata.js). api.mfapi.in (an unofficial
+//    copy) is the backup, and supplies NAVs older than that copy's 15 days, cross-checked with mf.captnemo.in.
 //  • Crypto: CoinGecko.   • Currency rates: open.er-api.com.
 //  • Stocks & ETFs (India, US, other exchanges): Google Finance, calculated inside your own Google Sheet.
 //    Yahoo Finance blocks requests from browser apps, so it can't be used without a server.
 import * as S from './store.js';
 import * as C from './calc.js';
+import * as ND from './navdata.js';
 
 const MFAPI = 'https://api.mfapi.in/mf';
 const CG = 'https://api.coingecko.com/api/v3';
@@ -21,26 +22,32 @@ export const sourceOf = ticker => String(ticker || '').split(':')[0];
 export const sourceLabel = t => ({ AMFI: 'AMFI', CG: 'CoinGecko' }[sourceOf(t)] || 'Google Finance');
 
 // ── Search ──────────────────────────────────────────────────────────
-/** Mutual funds grouped by scheme; Direct-Growth is marked recommended. Includes latest NAV for the top hits. */
+/** Schemes matching the text: AMFI's list, or mfapi's search if that copy can't be read. */
+async function mfHits(q) {
+  try { return (await ND.match(q)).map(s => ({ schemeCode: s.code, schemeName: s.name, base: s.base, nav: s.nav, date: s.date, isin: s.isin, isin2: s.isin2 })); }
+  catch { return (await json(`${MFAPI}/search?q=${encodeURIComponent(q)}`)).slice(0, 30); }
+}
+/** Mutual funds grouped by scheme; Direct-Growth is marked recommended. Includes the latest NAV. */
 export async function searchMF(q) {
   if (q.trim().length < 3) return [];
-  const hits = (await json(`${MFAPI}/search?q=${encodeURIComponent(q.trim())}`)).slice(0, 30);
+  const hits = await mfHits(q.trim());
   const parse = n => {
-    const direct = /direct/i.test(n), growth = /growth/i.test(n) && !/idcw|dividend/i.test(n);
+    const direct = /direct/i.test(n), growth = /growth|cumulative/i.test(n) && !/idcw|dividend/i.test(n);
     return { plan: direct ? 'Direct' : /regular/i.test(n) ? 'Regular' : '', option: growth ? 'Growth' : /idcw|dividend/i.test(n) ? 'IDCW' : '' };
   };
   const groups = new Map();
   for (const h of hits) {
-    const base = h.schemeName.split(' - ')[0].trim();
-    const v = { code: String(h.schemeCode), name: h.schemeName, ...parse(h.schemeName) };
+    const base = h.base || h.schemeName.split(' - ')[0].trim();
+    const v = { code: String(h.schemeCode), name: h.schemeName, nav: h.nav, date: h.date, ...parse(h.schemeName) };
     (groups.get(base) || groups.set(base, []).get(base)).push(v);
   }
-  const out = [...groups.entries()].slice(0, 6).map(([base, vars]) => {
+  const hasDirect = ([, vars]) => vars.some(v => v.plan === 'Direct') ? 0 : 1;   // funds you can buy directly before ETFs
+  const out = [...groups.entries()].sort((a, b) => hasDirect(a) - hasDirect(b)).slice(0, 6).map(([base, vars]) => {
     vars.sort((a, b) => (b.plan === 'Direct') - (a.plan === 'Direct') || (b.option === 'Growth') - (a.option === 'Growth'));
     vars[0].recommended = vars[0].plan === 'Direct' && vars[0].option === 'Growth';
     return { base, variants: vars };
   });
-  await Promise.all(out.flatMap(g => g.variants.slice(0, 4)).map(async v => { try { const q = await quoteMF(v.code); v.nav = q.price; v.date = q.date; } catch {} }));
+  await Promise.all(out.flatMap(g => g.variants.slice(0, 4)).filter(v => !v.nav).map(async v => { try { const q = await quoteMF(v.code); v.nav = q.price; v.date = q.date; } catch {} }));
   return out;
 }
 /** Stocks & ETFs: NSE, US (stocks + ~6,000 ETFs) and ~13,500 companies on 40 other exchanges, shipped with the app. Words can be in any order
@@ -96,17 +103,31 @@ export async function searchCrypto(q) {
 }
 
 // ── Quotes ──────────────────────────────────────────────────────────
-/** Latest NAV. Asks both public NAV services (never the browser cache) and keeps whichever has the newer date:
- *  one of them can lag a day or two, which is why a fund could show an old NAV until refreshed several times. */
-export async function quoteMF(code, isin = '') {
-  const bust = `t=${Math.floor(Date.now() / 60000)}`;
-  const a = json(`${MFAPI}/${code}/latest?${bust}`, { cache: 'no-store' }).then(r => { const d = r.data?.[0]; if (!d) throw new Error('No NAV');
-    const [dd, mm, yy] = d.date.split('-'); return { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name }; });
-  const b = isin ? json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`, { cache: 'no-store' }).then(r => { if (!(Number(r.nav) > 0)) throw new Error('No NAV'); return { price: Number(r.nav), date: String(r.date).slice(0, 10), name: r.name }; }) : Promise.reject(new Error('no isin'));
-  const got = (await Promise.allSettled([a, b])).filter(x => x.status === 'fulfilled').map(x => x.value).filter(x => x.price > 0);
-  if (!got.length) { try { const h = await navHistory(code, true); if (h.length) return { price: h[h.length - 1].nav, date: h[h.length - 1].date }; } catch {} throw new Error('No NAV'); }
-  return got.sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+/** Latest NAV. AMFI's figure wins; mfapi is asked only when the AMFI copy can't be read, lacks the scheme or has
+ *  stopped updating, and then only a newer date is taken. `via` says which one answered. */
+export async function quoteMF(code) {
+  let amfi = null, stale = true;
+  try { const [f, old] = await Promise.all([ND.fund(code), ND.isStale()]); stale = old; if (f) amfi = { price: f.n, date: f.d, via: 'AMFI' }; } catch {}
+  if (amfi && !stale) return amfi;
+  let other = null;
+  try {
+    const r = await json(`${MFAPI}/${code}/latest?t=${Math.floor(Date.now() / 60000)}`, { cache: 'no-store' }), d = r.data?.[0];
+    if (d && Number(d.nav) > 0) { const [dd, mm, yy] = d.date.split('-'); other = { price: Number(d.nav), date: `${yy}-${mm}-${dd}`, name: r.meta?.scheme_name, via: 'mfapi' }; }
+  } catch {}
+  if (amfi && !(other && other.date > amfi.date)) return amfi;
+  if (other) return other;
+  throw new Error('No NAV');
 }
+/** Funds whose shown NAV came from the backup (this phone only), so the holding can say so. */
+const BK = 'mm_nav_backup';
+const backups = () => { try { return JSON.parse(localStorage.getItem(BK) || '{}'); } catch { return {}; } };
+function markSource(a, q) {
+  const m = backups(); if (q.via === 'mfapi') m[a.id] = q.date; else if (m[a.id]) delete m[a.id]; else return;
+  localStorage.setItem(BK, JSON.stringify(m));
+}
+export const priceLabel = a => sourceOf(a.ticker) === 'AMFI' && backups()[a.id] === a.price_at ? 'mfapi (backup)' : sourceLabel(a.ticker);
+/** An older figure from the backup never replaces a newer NAV already saved. */
+const isOlderBackup = (a, q) => q.via === 'mfapi' && q.date < (a.price_at || '');
 /** Full NAV history for a scheme, oldest first [{date, nav}] (cached for this session). */
 const navCache = {};
 export async function navHistory(code, fresh = false) {
@@ -116,11 +137,42 @@ export async function navHistory(code, fresh = false) {
   navCache[code] = { at: Date.now(), rows }; return rows;
 }
 /** The NAV a purchase or redemption made on `date` gets: that day's NAV, or the next business day's if the date is a
- *  weekend or market holiday (no NAV is published then). null while that NAV isn't out yet. */
+ *  weekend or market holiday (no NAV is published then). null while that NAV isn't out yet.
+ *  Dates inside the AMFI copy's 15 days come from AMFI; older ones from mfapi, cross-checked with captnemo. */
 export async function navOn(code, date) {
-  let rows = await navHistory(code);
-  if (!rows.length || rows[rows.length - 1].date < date) rows = await navHistory(code, true);
-  return rows.find(x => x.date >= date) || null;
+  conflicts.delete(`${code}|${date}`);
+  let f = null;
+  try {
+    const m = await ND.meta();
+    if (date >= m.from) {
+      f = await ND.fund(code);
+      const hit = f?.h.find(([d]) => d >= date);
+      if (hit) return { date: hit[0], nav: hit[1], via: 'AMFI' };
+      if (f?.h.length && !(await ND.isStale())) return null;      // AMFI hasn't published it yet: wait
+    } else f = await ND.fund(code);
+  } catch {}
+  return oldNavOn(code, date, f?.i);
+}
+const conflicts = new Set();
+/** True when the two old-history services disagree about this order's NAV, so it waits for you to type it. */
+export const navConflict = (code, date) => conflicts.has(`${code}|${date}`);
+async function oldNavOn(code, date, isin) {
+  const fromMfapi = async () => {
+    let rows = await navHistory(code);
+    if (!rows.length || rows[rows.length - 1].date < date) rows = await navHistory(code, true);
+    return rows.find(x => x.date >= date) || null;
+  };
+  const fromCaptnemo = async () => {
+    const r = await json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`, { cache: 'no-store' });
+    const list = Object.values(r).find(v => Array.isArray(v) && Array.isArray(v[0])) || [];
+    const hit = list.map(([d, n]) => ({ date: String(d).slice(0, 10), nav: Number(n) })).filter(x => x.nav > 0 && x.date >= date).sort((x, y) => x.date.localeCompare(y.date))[0];
+    return hit || null;
+  };
+  const [a, b] = await Promise.allSettled([fromMfapi(), isin ? fromCaptnemo() : Promise.resolve(null)]);
+  const x = a.value || null, y = b.value || null;
+  if (x && y && (x.date !== y.date || Math.abs(x.nav - y.nav) > 0.01)) { conflicts.add(`${code}|${date}`); return null; }
+  if (!x && !y && a.status === 'rejected') throw a.reason;
+  return x || y;
 }
 export async function quoteCrypto(ids) {
   if (!ids.length) return {};
@@ -181,7 +233,8 @@ export async function findLink(a) {
   }
   if (kind === 'mf') {
     const q = String(a.name).replace(/\s*-\s*(direct|regular)?\s*plan.*$/i, '').replace(/\b(direct|growth|option|plan|idcw)\b/gi, '').replace(/\s+/g, ' ').trim();
-    const hits = (await json(`${MFAPI}/search?q=${encodeURIComponent(q)}`)).slice(0, 25);
+    if (a.isin) try { const s = (await ND.schemes()).find(x => x.isin === a.isin || x.isin2 === a.isin); if (s) return { ticker: `AMFI:${s.code}`, currency: 'INR' }; } catch {}
+    const hits = (await mfHits(q)).slice(0, 25);
     if (!hits.length) return null;
     const wantDirect = !/regular/i.test(a.name), wantIdcw = /idcw|dividend/i.test(a.name);
     const rank = h => (/direct/i.test(h.schemeName) === wantDirect ? 0 : 2) + ((/idcw|dividend/i.test(h.schemeName)) === wantIdcw ? 0 : 1) + (/bonus|segregated/i.test(h.schemeName) ? 3 : 0);
@@ -208,11 +261,12 @@ export async function linkAll() {
 export async function refreshOne(a) {
   if (!a.ticker) { const l = await findLink(a); if (!l) throw new Error('No live price found for this holding'); S.update('Assets', a.id, l); a = S.get('Assets', a.id); }
   const src = sourceOf(a.ticker); let q;
-  if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5), a.isin);
+  if (src === 'AMFI') q = await quoteMF(a.ticker.slice(5));
   else if (src === 'CG') q = (await quoteCrypto([a.ticker.slice(3)]))[a.ticker.slice(3)];
   else { if (!S.getBackend()?.quotes) throw new Error('Share & ETF prices update when signed in with Google'); q = (await quoteStocks([a.ticker]))[a.ticker]; }
   if (q?.currency === 'GBX') q = { ...q, price: q.price / 100, currency: 'GBP' };
   if (!(q?.price > 0)) throw new Error('No price came back — try again in a moment');
+  if (src === 'AMFI') { if (isOlderBackup(a, q)) return { ...q, price: Number(a.last_price) || q.price }; markSource(a, q); }
   S.update('Assets', a.id, { last_price: q.price, price_at: q.date || C.today(), current_value: Math.round(Number(a.units) * q.price * 100) / 100 });
   return q;
 }
@@ -285,11 +339,12 @@ export function refreshAll({ force = false } = {}) {
     const apply = (a, q) => {
       if (q?.currency === 'GBX') q = { ...q, price: q.price / 100, currency: 'GBP' };   // London quotes come in pence
       if (!(q?.price > 0)) { res.failed++; return; }
+      if (sourceOf(a.ticker) === 'AMFI') { if (isOlderBackup(a, q)) return; markSource(a, q); }
       const patch = { last_price: q.price, price_at: q.date || C.today(), current_value: Math.round(Number(a.units) * q.price * 100) / 100 };
       if (q.currency && q.currency !== a.currency && /^[A-Z]{3}$/.test(q.currency)) patch.currency = q.currency;
       if (Math.abs(Number(a.last_price) - q.price) > 1e-9 || a.price_at !== patch.price_at) { S.update('Assets', a.id, patch); res.updated++; }
     };
-    await Promise.all(linked.filter(a => sourceOf(a.ticker) === 'AMFI').map(async a => { try { apply(a, await quoteMF(a.ticker.slice(5), a.isin)); } catch { res.failed++; } }));
+    await Promise.all(linked.filter(a => sourceOf(a.ticker) === 'AMFI').map(async a => { try { apply(a, await quoteMF(a.ticker.slice(5))); } catch { res.failed++; } }));
     const coins = linked.filter(a => sourceOf(a.ticker) === 'CG');
     try { const q = await quoteCrypto([...new Set(coins.map(a => a.ticker.slice(3)))]); coins.forEach(a => apply(a, q[a.ticker.slice(3)])); } catch { res.failed += coins.length; }
     const stocks = linked.filter(a => !['AMFI', 'CG'].includes(sourceOf(a.ticker)));
