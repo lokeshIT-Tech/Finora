@@ -1,0 +1,19 @@
+name: AMFI history test (temporary)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/amfi-test.yml']
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          from=$(date -u -d '-15 days' +%d-%b-%Y); to=$(date -u +%d-%b-%Y)
+          code=$(curl -sSL -m 300 -o h.txt -w '%{http_code}' "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx?frmdt=$from&todt=$to") || code="failed($?)"
+          echo "::notice title=hist::http=$code bytes=$(stat -c %s h.txt) lines=$(wc -l < h.txt) from=$from to=$to"
+          echo "::notice title=head::$(head -n 8 h.txt | tr -d '\r' | tr '\n' '|')"
+          echo "::notice title=fund::$(grep '^120620;' h.txt | tr -d '\r' | tr '\n' '|')"
+          curl -sSL -m 120 -o a.txt https://portal.amfiindia.com/spages/NAVAll.txt
+          echo "::notice title=all::$(head -n 8 a.txt | tr -d '\r' | tr '\n' '|')"
