@@ -1,0 +1,19 @@
+name: AMFI download test (temporary)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/amfi-test.yml']
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download AMFI NAV file
+        run: |
+          code=$(curl -sSL -m 120 -o nav.txt -w '%{http_code}' https://portal.amfiindia.com/spages/NAVAll.txt) || code="failed($?)"
+          echo "::notice title=amfi::http=$code bytes=$(stat -c %s nav.txt 2>/dev/null) lines=$(wc -l < nav.txt)"
+          echo "::notice title=fund::$(grep '^120620;' nav.txt | tr -d '\r')"
+          cors=$(curl -sSI -m 60 -H 'Origin: https://lokeshit-tech.github.io' https://portal.amfiindia.com/spages/NAVAll.txt | grep -i '^access-control' | tr -d '\r' | tr '\n' ' ')
+          echo "::notice title=cors::${cors:-no access-control header}"
+          grep -q '^120620;' nav.txt
