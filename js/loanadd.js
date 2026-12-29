@@ -47,11 +47,33 @@ export function ensureLiabCategory() {
 }
 
 export const liabAddTotal = txs => txs.filter(isLiabAdd).reduce((s, t) => s + C.txINR(t), 0);
-export const loanAddList = id => S.all('Transactions').filter(t => liabId(t) === id).sort((a, b) => b.date.localeCompare(a.date));
+export const loanAddList = id => S.all('Transactions').filter(t => liabId(t) === id && !isTemp(t)).sort((a, b) => b.date.localeCompare(a.date));
+
+// ── Temporary money: taken for a short while and returned; never part of the total borrowed ──
+export const isTemp = t => S.hasTempTag(t) && /(^|,)\s*(liab|loan):/.test(t.tags || '');
+export const isTempReturn = t => isTemp(t) && t.type === 'Expense';
+const tagged = (t, tag) => String(t.tags || '').split(',').map(x => x.trim()).includes(tag);
+export const tempList = id => S.all('Transactions').filter(t => isTemp(t) && (tagged(t, `liab:${id}`) || tagged(t, `loan:${id}`))).sort((a, b) => b.date.localeCompare(a.date));
+export const tempLiabId = t => (/(^|,)\s*(liab|loan):([^,\s]+)/.exec(t?.tags || '') || [])[3] || '';
+/** Temporary amount still to return on this liability (part of its outstanding amount). */
+export function tempDue(l) {
+  const net = tempList(l.id).reduce((s, t) => s + (t.type === 'Income' ? 1 : -1) * (Number(t.amount) || 0), 0);
+  return r2(Math.max(0, Math.min(net, Number(l.outstanding) || 0)));
+}
+/** Outstanding on the main loan, without the temporary money. */
+export const mainOut = l => r2(Math.max(0, (Number(l.outstanding) || 0) - tempDue(l)));
+
+/** count: whether a return shows up in reports under EMI & Loans. */
+export function addTemp(l, { kind, amount, date, acc, notes, count }) {
+  const take = kind === 'take';
+  const tx = S.add('Transactions', { date, type: take ? 'Income' : 'Expense', category: take ? LIAB_CAT : C.LOAN_CAT, description: take ? `Temporary money: ${l.name}` : `Temporary returned: ${l.name}`,
+    amount, account_id: acc || '', to_account_id: '', tags: `${take ? 'liab' : 'loan'}:${l.id},temp`, notes: notes || '', source: 'Liability', exclude_reports: take ? false : !count });
+  S.moveTemp(l, take ? amount : -amount); return tx;
+}
 
 /** One-time repair: an EMI payment recorded with "No account" used to be saved as "not in reports", so it never reached Overview or Insights. Put those back in the reports. */
 export function fixLoanPayments() {
   if (S.setting('loanpay_v91') === '1') return;
-  for (const t of S.all('Transactions')) if (t.type === 'Expense' && !t.account_id && /(^|,)\s*loan:/.test(t.tags || '') && [true, 'TRUE', 'true'].includes(t.exclude_reports)) S.update('Transactions', t.id, { exclude_reports: false });
+  for (const t of S.all('Transactions')) if (t.type === 'Expense' && !t.account_id && /(^|,)\s*loan:/.test(t.tags || '') && !isTemp(t) && [true, 'TRUE', 'true'].includes(t.exclude_reports)) S.update('Transactions', t.id, { exclude_reports: false });
   S.setSetting('loanpay_v91', '1');
 }

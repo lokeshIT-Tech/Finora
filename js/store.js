@@ -120,6 +120,20 @@ export function add(tab, obj) {
 /** EMI payments are Expense entries tagged loan:<liability id> (plus prin:<principal part>). While the liability is auto-tracked, the payment's principal is off its outstanding amount,
  *  so deleting or editing the entry in Transactions has to put it back. */
 const r2m = v => Math.round(v * 100) / 100;
+/** Temporary money on a liability (tagged temp): borrowed for a short while and given back. It moves only the amount owed, never the total borrowed,
+ *  whether or not auto-tracking is on. Returns { l, sign } : +1 for money taken, -1 for money returned. */
+export const hasTempTag = t => /(^|,)\s*temp\s*(,|$)/.test(t?.tags || '');
+function tempOf(t) {
+  if (!hasTempTag(t)) return null;
+  const m = /(^|,)\s*(liab|loan):([^,\s]+)/.exec(t.tags || ''), l = m && db.Liabilities.find(x => x.id === m[3]);
+  if (!l || (m[2] === 'liab' ? t.type !== 'Income' : t.type !== 'Expense')) return null;
+  return { l, sign: m[2] === 'liab' ? 1 : -1 };
+}
+/** Moves what is owed by delta because of a temporary entry. */
+export function moveTemp(l, delta) {
+  const left = Math.max(0, r2m((Number(l.outstanding) || 0) + delta));
+  update('Liabilities', l.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
+}
 function loanPayOf(t) {
   if (!t || t.type !== 'Expense') return null;
   const m = /(^|,)\s*loan:([^,\s]+)/.exec(t.tags || ''), l = m && db.Liabilities.find(x => x.id === m[2]);
@@ -132,7 +146,8 @@ function paidPrincipal(t, l, outNow) {   // what this payment took off the outst
 export function update(tab, id, patch) {
   const cur = get(tab, id); if (!cur) return;
   if (tab === 'Transactions' && patch && 'amount' in patch && Number(patch.amount) !== Number(cur.amount)) {
-    const l = loanPayOf(cur);
+    const tm = tempOf(cur); if (tm) moveTemp(tm.l, tm.sign * ((Number(patch.amount) || 0) - (Number(cur.amount) || 0)));
+    const l = tm ? null : loanPayOf(cur);
     if (l) { const out0 = Number(l.outstanding) || 0, back = out0 + paidPrincipal(cur, l, out0), a = Number(patch.amount) || 0, r = (Number(l.interest_rate) || 0) / 1200, p = r2m(a - Math.min(a, back * r)), left = Math.max(0, r2m(back - p));
       update('Liabilities', l.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
       patch = { ...patch, tags: String(patch.tags ?? cur.tags ?? '').replace(/(^|,)\s*prin:[\d.]+/, '') + `,prin:${p}` }; }
@@ -143,7 +158,9 @@ export function update(tab, id, patch) {
 }
 export function remove(tab, id) {
   if (tab === 'Transactions') {   // deleting a loan amount entry takes it back off that liability's outstanding amount
-    const t = db.Transactions.find(x => x.id === id), m = t && t.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '');
+    const t = db.Transactions.find(x => x.id === id), tm = tempOf(t);
+    if (tm) { moveTemp(tm.l, -tm.sign * (Number(t.amount) || 0)); enqueue({ op: 'remove', tab, key: id }); return; }
+    const m = t && t.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(t.tags || '');
     const l = m && db.Liabilities.find(x => x.id === m[2]);
     if (l) { const a = Number(t.amount) || 0, r2 = v => Math.max(0, Math.round(v * 100) / 100), patch = { outstanding: r2((Number(l.outstanding) || 0) - a) };
       if (l.principal !== '' && l.principal != null) patch.principal = r2((Number(l.principal) || 0) - a);

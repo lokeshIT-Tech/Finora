@@ -1,4 +1,5 @@
 // Add / edit an expense or income (grouped rows, category grid, calculator, repeat), a transfer, or several entries at once.
+import * as LA from '../loanadd.js';
 import * as S from '../store.js';
 import { today, categoryOf, ruleFor, activeAccounts, accountBalance } from '../calc.js';
 import * as C2 from '../calc.js';
@@ -88,6 +89,8 @@ export function openTxForm(existing = null, defaults = {}) {
   // The cash side of a buy, sell, dividend or repayment is edited through its trade, so the holding stays in step.
   const trd = existing?.id && S.all('Trades').find(x => x.tx_id === existing.id);
   if (trd) return import('./assets.js').then(m => m.editTrade(trd));
+  // Temporary money on a liability has its own small form.
+  if (existing?.id && LA.isTemp(existing) && S.get('Liabilities', LA.tempLiabId(existing))) return import('./loans.js').then(m => m.openTempForm(S.get('Liabilities', LA.tempLiabId(existing)), existing.type === 'Income' ? 'take' : 'return', existing));
   // A loan amount added to a liability is edited from its liability, so the amount owed stays in step.
   if (existing?.id && C2.isLiabAdd(existing) && S.get('Liabilities', C2.liabId(existing))) return import('./loans.js').then(m => m.openLoanAmountForm(S.get('Liabilities', C2.liabId(existing)), existing));
   const type0 = existing?.type || defaults.type || 'Expense';

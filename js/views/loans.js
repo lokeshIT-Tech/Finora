@@ -10,7 +10,7 @@ import { lucide } from '../caticons.js';
 import { LOAN_ICON } from './assets.js';
 import { exportCsv } from './accounts.js';
 import * as SCH from '../schedule.js';
-import { loanAddList, addLoanAmount, editLoanAmount } from '../loanadd.js';
+import { loanAddList, addLoanAmount, editLoanAmount, tempList, tempDue, mainOut, addTemp } from '../loanadd.js';
 
 const ui = { open: new Set(), lf: 'all', sort: 'out', years: new Set(), schedOpen: false, pp: { every: 0, amt: '', mode: 'tenure' } };
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF'];
@@ -44,6 +44,7 @@ const KIND_HELP = {
 export function openLoanForm(existing = null, preset = {}) {
   const l = existing || { type: preset.type || 'Home Loan', name: '', lender: '', currency: 'INR', outstanding: '', interest_rate: '', emi: '', start_date: loanKind(preset.type || 'Home Loan') === 'informal' || preset.type === 'Credit Card' ? '' : C.today(), principal: '', first_emi_date: '', due_date: '', account_id: '', notes: '', account_no: '', collateral: '', repayment: '', min_due: '', bill_date: '' };
   const tracked = existing && autoTrack(existing);
+  const tdue = existing ? tempDue(existing) : 0;
   // data-k: which kinds show a field; data-l-<kind>: its label for that kind
   const fld = (kinds, labels, input, extra = '') => `<label data-k="${kinds}" ${Object.entries(labels).map(([k, v]) => `data-l-${k}="${esc(v)}"`).join(' ')}><span class="fl">${esc(labels.all || Object.values(labels)[0])}</span>${input}${extra}</label>`;
   sheet(existing ? 'Edit liability' : 'Add liability', `<form id="lf" class="form">
@@ -51,7 +52,7 @@ export function openLoanForm(existing = null, preset = {}) {
     <p class="hint" id="lf-help" style="margin-top:-.25rem"></p>
     <label>Name *<input name="name" value="${esc(l.name)}" required placeholder="e.g. Home Loan - SBI"></label>
     ${fld('informal card', { informal: 'Who you borrowed from', card: 'Card / bank' }, `<input name="lender" value="${esc(l.lender)}">`)}
-    <div class="grid2"><label><span>Outstanding amount *${tracked ? ' <span class="chip-mini">Auto-tracked</span>' : ''}</span><input name="outstanding" type="number" step="any" value="${esc(l.outstanding)}" required ${tracked ? 'readonly' : ''}></label>
+    <div class="grid2"><label><span>Outstanding amount *${tracked ? ' <span class="chip-mini">Auto-tracked</span>' : ''}</span><input name="outstanding" type="number" step="any" value="${esc(tdue ? mainOut(l) : l.outstanding)}" required ${tracked ? 'readonly' : ''}></label>
       ${fld('emi gold informal card other', { emi: 'Interest rate (% a year)', gold: 'Interest rate (% a year)', informal: 'Interest (% a year, optional)', card: 'Interest rate (% a year)', other: 'Interest rate (% a year)' }, `<input name="interest_rate" type="number" step="any" value="${esc(l.interest_rate)}" placeholder="0 if none">`)}</div>
     ${tracked ? '<p class="hint" style="margin-top:-.25rem">Updated automatically from your payments. Use Record payment, or turn off auto-tracking on the loan page to edit it.</p>' : ''}
     ${fld('gold other', { gold: 'Repayment', other: 'Repayment' }, `<select name="repayment">${options([['emi', 'EMI (principal + interest every month)'], ['bullet', 'Interest only, principal at the end'], ['flexible', 'Flexible / when I can']], l.repayment || (loanKind(l) === 'gold' ? 'bullet' : 'emi'))}</select>`)}
@@ -119,6 +120,7 @@ export function openLoanForm(existing = null, preset = {}) {
       if (k === 'emi') d.repayment = 'emi'; if (k === 'informal') d.repayment = Number(d.emi) ? 'emi' : 'flexible'; if (k === 'card') d.repayment = 'flexible';
       for (const x of ['outstanding', 'interest_rate', 'emi', 'principal', 'min_due']) d[x] = d[x] === '' || d[x] == null ? '' : Number(d[x]);
       if (d.interest_rate === '') d.interest_rate = 0;
+      if (tdue && d.outstanding !== '') d.outstanding = Math.round((d.outstanding + tdue) * 100) / 100;   // the field shows the main loan only
       if (k === 'card') { d.principal = ''; d.start_date = d.start_date || ''; d.emi = d.emi || ''; }
       if (k === 'informal' && !d.principal) d.principal = d.outstanding;
       if (!d.emi && d.principal && d.due_date && d.start_date && d.repayment !== 'flexible') { const T = C.loanTerms(d); if (T) d.emi = Math.round(T.emi); }
@@ -170,7 +172,7 @@ export function openLoanAmountForm(l, tx = null) {
 }
 
 function recordPayment(l) {
-  const r = (Number(l.interest_rate) || 0) / 1200, out = Number(l.outstanding) || 0, tr = autoTrack(l);
+  const r = (Number(l.interest_rate) || 0) / 1200, out = mainOut(l), temp = tempDue(l), tr = autoTrack(l);
   sheet('Record payment', `<form id="rp" class="form">
     <label>Amount<input name="amount" type="number" step="any" value="${l.emi || ''}" required></label>
     <label>Date<input name="date" type="date" value="${C.today()}"></label>
@@ -184,13 +186,50 @@ function recordPayment(l) {
       e.preventDefault();
       const d = formData(f), a = Number(d.amount), int = Math.min(a, out * r);
       S.add('Transactions', { date: d.date, type: 'Expense', category: 'EMI & Loans', description: `EMI: ${l.name}`, amount: a, account_id: d.acc, tags: `loan:${l.id}${tr ? `,prin:${Math.round((a - int) * 100) / 100}` : ''}`, source: 'One-off', exclude_reports: false });
-      if (tr) { const left = Math.max(0, out - (a - int)); S.update('Liabilities', l.id, { outstanding: Math.round(left * 100) / 100, account_id: d.acc || l.account_id, status: left > 0 ? 'active' : 'closed' }); }
+      if (tr) { const left = Math.max(0, out - (a - int)); S.update('Liabilities', l.id, { outstanding: Math.round((left + temp) * 100) / 100, account_id: d.acc || l.account_id, status: left + temp > 0 ? 'active' : 'closed' }); }
       toast('Payment recorded'); close();
     };
   } });
 }
 
-async function paidOff(l) { if (await confirmBox('It stops counting in your net worth and moves to Closed loans.', 'Mark as paid off')) { S.update('Liabilities', l.id, { status: 'closed', outstanding: 0 }); toast('Marked as paid off'); return true; } }
+/** Temporary money: take some for a short while, or give it back. The total borrowed never changes. */
+export function openTempForm(l, kind, tx = null) {
+  const accs = C.activeAccounts(), take = kind === 'take', due = tempDue(l), old = Number(tx?.amount) || 0;
+  const defAcc = tx ? tx.account_id : (accs.find(a => a.is_default) || accs[0])?.id || '';
+  const count = tx && !take ? ![true, 'TRUE', 'true'].includes(tx.exclude_reports) : false;
+  sheet(tx ? (take ? 'Edit temporary money' : 'Edit return') : take ? 'Take temporary money' : 'Return temporary money', `<form id="tf" class="form">
+    <label>${take ? 'Amount received' : 'Amount returned'}<input name="amount" type="number" step="any" inputmode="decimal" required value="${tx ? esc(tx.amount) : take ? '' : due || ''}" placeholder="₹0"></label>
+    <label>Date<input name="date" type="date" value="${esc(tx?.date || C.today())}"></label>
+    <label>${take ? 'Where did the money go?' : 'Paid from'}<select name="acc">${options(accs.map(a => [a.id, a.name]), defAcc, { blank: take ? 'Not added to any account' : 'No account' })}</select></label>
+    <label>Note (optional)<input name="notes" value="${esc(tx?.notes || '')}"></label>
+    ${take ? '' : `<label class="switch"><span>Count in EMI &amp; Loans<span class="hint" style="display:block;margin:0">Adds this return to your spending for the month</span></span><input type="checkbox" class="toggle" name="count" ${count ? 'checked' : ''}></label>`}
+    <p class="hint" id="tf-h" style="margin:.25rem 0 0"></p>
+    <div class="row gap" style="margin-top:.75rem">${tx ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">${tx ? 'Save changes' : take ? 'Take money' : 'Return money'}</button></div></form>`,
+  { sub: l.name, onMount(el, close) {
+    const f = el.querySelector('#tf');
+    const after = a => Math.max(0, Math.round((due + (take ? 1 : -1) * (a - old)) * 100) / 100);
+    const note = () => { const a = Number(f.amount.value) || 0;
+      el.querySelector('#tf-h').textContent = `Temporary to return: ${inr(due, { full: true })}${a ? ` → ${inr(after(a), { full: true })}` : ''}. Total borrowed does not change.`; };
+    f.addEventListener('input', note); note();
+    f.onsubmit = e => {
+      e.preventDefault();
+      const d = formData(f), amount = Number(d.amount), c = !!f.count?.checked;
+      if (!(amount > 0)) return toast('Enter the amount', 'err');
+      if (!take && amount > due + old + 0.001) return toast(`Only ${inr(due + old, { full: true })} is waiting to be returned`, 'err');
+      if (take && tx && due + amount - old < -0.001) return toast(`You already returned ${inr(old - due, { full: true })} of this`, 'err');
+      if (tx) S.update('Transactions', tx.id, { amount, date: d.date || C.today(), account_id: d.acc || '', notes: d.notes || '', ...(take ? {} : { exclude_reports: !c }) });
+      else addTemp(l, { kind, amount, date: d.date || C.today(), acc: d.acc, notes: d.notes, count: c });
+      window.dispatchEvent(new Event('mm:txsaved')); toast(tx ? 'Changes saved' : take ? 'Temporary money added' : 'Return recorded'); close();
+    };
+    el.querySelector('[data-del]')?.addEventListener('click', async () => { if (await confirmBox('This undoes the entry: the amount owed and the account go back to what they were before it.')) { S.remove('Transactions', tx.id); window.dispatchEvent(new Event('mm:txsaved')); toast('Deleted'); close(); } });
+  } });
+}
+
+/** The temporary-money line on a liability: what is still to return, with Take and Return. */
+const tempBox = (id, due) => `<div class="temp-box"><div><span class="micro">Temporary to return</span><b class="${due ? 'neg' : 'muted'}">${inr(due, { full: true })}</b></div>
+  <div class="temp-btns"><button class="btn ghost small" data-ttake="${id}">${icon('plus', 'icon-svg i12')} Take</button>${due ? `<button class="btn small" data-treturn="${id}">Return</button>` : ''}</div></div>`;
+
+async function paidOff(l) { if (await confirmBox(`It stops counting in your net worth and moves to Closed loans.${tempDue(l) ? ` This includes ${inr(tempDue(l), { full: true })} of temporary money.` : ''}`, 'Mark as paid off')) { S.update('Liabilities', l.id, { status: 'closed', outstanding: 0 }); toast('Marked as paid off'); return true; } }
 async function delLoan(l) { if (await confirmBox(`Delete ${l.name}? Recorded payments stay in Transactions.`)) { S.remove('Liabilities', l.id); toast('Deleted'); return true; } }
 
 // ── List ────────────────────────────────────────────────────────────
@@ -204,7 +243,7 @@ export function renderLiabilities(el, act = null) {
   const by = { out: (a, b) => b.outstanding - a.outstanding, rate: (a, b) => b.interest_rate - a.interest_rate, emi: (a, b) => b.emi - a.emi, name: (a, b) => a.name.localeCompare(b.name) }[ui.sort];
   const rows = [...active].sort(by);
   const SORTN = { out: 'Outstanding', rate: 'Interest rate', emi: 'EMI', name: 'Name' };
-  const prog = l => { const p = Number(l.principal) || 0; return p ? Math.max(0, Math.min(1, 1 - (Number(l.outstanding) || 0) / p)) : 0; };
+  const prog = l => { const p = Number(l.principal) || 0; return p ? Math.max(0, Math.min(1, 1 - mainOut(l) / p)) : 0; };
   const actHtml = `<button class="hbtn" data-export aria-label="Export CSV">${icon('download', 'icon-svg i16')}</button><button class="hbtn primary" data-add aria-label="Add liability">${icon('plus', 'icon-svg i16')}</button>`;
   if (act) { act.innerHTML = actHtml; act.onclick = e => el.onclick(e); }
   el.innerHTML = `
@@ -214,10 +253,11 @@ export function renderLiabilities(el, act = null) {
   <section class="liab-table"><div class="liab-head"><span>Name</span><span>Outstanding ↓</span></div>
     ${rows.map(l => { const op = ui.open.has(l.id);
       return `<div class="liab-row ${op ? 'open' : ''}"><button class="liab-main" data-tog="${l.id}">${icon('chevr', 'icon-svg i14 ' + (op ? 'rot' : ''))}${loanIcon(l)}
-          <span class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(l.name)}</b>${autoTrack(l) ? '<span class="chip-mini">Tracked</span>' : ''}</span>
+          <span class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(l.name)}</b>${autoTrack(l) ? '<span class="chip-mini">Tracked</span>' : ''}${tempDue(l) ? '<span class="chip-mini">Temporary</span>' : ''}</span>
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
-        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(l.outstanding, { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
+        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], [tempDue(l) ? 'Main loan outstanding' : 'Outstanding', inr(mainOut(l), { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
             k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
+          ${loanKind(l) === 'card' ? '' : tempBox(l.id, tempDue(l))}
           <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a><button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>
             ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}<button class="btn ghost small ${loanKind(l) === 'card' ? 'wide' : ''}" data-pay="${l.id}">${lucide('wallet', 'icon-svg i12')} Add payment</button>
             <button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
@@ -227,11 +267,13 @@ export function renderLiabilities(el, act = null) {
   : `<section class="card center" style="margin-top:1rem"><p class="big-icon">🏛️</p><b>No loans, nice!</b><p class="muted">Add home, car or personal loans to see what you owe, the interest in each EMI and when you'll be debt-free.</p><button class="btn" data-add>Add liability</button></section>`}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Closed loans</p><section class="liab-table">${closed.map(l => `<div class="liab-row"><a class="liab-main" href="#/wealth/loan/${l.id}"><span style="width:14px"></span>${loanIcon(l)}<span class="grow muted" style="text-align:left">${esc(l.name)}</span><span class="small pos">Paid off</span></a></div>`).join('')}</section>` : ''}`;
   el.onclick = async e => {
-    const t = e.target.closest('[data-tog],[data-edit],[data-addloan],[data-pay],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
+    const t = e.target.closest('[data-tog],[data-ttake],[data-treturn],[data-edit],[data-addloan],[data-pay],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
     const d = t.dataset, get = id => S.get('Liabilities', id);
     if (d.tog) { ui.open.has(d.tog) ? ui.open.delete(d.tog) : ui.open.add(d.tog); return renderLiabilities(el); }
     if (d.edit) return openLoanForm(get(d.edit));
     if (d.addloan) return openLoanAmountForm(get(d.addloan));
+    if (d.ttake) return openTempForm(get(d.ttake), 'take');
+    if (d.treturn) return openTempForm(get(d.treturn), 'return');
     if (d.pay) return recordPayment(get(d.pay));
     if (d.paid) return paidOff(get(d.paid));
     if (d.del) return delLoan(get(d.del));
@@ -245,11 +287,11 @@ export function renderLiabilities(el, act = null) {
 export function renderLoanPage(root, id) {
   const l = S.get('Liabilities', id);
   if (!l) { root.innerHTML = '<a class="back-link" href="#/wealth?tab=liabilities">← Liabilities</a><section class="card center" style="margin-top:1rem"><p class="muted">This liability no longer exists.</p></section>'; return; }
-  const out = Number(l.outstanding) || 0, P = Number(l.principal) || 0, T = C.loanTerms(l);
+  const temp = tempDue(l), out = mainOut(l), P = Number(l.principal) || 0, T = C.loanTerms(l);
   const remainingM = T ? Math.max(0, T.n - T.past) : (l.due_date ? Math.max(0, (new Date(l.due_date).getFullYear() - new Date().getFullYear()) * 12 + new Date(l.due_date).getMonth() - new Date().getMonth()) : 0);
   const proj = C.amortize(out, l.interest_rate, l.emi);   // projection from today's balance and EMI (works without full terms)
   const paidPct = P ? Math.max(0, Math.min(1, 1 - out / P)) : 0;
-  const payments = S.all('Transactions').filter(t => (t.tags || '').includes(`loan:${l.id}`)).sort((a, b) => b.date.localeCompare(a.date));
+  const payments = S.all('Transactions').filter(t => (t.tags || '').includes(`loan:${l.id}`) && !S.hasTempTag(t)).sort((a, b) => b.date.localeCompare(a.date));
   const tr = autoTrack(l), closedL = l.status === 'closed';
   const mon = d => new Date(d).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
   const kind = loanKind(l), rateN = Number(l.interest_rate) || 0;
@@ -322,17 +364,19 @@ export function renderLoanPage(root, id) {
   <h1 style="margin:.25rem 0 0">${esc(l.name)}</h1><p class="page-sub">${esc(l.type)}${closedL ? ' · Closed' : ''}</p>
   <section class="card" style="margin-top:.75rem"><div class="row between start"><div><b>${esc(l.name)}</b><p class="xs muted" style="margin:0">${esc([l.type, l.lender, l.account_no].filter(Boolean).join(' · '))}</p></div>
       <div class="row" style="gap:.125rem"><button class="icon-btn" data-a="edit" aria-label="Edit">${icon('pencil')}</button><button class="icon-btn danger-ic" data-a="del" aria-label="Delete">${lucide('trash-2')}</button></div></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div>${amtLabel(kind) ? `<div><span class="micro">${amtLabel(kind)}</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>` : ''}
+    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">${temp ? 'Main loan outstanding' : 'Outstanding'}</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div>${amtLabel(kind) ? `<div><span class="micro">${amtLabel(kind)}</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>` : ''}
       <div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
       <div><span class="micro">Interest rate</span><p>${rateN ? rateN.toFixed(2) + '% a year' : 'Interest-free'}</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
+    ${kind === 'card' || (closedL && !temp) ? '' : tempBox(l.id, temp)}
     <div style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.875rem">${closedL ? '<button class="btn ghost small" data-a="open">Reopen</button>' : `<button class="btn ghost small" data-a="close">${icon('check', 'icon-svg i14')} Mark as paid off</button>`}</div></section>
   <section class="card"><div class="row between"><span class="label">Payoff progress</span><b>${P ? pct(paidPct, 1) : '-'}</b></div>
     <div class="bar" style="height:8px;margin:.625rem 0 .375rem"><span style="width:${paidPct * 100}%;background:var(--brand)" data-tip="${inr(P - out)} paid of ${inr(P)}"></span></div>
     <div class="row between xs muted"><span>${P ? inr(Math.max(0, P - out), { full: true }) + ' paid' : 'Add the principal to see progress'}</span><span>${inr(out, { full: true })} remaining</span></div>
     <div class="det-grid" style="margin-top:.875rem">${kind === 'card' ? '' : `<div><span class="micro">${kind === 'informal' ? 'Borrowed on' : 'Start'}</span><p>${fmtD(l.start_date)}</p></div>`}<div><span class="micro">${kind === 'informal' ? 'Repay by' : kind === 'card' ? 'Payment due' : 'Maturity'}</span><p>${fmtD(l.due_date || T?.end)}${!l.due_date && T ? ' <span class="xs muted">(from the EMI)</span>' : ''}</p></div>
       ${T?.next && !closedL ? `<div><span class="micro">Next EMI</span><p>${fmtD(T.next)}</p></div>` : ''}</div></section>
-  ${(() => { const bl = kind === 'card' ? [] : loanAddList(l.id), pTot = payments.reduce((x, t) => x + Number(t.amount), 0), bTot = bl.reduce((x, t) => x + Number(t.amount), 0);
-    const items = [...payments.map(t => ({ t, k: 'pay' })), ...bl.map(t => ({ t, k: 'add' }))].sort((x, y) => y.t.date.localeCompare(x.t.date) || String(y.t.created_at || '').localeCompare(String(x.t.created_at || '')));
+  ${(() => { const bl = kind === 'card' ? [] : loanAddList(l.id), pTot = payments.reduce((x, t) => x + Number(t.amount), 0), bTot = bl.reduce((x, t) => x + Number(t.amount), 0), tl = tempList(l.id);
+    const items = [...payments.map(t => ({ t, k: 'pay' })), ...bl.map(t => ({ t, k: 'add' })), ...tl.map(t => ({ t, k: 'temp' }))].sort((x, y) => y.t.date.localeCompare(x.t.date) || String(y.t.created_at || '').localeCompare(String(x.t.created_at || '')));
+    if (ui.lf === 'temp' && !tl.length) ui.lf = 'all';
     const shown = items.filter(i => ui.lf === 'all' || i.k === ui.lf);
     return `<section class="card"><div class="row between"><b>Loan transactions</b></div>
     ${closedL ? '' : `<div class="lt-actions"><button class="lt-box prim" data-a="pay">${lucide('wallet', 'icon-svg i16')}<span>Record payment</span></button>
@@ -341,8 +385,8 @@ export function renderLoanPage(root, id) {
       <button class="lt-box track ${tr ? 'on' : ''}" data-a="track" aria-pressed="${tr}"><i class="lt-dot"></i><span>Auto-tracking<small>${tr ? 'On · tap to turn off' : 'Off · tap to turn on'}</small></span></button></div>`}
     <div class="lt-sum"><div><span class="micro">Paid</span><b>${inr(pTot, { full: true })}</b><span class="xs muted">${payments.length} payment${payments.length === 1 ? '' : 's'}</span></div>
       ${kind === 'card' ? '' : `<div><span class="micro">Loan added</span><b class="pos">${inr(bTot, { full: true })}</b><span class="xs muted">${bl.length} time${bl.length === 1 ? '' : 's'}</span></div>`}</div>
-    ${kind === 'card' || !items.length ? '' : `<div class="lt-filter">${[['all', 'All'], ['pay', 'Payments'], ['add', 'Loan added']].map(([k, n]) => `<button class="${ui.lf === k ? 'on' : ''}" data-lf="${k}">${n}</button>`).join('')}</div>`}
-    ${shown.length ? `<ul class="list lt-list">${shown.map(({ t, k }) => `<li data-tx="${t.id}"><span class="lt-ic ${k}">${k === 'pay' ? lucide('wallet', 'icon-svg i14') : icon('plus', 'icon-svg i14')}</span><div class="grow"><span>${k === 'pay' ? 'Payment' : 'Loan amount added'}</span><span class="xs muted" style="display:block">${fmtD(t.date)} · ${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b class="${k === 'pay' ? 'neg' : 'pos'}">${k === 'pay' ? '−' : '+'}${inr(t.amount, { full: true })}</b></li>`).join('')}</ul>`
+    ${kind === 'card' || !items.length ? '' : `<div class="lt-filter">${[['all', 'All'], ['pay', 'Payments'], ['add', 'Loan added'], ...(tl.length ? [['temp', 'Temporary']] : [])].map(([k, n]) => `<button class="${ui.lf === k ? 'on' : ''}" data-lf="${k}">${n}</button>`).join('')}</div>`}
+    ${shown.length ? `<ul class="list lt-list">${shown.map(({ t, k }) => { const plus = k === 'add' || (k === 'temp' && t.type === 'Income'); return `<li data-tx="${t.id}"><span class="lt-ic ${plus ? 'add' : 'pay'}">${plus ? icon('plus', 'icon-svg i14') : lucide('wallet', 'icon-svg i14')}</span><div class="grow"><span>${k === 'pay' ? 'Payment' : k === 'add' ? 'Loan amount added' : plus ? 'Temporary taken' : 'Temporary returned'}</span><span class="xs muted" style="display:block">${fmtD(t.date)} · ${esc(S.get('Accounts', t.account_id)?.name || 'No account')}${t.notes ? ' · ' + esc(t.notes) : ''}</span></div><b class="${plus ? 'pos' : 'neg'}">${plus ? '+' : '−'}${inr(t.amount, { full: true })}</b></li>`; }).join('')}</ul>`
       : `<p class="xs muted" style="margin:.75rem 0 0">${items.length ? 'Nothing of this kind yet.' : 'No transactions yet. Record a payment, or add loan amount when you get more money from this lender; the amount owed, your account and Transactions all update.'}</p>`}</section>`; })()}
   ${termsHtml}
   ${l.collateral || l.notes ? `<section class="card"><div class="det-grid">${l.collateral ? `<div><span class="micro">Collateral</span><p>${esc(l.collateral)}</p></div>` : ''}${l.notes ? `<div><span class="micro">Notes</span><p>${esc(l.notes)}</p></div>` : ''}</div></section>` : ''}`;
@@ -359,6 +403,8 @@ export function renderLoanPage(root, id) {
       const csv = ['#,Date,EMI,Interest,Principal,Balance', ...T.rows.map(r => [r.k, r.date, r.emi.toFixed(2), r.interest.toFixed(2), r.principal.toFixed(2), r.balance.toFixed(2)].join(','))].join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${l.name.replace(/[^\w -]/g, '')} schedule.csv`; a.click(); return;
     }
+    if (e.target.closest('[data-ttake]')) return openTempForm(l, 'take');
+    if (e.target.closest('[data-treturn]')) return openTempForm(l, 'return');
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'edit') return openLoanForm(l);
     if (a === 'del') { if (await delLoan(l)) goBack('#/wealth?tab=liabilities'); return; }
