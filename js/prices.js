@@ -94,7 +94,14 @@ export async function searchStocks(q, market = 'all') {
   const g = gl.map(([s, n, ex, rk]) => { const r = score(s, n); if (r >= 9) return null; const [cur, geo] = exchangeInfo(ex); return { sym: s, name: n, ex, code: `${ex}:${s}`, cur, geo, sc: r - rk * 0.15 }; }).filter(Boolean);
   const seen = new Set(out.map(x => x.code));
   const pool = market === 'india' ? a : market === 'us' ? b : market === 'global' ? g : [...a, ...b, ...g];
-  out.push(...pool.filter(x => !seen.has(x.code)).sort((x, y) => x.sc - y.sc || x.name.length - y.name.length).slice(0, 15));
+  // How well it matches comes first (whole word or exact symbol, then start of a word, then anything); India before others at each level.
+  const tokens = t => t.toLowerCase().split(/[^a-z0-9&]+/).filter(Boolean), want = tokens(q);
+  const level = x => { const s = x.sym.toLowerCase(), have = tokens(x.name);
+    if (s === q || (want.length && want.every(w => have.includes(w))) || (q.length >= 3 && initials(x.name.toLowerCase()) === q)) return 0;
+    return s.startsWith(q) || (want.length && want.every(w => have.some(h => h.startsWith(w)))) ? 1 : 2; };
+  const place = x => ['NSE', 'BOM', 'BSE'].includes(x.ex) ? 0 : 1;
+  const byName = x => initials(x.name.toLowerCase()) === q ? 0 : 1;   // "sbi" is State Bank of India before the SBI ETFs
+  out.push(...pool.filter(x => !seen.has(x.code)).map(x => ({ ...x, rank: level(x) * 2 + place(x) })).sort((x, y) => x.rank - y.rank || byName(x) - byName(y) || x.sc - y.sc || x.name.length - y.name.length).slice(0, 15));
   return out;
 }
 /** Look a Google Finance code up through your sheet: { price, currency, name } or null. */
@@ -160,16 +167,19 @@ const conflicts = new Set();
 /** True when the two old-history services disagree about this order's NAV, so it waits for you to type it. */
 export const navConflict = (code, date) => conflicts.has(`${code}|${date}`);
 async function oldNavOn(code, date, isin) {
+  // The next NAV is only a few days away (weekend, holidays). Anything much later means the fund had no NAV then
+  // (not launched yet, or a gap in the data), so nothing is filled.
+  const near = hit => hit && Date.parse(hit.date) - Date.parse(date) <= 12 * 864e5 ? hit : null;
   const fromMfapi = async () => {
     let rows = await navHistory(code);
     if (!rows.length || rows[rows.length - 1].date < date) rows = await navHistory(code, true);
-    return rows.find(x => x.date >= date) || null;
+    return near(rows.find(x => x.date >= date));
   };
   const fromCaptnemo = async () => {
     const r = await json(`https://mf.captnemo.in/nav/${encodeURIComponent(isin)}`, { cache: 'no-store' });
     const list = Object.values(r).find(v => Array.isArray(v) && Array.isArray(v[0])) || [];
     const hit = list.map(([d, n]) => ({ date: String(d).slice(0, 10), nav: Number(n) })).filter(x => x.nav > 0 && x.date >= date).sort((x, y) => x.date.localeCompare(y.date))[0];
-    return hit || null;
+    return near(hit);
   };
   const [a, b] = await Promise.allSettled([fromMfapi(), isin ? fromCaptnemo() : Promise.resolve(null)]);
   const x = a.value || null, y = b.value || null;
