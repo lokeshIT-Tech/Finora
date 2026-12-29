@@ -16,6 +16,7 @@ export const isStale = async () => Date.now() - Date.parse((await meta()).update
 /** { i: ISIN, n: latest NAV, d: its date, h: [[date, nav]] for the last 15 days }, or null for an unknown code. */
 export const fund = async code => (await get(`n/${Number(code) % SHARDS}.json`))[code] || null;
 
+export const baseName = n => String(n).replace(/\s*-\s*(direct|regular)\b.*$/i, '').replace(/\s*-\s*(growth|idcw|dividend|bonus|payout|reinvest|daily|weekly|monthly|quarterly|annual)\b.*$/i, '').trim();
 /** Every scheme, for search: [{ code, name, base, isin, isin2, nav, date, old }]. */
 let parsed = null;
 export async function schemes() {
@@ -23,7 +24,7 @@ export async function schemes() {
   if (parsed?.src !== j) {
     const cut = new Date(Date.parse(m.latest) - 30 * 864e5).toISOString().slice(0, 10);
     parsed = { src: j, list: j.funds.map(([code, name, plan, option, isin, isin2, nav, date]) => ({
-      code, base: name.split(' - ')[0].trim(), name: [name, plan, option].filter(Boolean).join(' - '), isin, isin2, nav, date, old: date < cut })) };
+      code, base: baseName(name), name: [name, plan, option].filter(Boolean).join(' - '), isin, isin2, nav, date, old: date < cut })) };
   }
   return parsed.list;
 }
@@ -34,8 +35,11 @@ export async function match(q) {
   const hits = (await schemes()).filter(s => {
     if (s.old) return false;
     const have = words(`${s.name} ${/cumulative/i.test(s.name) ? 'growth' : ''}`);
-    return want.every(w => /^\d+$/.test(w) ? have.includes(w) : have.some(h => h.includes(w)));
+    const joined = have.join('');
+    return want.every(w => /^\d+$/.test(w) ? have.includes(w) : have.some(h => h.includes(w)) || (w.length > 4 && joined.includes(w)));
   });
   const starts = s => s.base.toLowerCase().startsWith(want[0]) ? 0 : 1;
-  return hits.sort((a, b) => starts(a) - starts(b) || a.base.length - b.base.length || a.base.localeCompare(b.base));
+  const together = s => { const t = ` ${words(s.base).join(' ')} `; return want.slice(1).filter((w, i) => t.includes(` ${want[i]} ${w}`)).length; };   // "nifty 50" before "nifty next 50"
+  const etf = s => /\b(etf|exchange traded)\b/i.test(s.base) ? 1 : 0;
+  return hits.sort((a, b) => starts(a) - starts(b) || etf(a) - etf(b) || together(b) - together(a) || a.base.length - b.base.length || a.base.localeCompare(b.base));
 }

@@ -75,7 +75,7 @@ export function openAssetForm(existing = null, preset = {}) {
       <p class="hint" id="af-mode-h" style="margin:.375rem 0 0"></p>
       <div id="af-one" style="margin-top:.75rem"><div class="grid2"><label id="af-amt-w">Amount invested<input name="buy_amt" type="number" step="any" inputmode="decimal" placeholder="e.g. 5000"></label>
         <label id="af-bu-w"><span id="af-bu-l">No. of shares</span><input name="buy_units" type="number" step="any" inputmode="decimal" placeholder="0"></label>
-        <label><span class="row between" style="width:100%;gap:.25rem"><span id="af-bp-l">NAV</span><span class="xs muted" id="af-bp-src"></span></span><input name="buy_px" type="number" step="any" inputmode="decimal" placeholder="Link it above first"></label></div>
+        <label><span id="af-bp-l">NAV</span><input name="buy_px" type="number" step="any" inputmode="decimal" placeholder="Link it above first"><span class="xs muted" id="af-bp-src"></span></label></div>
         <details class="tf-ch" id="af-ch-w"><summary class="small">Charges &amp; taxes: <b id="af-ch-tot">₹0.00</b> <span class="xs muted">(tap to see or change)</span></summary>
           <div id="af-ch-items" class="xs muted" style="margin:.375rem 0"></div><label class="amt-in"><span class="nowrap">Total ₹</span><input name="buy_ch" inputmode="decimal" autocomplete="off" value="0" aria-label="Charges"></label></details>
         <div class="tf-sum" id="af-sum"></div>
@@ -164,8 +164,8 @@ export function openAssetForm(existing = null, preset = {}) {
       src.textContent = 'looking up…'; f.buy_px.placeholder = 'Looking up…';
       let px = null; try { px = await SE.priceOn(fa, date); } catch { px = null; }
       if (my !== bpLook) return;
-      if (px) { f.buy_px.value = px.price; src.textContent = px.date === date ? `${isFundT() ? 'NAV' : 'close'} on ${niceDate(px.date)}` : `${niceDate(px.date)}'s`; }
-      else { f.buy_px.value = ''; src.textContent = isFundT() || SE.canPrice(fa) ? 'not out yet' : 'type it'; f.buy_px.placeholder = isFundT() || SE.canPrice(fa) ? 'Optional: fills on its own' : 'Enter the price'; }
+      if (px) { f.buy_px.value = px.price; src.textContent = px.date === date ? '' : `Next NAV used: ${niceDate(px.date)}`; }
+      else { f.buy_px.value = ''; src.textContent = PX.navConflict(fa.ticker.split(':')[1], date) ? 'Old NAV sources disagree. Type it.' : isFundT() || SE.canPrice(fa) ? 'not out yet' : 'type it'; f.buy_px.placeholder = isFundT() || SE.canPrice(fa) ? 'Optional: fills on its own' : 'Enter the price'; }
       drawBuy();
     }
     function drawBuy() {
@@ -351,9 +351,9 @@ function tradeForm(a, kind) {
       const date = f.date.value, my = ++looking; px = null; f.price.value = ''; f.price.placeholder = 'Looking up…'; $('#px-src').textContent = ''; draw();
       try { px = await SE.priceOn(a, date); } catch { px = null; }
       if (my !== looking) return; looking = 0;
-      if (px) { f.price.value = px.price; $('#px-src').textContent = px.date === date ? `${pxName === 'NAV' ? 'NAV' : 'Close'} on ${niceDate(px.date)}` : `${niceDate(date)} had none · ${niceDate(px.date)}'s`; }
+      if (px) { f.price.value = px.price; $('#px-src').textContent = px.date === date ? niceDate(px.date) : `${niceDate(date)} had none · ${niceDate(px.date)}'s`; }
       else if (!SE.canPrice(a) && Number(a.last_price)) { f.price.value = a.last_price; $('#px-src').textContent = 'last price · change it'; }
-      else { $('#px-src').textContent = fund || SE.canPrice(a) ? 'not published yet' : 'type it'; f.price.placeholder = fund || SE.canPrice(a) ? 'Optional: type it to fill now' : 'Enter the price'; }
+      else { $('#px-src').textContent = PX.navConflict(String(a.ticker).split(':')[1], date) ? 'old sources disagree' : fund || SE.canPrice(a) ? 'not published yet' : 'type it'; f.price.placeholder = fund || SE.canPrice(a) ? 'Optional: type it to fill now' : 'Enter the price'; }
       draw();
     };
     // Foreign holdings: the rate on the trade date (editable).

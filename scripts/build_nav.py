@@ -68,7 +68,7 @@ def rows(text):
 def main(out):
     now = datetime.now(timezone.utc)
     today = (now + timedelta(hours=5, minutes=30)).date()
-    start = today - timedelta(days=DAYS)
+    start = today - timedelta(days=DAYS - 1)
     latest_rows = list(rows(download(ALL)))
     history = list(rows(download(HIST.format(amfi_date(start), amfi_date(today)))))
     codes = {r['code'] for r in history}
@@ -85,6 +85,8 @@ def main(out):
             continue
         old = funds.get(r['code'])
         if not old or r['date'] >= old['date']:
+            if old:
+                r = {**r, 'plan': r['plan'] or old['plan'], 'option': r['option'] or old['option']}
             funds[r['code']] = r
     for r in latest_rows:
         if str(start) <= r['date'] <= str(today):

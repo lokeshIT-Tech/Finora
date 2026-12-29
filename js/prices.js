@@ -31,16 +31,19 @@ async function mfHits(q) {
 export async function searchMF(q) {
   if (q.trim().length < 3) return [];
   const hits = await mfHits(q.trim());
-  const parse = n => {
+  const parse = full => {
+    const n = full.replace(/dividend yield/gi, '');   // a kind of fund, not the dividend option
     const direct = /direct/i.test(n), growth = /growth|cumulative/i.test(n) && !/idcw|dividend/i.test(n);
     return { plan: direct ? 'Direct' : /regular/i.test(n) ? 'Regular' : '', option: growth ? 'Growth' : /idcw|dividend/i.test(n) ? 'IDCW' : '' };
   };
   const groups = new Map();
   for (const h of hits) {
-    const base = h.base || h.schemeName.split(' - ')[0].trim();
+    const base = h.base || ND.baseName(h.schemeName);
     const v = { code: String(h.schemeCode), name: h.schemeName, nav: h.nav, date: h.date, ...parse(h.schemeName) };
     (groups.get(base) || groups.set(base, []).get(base)).push(v);
   }
+  const bare = [...groups.values()].slice(0, 12).filter(vars => vars.length > 1).flatMap(vars => vars.filter(v => !v.plan && !v.option).slice(0, 6));
+  await Promise.all(bare.map(async v => { try { const n = (await json(`${MFAPI}/${v.code}/latest`)).meta?.scheme_name; if (n) Object.assign(v, parse(n), { name: n }); } catch {} }));
   const hasDirect = ([, vars]) => vars.some(v => v.plan === 'Direct') ? 0 : 1;   // funds you can buy directly before ETFs
   const out = [...groups.entries()].sort((a, b) => hasDirect(a) - hasDirect(b)).slice(0, 6).map(([base, vars]) => {
     vars.sort((a, b) => (b.plan === 'Direct') - (a.plan === 'Direct') || (b.option === 'Growth') - (a.option === 'Growth'));
@@ -236,8 +239,9 @@ export async function findLink(a) {
     if (a.isin) try { const s = (await ND.schemes()).find(x => x.isin === a.isin || x.isin2 === a.isin); if (s) return { ticker: `AMFI:${s.code}`, currency: 'INR' }; } catch {}
     const hits = (await mfHits(q)).slice(0, 25);
     if (!hits.length) return null;
-    const wantDirect = !/regular/i.test(a.name), wantIdcw = /idcw|dividend/i.test(a.name);
-    const rank = h => (/direct/i.test(h.schemeName) === wantDirect ? 0 : 2) + ((/idcw|dividend/i.test(h.schemeName)) === wantIdcw ? 0 : 1) + (/bonus|segregated/i.test(h.schemeName) ? 3 : 0);
+    const isIdcw = n => /idcw|dividend/i.test(n.replace(/dividend yield/gi, ''));
+    const wantDirect = !/regular/i.test(a.name), wantIdcw = isIdcw(a.name);
+    const rank = h => (/direct/i.test(h.schemeName) === wantDirect ? 0 : 2) + (isIdcw(h.schemeName) === wantIdcw ? 0 : 1) + (/bonus|segregated/i.test(h.schemeName) ? 3 : 0);
     hits.sort((x, y) => rank(x) - rank(y));
     if (a.isin) for (const h of hits.slice(0, 8)) {          // confirm with the ISIN when we have one
       try { const m = (await json(`${MFAPI}/${h.schemeCode}/latest`)).meta || {}; if ([m.isin_growth, m.isin_div_reinvestment].includes(a.isin)) return { ticker: `AMFI:${h.schemeCode}`, currency: 'INR' }; } catch {}
