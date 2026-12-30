@@ -30,8 +30,9 @@ function normalize(tab, row) {
   return out;
 }
 
+let gen = 0;   // goes up each time the profile on screen changes: a sync started before that must not land after it
 export function useBackend(b) {
-  backend = b;
+  gen++; backend = b;
   // Move a copy saved before profiles existed (one cache per app) to this profile's slot.
   if (cid() !== backend.name && !localStorage.getItem(cacheKey()) && localStorage.getItem(`mm_cache_${backend.name}`) && !cid().endsWith('_none')) {
     localStorage.setItem(cacheKey(), localStorage.getItem(`mm_cache_${backend.name}`)); localStorage.removeItem(`mm_cache_${backend.name}`);
@@ -46,9 +47,12 @@ export const getBackend = () => backend;
 
 /** Switch to another profile: its saved copy shows at once, then it syncs. Unsaved changes of the current profile are sent first. */
 export async function switchProfile(id) {
-  try { await flush(); } catch {}
-  await backend.switchProfile(id);
+  try { await flush(); while (flushing) await flushing; } catch {}
+  // The backend points at the other sheet as soon as it is asked, so the data in memory must change in the same moment.
+  // Otherwise anything saved while the sheet is still opening copies one profile's rows into the other's sheet.
+  const opened = backend.switchProfile(id);
   useBackend(backend); emit();
+  await opened;
   return refresh();
 }
 /** A snapshot of the current profile's categories, rules and settings — to start a new profile with them. */
@@ -59,14 +63,18 @@ function saveCache() { localStorage.setItem(cacheKey(), JSON.stringify(db)); }
 /** Pull everything from the sheet (pending local writes are re-applied on top). */
 export async function refresh() {
   status.state = 'syncing'; emit();
+  const mine = gen;
   try {
     await flush();
+    if (mine !== gen) return;
     const data = await backend.loadAll();
+    if (mine !== gen) return;   // the profile changed while this sheet was loading: throw the reply away
     db = Object.fromEntries(Object.keys(TABS).map(t => [t, (data[t] || []).map(r => normalize(t, r))]));
     for (const op of readQueue()) applyLocal(op);
     saveCache();
     status.state = 'synced'; status.error = null; status.lastSync = new Date();
   } catch (e) {
+    if (mine !== gen) return;
     status.state = e.auth ? 'auth' : navigator.onLine ? 'error' : 'offline'; status.error = e.message;
   }
   emit();
