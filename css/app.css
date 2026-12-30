@@ -1661,10 +1661,9 @@ body.no-fab #fab, body.no-fab .fab-main { display: none !important; }
 .temp-sum dt { font-size: .8125rem; color: var(--muted); } .temp-sum dd { margin: 0; font-size: .9375rem; font-weight: 600; color: var(--neg); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .temp-sum .tot dt { color: var(--ink); font-weight: 600; }
 .liab-chips { display: flex; flex-wrap: wrap; gap: .25rem; } .liab-chips:not(:empty) { margin-top: .1875rem; } .liab-chips .chip-mini { margin: 0; }
-/* Phones: labels always one under another, same width, and every liability row the same height, with or without them */
+/* Phones: labels always one under another, at the same width; a row is only as tall as its content */
 @media (max-width: 899.98px) {
   .liab-chips { display: grid; width: max-content; text-align: center; }
-  .liab-table .liab-main { box-sizing: border-box; min-height: 5.75rem; }
 }
 .temp-note { text-align: right; margin: .375rem .25rem 0; }
 
