@@ -129,8 +129,11 @@ function tempOf(t) {
   if (!l || (m[2] === 'liab' ? t.type !== 'Income' : t.type !== 'Expense')) return null;
   return { l, sign: m[2] === 'liab' ? 1 : -1 };
 }
+/** Temporary money taken minus returned on a liability, from its entries. */
+export const tempNet = id => db.Transactions.reduce((s, t) => { const x = tempOf(t); return x && x.l.id === id ? s + x.sign * (Number(t.amount) || 0) : s; }, 0);
 /** Moves what is owed by delta because of a temporary entry. */
-export function moveTemp(l, delta) {
+export function moveTemp(liab, delta) {
+  const l = get('Liabilities', liab.id) || liab;
   const left = Math.max(0, r2m((Number(l.outstanding) || 0) + delta));
   update('Liabilities', l.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
 }
@@ -143,12 +146,28 @@ function paidPrincipal(t, l, outNow) {   // what this payment took off the outst
   const a = Number(t.amount) || 0, pm = /(^|,)\s*prin:([\d.]+)/.exec(t.tags || ''); if (pm) return Math.min(a, Number(pm[2]));
   const r = (Number(l.interest_rate) || 0) / 1200; return Math.max(0, Math.min(a, (a - outNow * r) / (1 + r)));   // older entries: work it back from the balance
 }
+/** Copy of a transaction (Duplicate / Clone): a copy of a loan entry changes what is owed, the same as the original did.
+ *  Returns null for a temporary return bigger than what is still waiting to be returned. */
+export function addCopy(obj) {
+  const tm = tempOf(obj), a = Number(obj.amount) || 0;
+  if (tm) { if (tm.sign < 0 && a > tempNet(tm.l.id) + 0.001) return null; const row = add('Transactions', obj); moveTemp(tm.l, tm.sign * a); return row; }
+  const m = obj.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exec(obj.tags || ''), l = m && db.Liabilities.find(x => x.id === m[2]);
+  if (l) { const patch = { outstanding: r2m((Number(l.outstanding) || 0) + a), status: 'active' };
+    if (l.principal !== '' && l.principal != null) patch.principal = r2m((Number(l.principal) || 0) + a);
+    update('Liabilities', l.id, patch); return add('Transactions', obj); }
+  const pl = loanPayOf(obj);
+  if (pl) { const out0 = Number(pl.outstanding) || 0, r = (Number(pl.interest_rate) || 0) / 1200, waiting = Math.max(0, tempNet(pl.id));
+    const p = r2m(Math.max(0, a - Math.min(a, Math.max(0, out0 - waiting) * r))), left = Math.max(0, r2m(out0 - p));
+    update('Liabilities', pl.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
+    return add('Transactions', { ...obj, tags: `${String(obj.tags || '').replace(/(^|,)\s*prin:[\d.]+/, '')},prin:${p}` }); }
+  return add('Transactions', obj);
+}
 export function update(tab, id, patch) {
   const cur = get(tab, id); if (!cur) return;
   if (tab === 'Transactions' && patch && 'amount' in patch && Number(patch.amount) !== Number(cur.amount)) {
     const tm = tempOf(cur); if (tm) moveTemp(tm.l, tm.sign * ((Number(patch.amount) || 0) - (Number(cur.amount) || 0)));
     const l = tm ? null : loanPayOf(cur);
-    if (l) { const out0 = Number(l.outstanding) || 0, back = out0 + paidPrincipal(cur, l, out0), a = Number(patch.amount) || 0, r = (Number(l.interest_rate) || 0) / 1200, p = r2m(a - Math.min(a, back * r)), left = Math.max(0, r2m(back - p));
+    if (l) { const out0 = Number(l.outstanding) || 0, back = out0 + paidPrincipal(cur, l, out0), a = Number(patch.amount) || 0, r = (Number(l.interest_rate) || 0) / 1200, p = r2m(a - Math.min(a, Math.max(0, back - Math.max(0, tempNet(l.id))) * r)), left = Math.max(0, r2m(back - p));
       update('Liabilities', l.id, { outstanding: left, status: left > 0 ? 'active' : 'closed' });
       patch = { ...patch, tags: String(patch.tags ?? cur.tags ?? '').replace(/(^|,)\s*prin:[\d.]+/, '') + `,prin:${p}` }; }
   }

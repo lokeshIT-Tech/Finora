@@ -225,11 +225,10 @@ export function openTempForm(l, kind, tx = null) {
   } });
 }
 
-/** The temporary-money line on a liability: what is still to return, with Take and Return. */
-const tempBox = (id, due) => `<div class="temp-box"><div><span class="micro">Temporary to return</span><b class="${due ? 'neg' : 'muted'}">${inr(due, { full: true })}</b></div>
-  <div class="temp-btns"><button class="btn ghost small" data-ttake="${id}">${icon('plus', 'icon-svg i12')} Take</button>${due ? `<button class="btn small" data-treturn="${id}">Return</button>` : ''}</div></div>`;
+/** Shown only while temporary money is waiting to be returned: that amount, and everything owed on this liability. */
+const tempSum = (l, due) => due ? `<dl class="temp-sum"><div><dt>Temporary outstanding</dt><dd>${inr(due, { full: true })}</dd></div><div class="tot"><dt>Total outstanding</dt><dd>${inr(Number(l.outstanding) || 0, { full: true })}</dd></div></dl>` : '';
 
-async function paidOff(l) { if (await confirmBox(`It stops counting in your net worth and moves to Closed loans.${tempDue(l) ? ` This includes ${inr(tempDue(l), { full: true })} of temporary money.` : ''}`, 'Mark as paid off')) { S.update('Liabilities', l.id, { status: 'closed', outstanding: 0 }); toast('Marked as paid off'); return true; } }
+async function paidOff(l) { if (await confirmBox(`It stops counting in your net worth and moves to Closed loans.${tempDue(l) ? ` This includes ${inr(tempDue(l), { full: true })} of temporary money.` : ''}`, 'Mark as paid off')) { if (tempDue(l)) addTemp(l, { kind: 'return', amount: tempDue(l), date: C.today(), acc: '', notes: 'Marked as paid off', count: false }); S.update('Liabilities', l.id, { status: 'closed', outstanding: 0 }); toast('Marked as paid off'); return true; } }
 async function delLoan(l) { if (await confirmBox(`Delete ${l.name}? Recorded payments stay in Transactions.`)) { S.remove('Liabilities', l.id); toast('Deleted'); return true; } }
 
 // ── List ────────────────────────────────────────────────────────────
@@ -249,15 +248,16 @@ export function renderLiabilities(el, act = null) {
   el.innerHTML = `
   ${act ? '' : `<div class="row" style="justify-content:flex-end;gap:.375rem;margin-bottom:.625rem">${actHtml}</div>`}
   <div class="liab-total"><span class="label">Total liabilities</span><b class="neg">${inr(total, { full: true })}</b></div>
+  ${(x => x ? `<p class="xs muted temp-note">Includes ${inr(x, { full: true })} temporary outstanding</p>` : '')(active.reduce((s, l) => s + tempDue(l), 0))}
   ${rows.length + cards.length ? `<div class="row" style="justify-content:flex-end;margin:.625rem 0"><button class="btn ghost small" data-sort>${icon('sliders', 'icon-svg i14')} ${SORTN[ui.sort]} ↓</button></div>
   <section class="liab-table"><div class="liab-head"><span>Name</span><span>Outstanding ↓</span></div>
     ${rows.map(l => { const op = ui.open.has(l.id);
       return `<div class="liab-row ${op ? 'open' : ''}"><button class="liab-main" data-tog="${l.id}">${icon('chevr', 'icon-svg i14 ' + (op ? 'rot' : ''))}${loanIcon(l)}
           <span class="grow" style="min-width:0;text-align:left"><b class="truncate" style="display:block;font-weight:500">${esc(l.name)}</b>${autoTrack(l) ? '<span class="chip-mini">Tracked</span>' : ''}${tempDue(l) ? '<span class="chip-mini">Temporary</span>' : ''}</span>
           <span class="mini-bar"><i style="width:${prog(l) * 100}%"></i></span><b class="neg">${inr(l.outstanding, { full: true })}</b></button>
-        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], [tempDue(l) ? 'Main loan outstanding' : 'Outstanding', inr(mainOut(l), { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
+        ${op ? `<div class="liab-more"><div class="det-grid">${(k => [['Type', l.type], ['Outstanding', inr(mainOut(l), { full: true })], ...(amtLabel(k) ? [[amtLabel(k), l.principal ? inr(l.principal, { full: true }) : '-']] : []), ['Interest rate', Number(l.interest_rate) ? Number(l.interest_rate) + '%' : 'Interest-free'],
             k === 'card' ? ['Minimum due', l.min_due ? inr(l.min_due, { full: true }) : '-'] : [k === 'informal' ? 'Monthly repayment' : 'Monthly EMI', l.emi ? inr(l.emi, { full: true }) : '-'], k === 'informal' ? ['Repay by', fmtD(l.due_date)] : k === 'card' ? ['Payment due', fmtD(l.due_date)] : ['Start date', fmtD(l.start_date)]])(loanKind(l)).map(([k, v]) => `<div><span class="micro">${k}</span><p>${esc(v)}</p></div>`).join('')}</div>
-          ${loanKind(l) === 'card' ? '' : tempBox(l.id, tempDue(l))}
+          ${tempSum(l, tempDue(l))}
           <div class="liab-actions"><a class="btn small" href="#/wealth/loan/${l.id}">View details ${icon('chevr', 'icon-svg i12')}</a><button class="btn ghost small" data-edit="${l.id}">${icon('pencil', 'icon-svg i12')} Edit</button>
             ${loanKind(l) === 'card' ? '' : `<button class="btn ghost small" data-addloan="${l.id}">${icon('plus', 'icon-svg i12')} Add loan amount</button>`}<button class="btn ghost small ${loanKind(l) === 'card' ? 'wide' : ''}" data-pay="${l.id}">${lucide('wallet', 'icon-svg i12')} Add payment</button>
             <button class="btn ghost small" data-paid="${l.id}">${icon('check', 'icon-svg i12')} Paid off</button><button class="btn ghost small danger-ic" data-del="${l.id}">${lucide('trash-2', 'icon-svg i12')} Delete</button></div></div>` : ''}</div>`; }).join('')}
@@ -267,13 +267,11 @@ export function renderLiabilities(el, act = null) {
   : `<section class="card center" style="margin-top:1rem"><p class="big-icon">🏛️</p><b>No loans, nice!</b><p class="muted">Add home, car or personal loans to see what you owe, the interest in each EMI and when you'll be debt-free.</p><button class="btn" data-add>Add liability</button></section>`}
   ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Closed loans</p><section class="liab-table">${closed.map(l => `<div class="liab-row"><a class="liab-main" href="#/wealth/loan/${l.id}"><span style="width:14px"></span>${loanIcon(l)}<span class="grow muted" style="text-align:left">${esc(l.name)}</span><span class="small pos">Paid off</span></a></div>`).join('')}</section>` : ''}`;
   el.onclick = async e => {
-    const t = e.target.closest('[data-tog],[data-ttake],[data-treturn],[data-edit],[data-addloan],[data-pay],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
+    const t = e.target.closest('[data-tog],[data-edit],[data-addloan],[data-pay],[data-paid],[data-del],[data-add],[data-sort],[data-export]'); if (!t) return;
     const d = t.dataset, get = id => S.get('Liabilities', id);
     if (d.tog) { ui.open.has(d.tog) ? ui.open.delete(d.tog) : ui.open.add(d.tog); return renderLiabilities(el); }
     if (d.edit) return openLoanForm(get(d.edit));
     if (d.addloan) return openLoanAmountForm(get(d.addloan));
-    if (d.ttake) return openTempForm(get(d.ttake), 'take');
-    if (d.treturn) return openTempForm(get(d.treturn), 'return');
     if (d.pay) return recordPayment(get(d.pay));
     if (d.paid) return paidOff(get(d.paid));
     if (d.del) return delLoan(get(d.del));
@@ -364,10 +362,10 @@ export function renderLoanPage(root, id) {
   <h1 style="margin:.25rem 0 0">${esc(l.name)}</h1><p class="page-sub">${esc(l.type)}${closedL ? ' · Closed' : ''}</p>
   <section class="card" style="margin-top:.75rem"><div class="row between start"><div><b>${esc(l.name)}</b><p class="xs muted" style="margin:0">${esc([l.type, l.lender, l.account_no].filter(Boolean).join(' · '))}</p></div>
       <div class="row" style="gap:.125rem"><button class="icon-btn" data-a="edit" aria-label="Edit">${icon('pencil')}</button><button class="icon-btn danger-ic" data-a="del" aria-label="Delete">${lucide('trash-2')}</button></div></div>
-    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">${temp ? 'Main loan outstanding' : 'Outstanding'}</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div>${amtLabel(kind) ? `<div><span class="micro">${amtLabel(kind)}</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>` : ''}
+    <div class="det-grid" style="margin-top:.875rem"><div><span class="micro">Outstanding</span><p class="neg" style="font-size:1.125rem">${inr(out, { full: true })}</p></div>${amtLabel(kind) ? `<div><span class="micro">${amtLabel(kind)}</span><p style="font-size:1.125rem">${P ? inr(P, { full: true }) : '-'}</p></div>` : ''}
       <div><span class="micro">${payLabel}</span><p style="font-size:1.125rem">${payV ? inr(payV, { full: true }) : '-'}</p></div>
       <div><span class="micro">Interest rate</span><p>${rateN ? rateN.toFixed(2) + '% a year' : 'Interest-free'}</p></div><div><span class="micro">Remaining</span><p>${remainingM ? ym(remainingM) : '-'}</p></div></div>
-    ${kind === 'card' || (closedL && !temp) ? '' : tempBox(l.id, temp)}
+    ${tempSum(l, temp)}
     <div style="border-top:1px solid var(--line);margin-top:.875rem;padding-top:.875rem">${closedL ? '<button class="btn ghost small" data-a="open">Reopen</button>' : `<button class="btn ghost small" data-a="close">${icon('check', 'icon-svg i14')} Mark as paid off</button>`}</div></section>
   <section class="card"><div class="row between"><span class="label">Payoff progress</span><b>${P ? pct(paidPct, 1) : '-'}</b></div>
     <div class="bar" style="height:8px;margin:.625rem 0 .375rem"><span style="width:${paidPct * 100}%;background:var(--brand)" data-tip="${inr(P - out)} paid of ${inr(P)}"></span></div>
@@ -380,7 +378,9 @@ export function renderLoanPage(root, id) {
     const shown = items.filter(i => ui.lf === 'all' || i.k === ui.lf);
     return `<section class="card"><div class="row between"><b>Loan transactions</b></div>
     ${closedL ? '' : `<div class="lt-actions"><button class="lt-box prim" data-a="pay">${lucide('wallet', 'icon-svg i16')}<span>Record payment</span></button>
-      ${kind === 'card' ? '' : `<button class="lt-box" data-a="addloan">${icon('plus', 'icon-svg i16')}<span>Add loan amount</span></button>`}
+      ${kind === 'card' ? '' : `<button class="lt-box" data-a="addloan">${icon('plus', 'icon-svg i16')}<span>Add loan amount</span></button>
+      <button class="lt-box ${temp ? '' : 'wide'}" data-a="ttake">${lucide('refresh-cw', 'icon-svg i16')}<span>Take temporary</span></button>
+      ${temp ? `<button class="lt-box" data-a="treturn">${lucide('wallet', 'icon-svg i16')}<span>Return temporary</span></button>` : ''}`}
       <button class="lt-box" data-a="rec">${lucide('calendar', 'icon-svg i16')}<span>Schedule recurring</span></button>
       <button class="lt-box track ${tr ? 'on' : ''}" data-a="track" aria-pressed="${tr}"><i class="lt-dot"></i><span>Auto-tracking<small>${tr ? 'On · tap to turn off' : 'Off · tap to turn on'}</small></span></button></div>`}
     <div class="lt-sum"><div><span class="micro">Paid</span><b>${inr(pTot, { full: true })}</b><span class="xs muted">${payments.length} payment${payments.length === 1 ? '' : 's'}</span></div>
@@ -403,8 +403,6 @@ export function renderLoanPage(root, id) {
       const csv = ['#,Date,EMI,Interest,Principal,Balance', ...T.rows.map(r => [r.k, r.date, r.emi.toFixed(2), r.interest.toFixed(2), r.principal.toFixed(2), r.balance.toFixed(2)].join(','))].join('\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `${l.name.replace(/[^\w -]/g, '')} schedule.csv`; a.click(); return;
     }
-    if (e.target.closest('[data-ttake]')) return openTempForm(l, 'take');
-    if (e.target.closest('[data-treturn]')) return openTempForm(l, 'return');
     const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
     if (a === 'edit') return openLoanForm(l);
     if (a === 'del') { if (await delLoan(l)) goBack('#/wealth?tab=liabilities'); return; }
@@ -412,6 +410,8 @@ export function renderLoanPage(root, id) {
     if (a === 'open') { S.update('Liabilities', l.id, { status: 'active' }); return; }
     if (a === 'pay') return recordPayment(l);
     if (a === 'addloan') return openLoanAmountForm(l);
+    if (a === 'ttake') return openTempForm(l, 'take');
+    if (a === 'treturn') return openTempForm(l, 'return');
     if (a === 'track') { S.update('Liabilities', l.id, { auto_track: !tr }); toast(tr ? 'Auto-tracking off: edit the outstanding amount yourself' : 'Auto-tracking on'); return; }
     if (a === 'rec') { const m = await import('./money.js'); const T = C.loanTerms(l); return m.openRecurringForm(null, { type: 'Expense', category: 'EMI & Loans', amount: l.emi || (T ? Math.round(T.emi) : ''), description: `EMI: ${l.name}`, account_id: l.account_id || '', date: T?.next || C.today() }); }
   };

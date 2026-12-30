@@ -272,7 +272,7 @@ function detail(root, id) {
     if (e.target.closest('[data-export]')) return exportCsv(`finora-${a.name}`, txs);
     if (e.target.closest('[data-import]')) { nav('#/more/import?tab=tx&acc=' + id); return; }
     const tm = e.target.closest('[data-txm]'); if (tm) { const tx0 = S.get('Transactions', tm.dataset.txm);
-      return menu(tm, [{ label: 'Edit', icon: icon('pencil'), onClick: () => openTxForm(tx0) }, { label: 'Duplicate', icon: lucide('copy'), onClick: () => { const { id: _i, created_at, updated_at, ...rest } = tx0; S.add('Transactions', { ...rest, date: C.today() }); toast('Duplicated'); } },
+      return menu(tm, [{ label: 'Edit', icon: icon('pencil'), onClick: () => openTxForm(tx0) }, { label: 'Duplicate', icon: lucide('copy'), onClick: () => { const { id: _i, created_at, updated_at, ...rest } = tx0; toast(S.addCopy({ ...rest, date: C.today() }) ? 'Duplicated' : 'Not copied: it is more than the temporary money waiting to be returned'); } },
         { label: 'Delete', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox('Delete this entry?')) S.remove('Transactions', tx0.id); } }]); }
     const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) openTxForm(S.get('Transactions', tx));
   };

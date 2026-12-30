@@ -6,7 +6,7 @@ const isChev = s => s.matches?.('svg') && PATHS.some(p => s.innerHTML.includes(p
 const angle = el => { const m = getComputedStyle(el).transform; if (!m || m === 'none') return 0; const [a, b] = m.slice(m.indexOf('(') + 1, -1).split(',').map(Number); return Math.round(Math.atan2(b, a) * 180 / Math.PI); };
 
 document.addEventListener('click', e => {
-  const btn = e.target.closest?.('button, summary, [role="button"]'); if (!btn) return;
+  const btn = e.target.closest?.('button, summary, [role="button"], [data-tva]'); if (!btn) return;
   const old = [...btn.querySelectorAll('svg')].find(isChev); if (!old) return;
   const attrs = [...btn.attributes].filter(a => a.name.startsWith('data-')); if (!attrs.length) return;
   const sel = btn.tagName.toLowerCase() + attrs.map(a => `[${a.name}="${a.value.replace(/["\\]/g, '\\$&')}"]`).join('');

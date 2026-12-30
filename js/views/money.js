@@ -288,7 +288,7 @@ function bulkMenu(btn, root) {
     { label: 'Description', icon: icon('pencil'), onClick: () => sheet('Set description', `<form class="form" id="bd"><label>Description<input name="d" required></label><button class="btn full">Apply to ${rows.length}</button></form>`,
       { onMount(el, close) { el.querySelector('#bd').onsubmit = e => { e.preventDefault(); rows.forEach(r => S.update('Transactions', r.id, { description: e.target.d.value })); close(); done('Description updated'); }; } }) },
     { label: rows.every(r => r.exclude_reports) ? 'Include in reports' : 'Leave out of reports', icon: icon('eyeoff'), onClick: () => { const v = !rows.every(r => r.exclude_reports); rows.forEach(r => S.update('Transactions', r.id, { exclude_reports: v })); done(v ? 'Left out of reports' : 'Included in reports'); } },
-    { label: 'Clone', icon: icon('repeat'), onClick: () => { rows.forEach(r => { const { id, created_at, updated_at, ...rest } = r; S.add('Transactions', { ...rest, recurring_id: '', source: 'One-off' }); }); done(`${rows.length} cloned`); } },
+    { label: 'Clone', icon: icon('repeat'), onClick: () => { let n = 0; rows.forEach(r => { const { id, created_at, updated_at, ...rest } = r; if (S.addCopy({ ...rest, recurring_id: '', source: rest.source === 'Liability' ? 'Liability' : 'One-off' })) n++; }); done(n === rows.length ? `${n} cloned` : `${n} cloned · ${rows.length - n} skipped: more than the temporary money waiting`); } },
   ]);
 }
 
