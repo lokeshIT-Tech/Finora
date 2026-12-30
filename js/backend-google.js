@@ -125,9 +125,7 @@ export async function listProfiles() {
 }
 export async function switchProfile(id) { sheetId = id; localStorage.setItem(SHEET_KEY, id); tabIds = {}; headers = {}; try { await ensureSchema(); } catch (e) { if (!e.auth) throw e; } }
 export async function createProfile(meta, { copyFrom } = {}) {
-  const prev = sheetId;
   const id = await createSheet(`Finora – ${meta.name}`, { profile_role: 'extra', profile_name: meta.name, profile_emoji: meta.emoji || '👥', profile_color: meta.color || '#2563eb' }, copyFrom);
-  sheetId = prev; headers = {}; tabIds = {}; if (prev) await ensureSchema().catch(() => {});
   await listProfiles().catch(() => {});
   return id;
 }
@@ -160,31 +158,32 @@ async function createSheet(title = SHEET_TITLE, extraProps = {}, copyFrom = null
     method: 'PATCH',
     body: JSON.stringify({ appProperties: { [SHEET_TAG.key]: SHEET_TAG.value, ...extraProps }, description: 'Data for the Finora app. Edit with care: the first row of each tab must stay as it is.' }),
   });
-  sheetId = ss.spreadsheetId;
-  headers = Object.fromEntries(Object.entries(TABS).map(([t, c]) => [t, [...c]]));
+  const id = ss.spreadsheetId;   // the app keeps pointing at the open profile: saves made meanwhile belong to that one
+  const rowOf = (tab, obj) => toRow(tab, obj, TABS[tab]);
   // Seed categories and settings
   const cats = copyFrom?.Categories?.length ? copyFrom.Categories : DEFAULT_CATEGORIES;
-  await appendRows('Categories', cats.map(c => toRow('Categories', c)));
+  await appendRows('Categories', cats.map(c => rowOf('Categories', c)), id);
   const sets = copyFrom?.Settings?.length ? copyFrom.Settings.filter(x => !PERSONAL_SETTING.test(x.key)).map(x => [x.key, x.value, x.description || ''])
     : Object.entries({ ...DEFAULT_SETTINGS, schema_version: String(SCHEMA_VERSION) }).map(([key, value]) => [key, value, '']);
-  await appendRows('Settings', sets);
-  if (copyFrom?.Rules?.length) await appendRows('Rules', copyFrom.Rules.map(r => toRow('Rules', r)));
-  return sheetId;
+  await appendRows('Settings', sets, id);
+  if (copyFrom?.Rules?.length) await appendRows('Rules', copyFrom.Rules.map(r => rowOf('Rules', r)), id);
+  return id;
 }
 
 /** Make sure every tab and column the app needs exists (lets old sheets upgrade to new app versions). */
-async function ensureSchema() {
-  const meta = await api(`${SHEETS}/${sheetId}?fields=sheets.properties(sheetId,title)`);
-  tabIds = Object.fromEntries(meta.sheets.map(s => [s.properties.title, s.properties.sheetId]));
-  const missing = Object.keys(TABS).filter(t => !(t in tabIds));
+async function ensureSchema(id = sheetId) {
+  const ids = {}, heads = {};   // built apart, so a profile switch halfway can't mix two sheets
+  const meta = await api(`${SHEETS}/${id}?fields=sheets.properties(sheetId,title)`);
+  for (const s of meta.sheets) ids[s.properties.title] = s.properties.sheetId;
+  const missing = Object.keys(TABS).filter(t => !(t in ids));
   if (missing.length) {
-    const r = await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({
+    const r = await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({
       requests: missing.map(title => ({ addSheet: { properties: { title, gridProperties: { frozenRowCount: 1, columnCount: Math.max(26, TABS[title].length) } } } })) }) });
-    r.replies.forEach((rep, i) => { tabIds[missing[i]] = rep.addSheet.properties.sheetId; });
+    r.replies.forEach((rep, i) => { ids[missing[i]] = rep.addSheet.properties.sheetId; });
   }
   const tabs = Object.keys(TABS);
   const qs = tabs.map(t => `ranges=${encodeURIComponent(t + '!1:1')}`).join('&');
-  const hr = await api(`${SHEETS}/${sheetId}/values:batchGet?${qs}`);
+  const hr = await api(`${SHEETS}/${id}/values:batchGet?${qs}`);
   for (const [i, vr] of hr.valueRanges.entries()) {
     const t = tabs[i];
     const have = (vr.values?.[0] || []).map(String);
@@ -192,12 +191,14 @@ async function ensureSchema() {
     if (add.length) {
       const full = [...have, ...add];
       const width = full.length;
-      if (width > 26) await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{
-        updateSheetProperties: { properties: { sheetId: tabIds[t], gridProperties: { columnCount: width } }, fields: 'gridProperties.columnCount' } }] }) });
-      await writeRange(`${t}!A1:${colLetter(width)}1`, [full]);
-      headers[t] = full;
-    } else headers[t] = have;
+      if (width > 26) await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{
+        updateSheetProperties: { properties: { sheetId: ids[t], gridProperties: { columnCount: width } }, fields: 'gridProperties.columnCount' } }] }) });
+      await writeRange(`${t}!A1:${colLetter(width)}1`, [full], id);
+      heads[t] = full;
+    } else heads[t] = have;
   }
+  if (id === sheetId) { tabIds = ids; headers = heads; }
+  return { ids, heads };
 }
 
 export async function connect() {
@@ -232,46 +233,47 @@ export async function loadAll() {
 
 // ── Writing ─────────────────────────────────────────────────────────
 const colLetter = n => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
-const toRow = (tab, obj) => (headers[tab]?.length ? headers[tab] : TABS[tab]).map(c => {
+const toRow = (tab, obj, cols = headers[tab]?.length ? headers[tab] : TABS[tab]) => cols.map(c => {
   const v = obj[c];
   if (v === undefined || v === null) return '';
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   return v;
 });
 
-async function writeRange(range, values) {
-  return api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values }) });
+async function writeRange(range, values, id = sheetId) {
+  return api(`${SHEETS}/${id}/values/${encodeURIComponent(range)}?valueInputOption=RAW`, { method: 'PUT', body: JSON.stringify({ values }) });
 }
-async function appendRows(tab, rows) {
-  return api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(tab + '!A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+async function appendRows(tab, rows, id = sheetId) {
+  return api(`${SHEETS}/${id}/values/${encodeURIComponent(tab + '!A1')}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
     { method: 'POST', body: JSON.stringify({ values: rows }) });
 }
 /** Row number (1-based, incl. header) of the row whose first column = key. Read fresh so manual edits to the sheet can't misplace a write. */
-async function findRow(tab, key) {
-  const r = await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(tab + '!A:A')}?valueRenderOption=UNFORMATTED_VALUE`);
+async function findRow(tab, key, id) {
+  const r = await api(`${SHEETS}/${id}/values/${encodeURIComponent(tab + '!A:A')}?valueRenderOption=UNFORMATTED_VALUE`);
   const idx = (r.values || []).findIndex(v => String(v[0]) === String(key));
   return idx < 1 ? -1 : idx + 1;
 }
 
+// Each write takes the open sheet's id once, at its start, and stays on that sheet until it is done.
 /** Before any write: know the sheet's real column order and make sure the tab exists (the app may have started offline). */
-async function ready(tab) { if (!headers[tab]?.length || !(tab in tabIds)) await ensureSchema(); }
-export async function insert(tab, obj) { await ready(tab); await appendRows(tab, [toRow(tab, obj)]); }
-export async function insertMany(tab, objs) { await ready(tab); await appendRows(tab, objs.map(o => toRow(tab, o))); }
+async function ready(tab, id) { return id === sheetId && headers[tab]?.length && tab in tabIds ? { ids: tabIds, heads: headers } : ensureSchema(id); }
+export async function insert(tab, obj) { return insertMany(tab, [obj]); }
+export async function insertMany(tab, objs, id = sheetId) { const { heads } = await ready(tab, id); await appendRows(tab, objs.map(o => toRow(tab, o, heads[tab])), id); }
 
 export async function update(tab, key, obj) {
-  await ready(tab);
-  const row = await findRow(tab, key);
-  if (row < 0) return insert(tab, obj);
-  await writeRange(`${tab}!A${row}:${colLetter(toRow(tab, obj).length)}${row}`, [toRow(tab, obj)]);
+  const id = sheetId, { heads } = await ready(tab, id);
+  const row = await findRow(tab, key, id);
+  if (row < 0) return insertMany(tab, [obj], id);
+  const values = toRow(tab, obj, heads[tab]);
+  await writeRange(`${tab}!A${row}:${colLetter(values.length)}${row}`, [values], id);
 }
 
 export async function remove(tab, key) {
-  await ready(tab);
-  const row = await findRow(tab, key);
+  const id = sheetId, { ids } = await ready(tab, id);
+  const row = await findRow(tab, key, id);
   if (row < 0) return;
-  if (!(tab in tabIds)) await ensureSchema();
-  await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({
-    requests: [{ deleteDimension: { range: { sheetId: tabIds[tab], dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] }) });
+  await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({
+    requests: [{ deleteDimension: { range: { sheetId: ids[tab], dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }] }) });
 }
 
 /** Download the whole sheet as an Excel file (every tab). */
@@ -286,32 +288,33 @@ export async function exportXlsx() {
 
 // ── Live stock prices through Google Finance in a "Prices" tab of the user's sheet ──
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function ensurePricesTab() {
-  if (!('Prices' in tabIds)) await ensureSchema().catch(() => {});
-  if ('Prices' in tabIds) return;
-  const r = await api(`${SHEETS}/${sheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'Prices', gridProperties: { frozenRowCount: 1, columnCount: 5 } } } }] }) });
-  tabIds.Prices = r.replies[0].addSheet.properties.sheetId;
+async function ensurePricesTab(id) {
+  let ids = tabIds;
+  if (id !== sheetId || !('Prices' in ids)) ids = (await ensureSchema(id).catch(() => null))?.ids || {};
+  if ('Prices' in ids) return;
+  const r = await api(`${SHEETS}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ addSheet: { properties: { title: 'Prices', gridProperties: { frozenRowCount: 1, columnCount: 5 } } } }] }) });
+  ids.Prices = r.replies[0].addSheet.properties.sheetId;
 }
 /** codes like "NSE:RELIANCE", "NASDAQ:AAPL" → { code: { price, currency, name } } */
 let quoteQueue = Promise.resolve();
 export function quotes(codes) {   // one at a time: every call rewrites the same Prices tab
-  const run = quoteQueue.then(() => quotesNow(codes)); quoteQueue = run.catch(() => {}); return run;
+  const id = sheetId, run = quoteQueue.then(() => quotesNow(codes, id)); quoteQueue = run.catch(() => {}); return run;
 }
 /** Daily closing prices for one listed code from `from` (YYYY-MM-DD) for ~10 days: [{ date, close }] oldest first.
  *  Uses GOOGLEFINANCE(…,"close",…) in a spare corner of the Prices tab, so any exchange Google Finance covers works. */
 export function closes(code, from) {
-  const run = quoteQueue.then(() => closesNow(code, from)); quoteQueue = run.catch(() => {}); return run;
+  const id = sheetId, run = quoteQueue.then(() => closesNow(code, from, id)); quoteQueue = run.catch(() => {}); return run;
 }
-async function closesNow(code, from) {
+async function closesNow(code, from, id) {
   if (!/^[A-Z.]+:[^"\\]+$/i.test(code)) return [];
-  await ensurePricesTab();
+  await ensurePricesTab(id);
   const [y, m, d] = from.split('-').map(Number);
-  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1:G20')}:clear`, { method: 'POST', body: '{}' });
-  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1')}?valueInputOption=USER_ENTERED`, { method: 'PUT',
+  await api(`${SHEETS}/${id}/values/${encodeURIComponent('Prices!F1:G20')}:clear`, { method: 'POST', body: '{}' });
+  await api(`${SHEETS}/${id}/values/${encodeURIComponent('Prices!F1')}?valueInputOption=USER_ENTERED`, { method: 'PUT',
     body: JSON.stringify({ values: [[`=IFERROR(GOOGLEFINANCE("${code}","close",DATE(${y},${m},${d}),DATE(${y},${m},${d})+12,"DAILY"),"")`]] }) });
   for (let i = 0; i < 6; i++) {
     await sleep(i ? 1500 : 800);
-    const r = await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!F1:G20')}?valueRenderOption=UNFORMATTED_VALUE`);
+    const r = await api(`${SHEETS}/${id}/values/${encodeURIComponent('Prices!F1:G20')}?valueRenderOption=UNFORMATTED_VALUE`);
     const rows = r.values || [];
     if (rows.some(v => /loading/i.test(String(v[0] ?? '')))) continue;
     return rows.filter(v => typeof v[0] === 'number' && Number(v[1]) > 0)
@@ -319,18 +322,18 @@ async function closesNow(code, from) {
   }
   return [];
 }
-async function quotesNow(codes) {
+async function quotesNow(codes, id) {
   codes = [...new Set(codes)].filter(c => /^[A-Z.]+:[^"\\]+$/i.test(c)).slice(0, 300);
   if (!codes.length) return {};
-  await ensurePricesTab();
+  await ensurePricesTab(id);
   const n = codes.length + 1;
-  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent('Prices!A2:D1000')}:clear`, { method: 'POST', body: '{}' });
+  await api(`${SHEETS}/${id}/values/${encodeURIComponent('Prices!A2:D1000')}:clear`, { method: 'POST', body: '{}' });
   const f = (c, attr) => `=IFERROR(GOOGLEFINANCE("${c}","${attr}"),"")`;
-  await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(`Prices!A1:D${n}`)}?valueInputOption=USER_ENTERED`, { method: 'PUT',
+  await api(`${SHEETS}/${id}/values/${encodeURIComponent(`Prices!A1:D${n}`)}?valueInputOption=USER_ENTERED`, { method: 'PUT',
     body: JSON.stringify({ values: [['code', 'price', 'currency', 'name'], ...codes.map(c => [c, f(c, 'price'), f(c, 'currency'), f(c, 'name')])] }) });
   for (let i = 0; i < 6; i++) {
     await sleep(i ? 1500 : 700);
-    const r = await api(`${SHEETS}/${sheetId}/values/${encodeURIComponent(`Prices!A2:D${n}`)}?valueRenderOption=UNFORMATTED_VALUE`);
+    const r = await api(`${SHEETS}/${id}/values/${encodeURIComponent(`Prices!A2:D${n}`)}?valueRenderOption=UNFORMATTED_VALUE`);
     const rows = r.values || [];
     if (rows.length >= codes.length && rows.every(v => !/loading/i.test(String(v[1] ?? '')))) {
       return Object.fromEntries(rows.map(v => [v[0], { price: Number(v[1]) || 0, currency: String(v[2] || ''), name: String(v[3] || '') }]));
