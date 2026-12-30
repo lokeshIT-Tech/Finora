@@ -142,7 +142,7 @@ function transactions(root) {
   const txs = filteredTx();
   const [from, to] = txRange();
   // In / Out / Invested / Liability follow every filter (account, period, category, amount, search); the Expense / Income tabs only choose which rows are listed.
-  const tot = C.totals(filteredTx(true));
+  const tot = C.totals(filteredTx(true).filter(t => !t.exclude_reports));   // left-out entries stay listed but are not added up, as in Insights and Budget
   const accName = id => S.get('Accounts', id)?.name || '';
   const accEmoji = id => { const a = S.get('Accounts', id); return a ? accGlyph(a, ACC_EMOJI[a.type]) : ''; };
   for (const id of [...tstate.sel]) if (!txs.some(t => t.id === id)) tstate.sel.delete(id);

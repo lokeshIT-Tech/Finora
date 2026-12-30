@@ -144,7 +144,7 @@ export function openLoanForm(existing = null, preset = {}) {
 }
 
 /** Add loan amount to a liability (or edit / delete one of those entries). The amount goes to an account and to the amount owed; interest and everything else is worked out on the whole amount. */
-export function openLoanAmountForm(l, tx = null) {
+export function openLoanAmountForm(l, tx = null, { fromTx = false } = {}) {
   const accs = C.activeAccounts();
   const defAcc = tx ? tx.account_id : (accs.find(a => a.is_default) || accs[0])?.id || '';
   sheet(tx ? 'Edit loan amount' : 'Add loan amount', `<form id="bf" class="form">
@@ -152,6 +152,7 @@ export function openLoanAmountForm(l, tx = null) {
     <label>Date<input name="date" type="date" value="${esc(tx?.date || C.today())}"></label>
     <label>Where did the money go?<select name="acc">${options(accs.map(a => [a.id, a.name]), defAcc, { blank: 'Not added to any account' })}</select></label>
     <label>Note (optional)<input name="notes" value="${esc(tx?.notes || '')}" placeholder="e.g. Year 2 fees"></label>
+    ${tx && fromTx ? outRow(tx) : ''}
     <p class="hint" id="bf-h" style="margin:.25rem 0 0"></p>
     <div class="row gap" style="margin-top:.75rem">${tx ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">${tx ? 'Save changes' : 'Add amount'}</button></div></form>`,
   { sub: l.name, onMount(el, close) {
@@ -163,7 +164,7 @@ export function openLoanAmountForm(l, tx = null) {
       e.preventDefault();
       const d = formData(f), amount = Number(d.amount);
       if (!(amount > 0)) return toast('Enter the amount you received', 'err');
-      if (tx) editLoanAmount(tx, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
+      if (tx) editLoanAmount(tx, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes, ...(f.out ? { exclude_reports: f.out.checked } : {}) });
       else addLoanAmount(l, { amount, date: d.date || C.today(), acc: d.acc, notes: d.notes });
       window.dispatchEvent(new Event('mm:txsaved')); toast(tx ? 'Changes saved' : `${inr(amount)} added to ${l.name}`); close();
     };
@@ -193,32 +194,37 @@ function recordPayment(l) {
 }
 
 /** Temporary money: take some for a short while, or give it back. The total borrowed never changes. */
-export function openTempForm(l, kind, tx = null) {
+const isOut = v => [true, 'TRUE', 'true'].includes(v);
+/** The same switch every transaction has; shown when a loan entry is edited from Transactions, not from its loan. */
+const outRow = tx => `<label class="switch"><span>Leave out of reports</span><input type="checkbox" class="toggle" name="out" ${isOut(tx.exclude_reports) ? 'checked' : ''}></label>`;
+
+export function openTempForm(l, kind, tx = null, { fromTx = false } = {}) {
   const accs = C.activeAccounts(), take = kind === 'take', due = tempDue(l), old = Number(tx?.amount) || 0;
   const defAcc = tx ? tx.account_id : (accs.find(a => a.is_default) || accs[0])?.id || '';
-  const count = tx && !take ? ![true, 'TRUE', 'true'].includes(tx.exclude_reports) : false;
+  const skip = !!tx && !take && isOut(tx.exclude_reports);   // a return counts unless switched off
+  const showOut = !!tx && fromTx;
   sheet(tx ? (take ? 'Edit temporary money' : 'Edit return') : take ? 'Take temporary money' : 'Return temporary money', `<form id="tf" class="form">
     <label>${take ? 'Amount received' : 'Amount returned'}<input name="amount" type="number" step="any" inputmode="decimal" required value="${tx ? esc(tx.amount) : take ? '' : due || ''}" placeholder="₹0"></label>
     <label>Date<input name="date" type="date" value="${esc(tx?.date || C.today())}"></label>
     <label>${take ? 'Where did the money go?' : 'Paid from'}<select name="acc">${options(accs.map(a => [a.id, a.name]), defAcc, { blank: take ? 'Not added to any account' : 'No account' })}</select></label>
     <label>Note (optional)<input name="notes" value="${esc(tx?.notes || '')}"></label>
-    ${take ? '' : `<label class="switch"><span>Count in EMI &amp; Loans<span class="hint" style="display:block;margin:0">Adds this return to your spending for the month</span></span><input type="checkbox" class="toggle" name="count" ${count ? 'checked' : ''}></label>`}
+    ${showOut ? outRow(tx) : take ? '' : `<label class="switch"><span>Don't count in EMI &amp; Loans<span class="hint" style="display:block;margin:0">Turn on to keep this return out of spending and reports</span></span><input type="checkbox" class="toggle" name="skip" ${skip ? 'checked' : ''}></label>`}
     <p class="hint" id="tf-h" style="margin:.25rem 0 0"></p>
     <div class="row gap" style="margin-top:.75rem">${tx ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : '<button type="button" class="btn ghost grow" data-close>Cancel</button>'}<button class="btn grow">${tx ? 'Save changes' : take ? 'Take money' : 'Return money'}</button></div></form>`,
   { sub: l.name, onMount(el, close) {
     const f = el.querySelector('#tf');
     const after = a => Math.max(0, Math.round((due + (take ? 1 : -1) * (a - old)) * 100) / 100);
     const note = () => { const a = Number(f.amount.value) || 0;
-      el.querySelector('#tf-h').textContent = `Temporary to return: ${inr(due, { full: true })}${a ? ` → ${inr(after(a), { full: true })}` : ''}. Total borrowed does not change.`; };
+      el.querySelector('#tf-h').textContent = `Temporary to return: ${inr(due, { full: true })}${a && after(a) !== due ? ` → ${inr(after(a), { full: true })}` : ''}. Total borrowed does not change.`; };
     f.addEventListener('input', note); note();
     f.onsubmit = e => {
       e.preventDefault();
-      const d = formData(f), amount = Number(d.amount), c = !!f.count?.checked;
+      const d = formData(f), amount = Number(d.amount), out = f.out ? f.out.checked : !!f.skip?.checked;
       if (!(amount > 0)) return toast('Enter the amount', 'err');
       if (!take && amount > due + old + 0.001) return toast(`Only ${inr(due + old, { full: true })} is waiting to be returned`, 'err');
       if (take && tx && due + amount - old < -0.001) return toast(`You already returned ${inr(old - due, { full: true })} of this`, 'err');
-      if (tx) S.update('Transactions', tx.id, { amount, date: d.date || C.today(), account_id: d.acc || '', notes: d.notes || '', ...(take ? {} : { exclude_reports: !c }) });
-      else addTemp(l, { kind, amount, date: d.date || C.today(), acc: d.acc, notes: d.notes, count: c });
+      if (tx) S.update('Transactions', tx.id, { amount, date: d.date || C.today(), account_id: d.acc || '', notes: d.notes || '', ...(f.out || f.skip ? { exclude_reports: out } : {}) });
+      else addTemp(l, { kind, amount, date: d.date || C.today(), acc: d.acc, notes: d.notes, count: !out });
       window.dispatchEvent(new Event('mm:txsaved')); toast(tx ? 'Changes saved' : take ? 'Temporary money added' : 'Return recorded'); close();
     };
     el.querySelector('[data-del]')?.addEventListener('click', async () => { if (await confirmBox('This undoes the entry: the amount owed and the account go back to what they were before it.')) { S.remove('Transactions', tx.id); window.dispatchEvent(new Event('mm:txsaved')); toast('Deleted'); close(); } });
@@ -392,7 +398,7 @@ export function renderLoanPage(root, id) {
   ${l.collateral || l.notes ? `<section class="card"><div class="det-grid">${l.collateral ? `<div><span class="micro">Collateral</span><p>${esc(l.collateral)}</p></div>` : ''}${l.notes ? `<div><span class="micro">Notes</span><p>${esc(l.notes)}</p></div>` : ''}</div></section>` : ''}`;
 
   root.onclick = async e => {
-    const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) return (await import('./txform.js')).openTxForm(S.get('Transactions', tx));
+    const tx = e.target.closest('[data-tx]')?.dataset.tx; if (tx) return (await import('./txform.js')).openTxForm(S.get('Transactions', tx), { fromLoan: true });
     const lf = e.target.closest('[data-lf]')?.dataset.lf; if (lf) { ui.lf = lf; return renderLoanPage(root, id); }
     const pe = e.target.closest('[data-ppe]')?.dataset.ppe; if (pe != null) { ui.pp.every = Number(pe); return renderLoanPage(root, id); }
     const pm = e.target.closest('[data-ppm]')?.dataset.ppm; if (pm) { ui.pp.mode = pm; return renderLoanPage(root, id); }

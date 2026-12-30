@@ -90,9 +90,9 @@ export function openTxForm(existing = null, defaults = {}) {
   const trd = existing?.id && S.all('Trades').find(x => x.tx_id === existing.id);
   if (trd) return import('./assets.js').then(m => m.editTrade(trd));
   // Temporary money on a liability has its own small form.
-  if (existing?.id && LA.isTemp(existing) && S.get('Liabilities', LA.tempLiabId(existing))) return import('./loans.js').then(m => m.openTempForm(S.get('Liabilities', LA.tempLiabId(existing)), existing.type === 'Income' ? 'take' : 'return', existing));
+  if (existing?.id && LA.isTemp(existing) && S.get('Liabilities', LA.tempLiabId(existing))) return import('./loans.js').then(m => m.openTempForm(S.get('Liabilities', LA.tempLiabId(existing)), existing.type === 'Income' ? 'take' : 'return', existing, { fromTx: !defaults.fromLoan }));
   // A loan amount added to a liability is edited from its liability, so the amount owed stays in step.
-  if (existing?.id && C2.isLiabAdd(existing) && S.get('Liabilities', C2.liabId(existing))) return import('./loans.js').then(m => m.openLoanAmountForm(S.get('Liabilities', C2.liabId(existing)), existing));
+  if (existing?.id && C2.isLiabAdd(existing) && S.get('Liabilities', C2.liabId(existing))) return import('./loans.js').then(m => m.openLoanAmountForm(S.get('Liabilities', C2.liabId(existing)), existing, { fromTx: !defaults.fromLoan }));
   const type0 = existing?.type || defaults.type || 'Expense';
   if (type0 === 'Transfer') return openTransferForm(existing, defaults);
   const t = existing ? { ...existing } : { type: type0, date: today(), amount: defaults.amount || '', account_id: defaults.account_id ?? defaultAcc(), category: defaults.category || '',

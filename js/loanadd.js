@@ -23,9 +23,9 @@ export function addLoanAmount(l, { amount, date, acc, notes, description }) {
   adjust(l.id, amount); return tx;
 }
 /** Edits an entry: the liability moves by the difference. */
-export function editLoanAmount(tx, { amount, date, acc, notes }) {
+export function editLoanAmount(tx, { amount, date, acc, notes, ...flags }) {
   adjust(liabId(tx), amount - (Number(tx.amount) || 0));
-  S.update('Transactions', tx.id, { amount, date, account_id: acc || '', notes: notes || '' });
+  S.update('Transactions', tx.id, { amount, date, account_id: acc || '', notes: notes || '', ...flags });
 }
 
 /** Makes sure Liability is a default Income category (so it can be picked and filtered in Transactions), and turns anything saved
