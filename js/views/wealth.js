@@ -547,8 +547,8 @@ function snapshots(el) {
     const group = k => { const g = {}; (items.length ? items.filter(x => x.k === k) : Object.entries(k === 'a' ? br.assets || {} : br.liabilities || {}).map(([c, v]) => ({ c, n: c, v }))).forEach(x => (g[x.c] ||= []).push(x)); return g; };
     const block = (k, title) => { const g = group(k); const n = Object.values(g).reduce((s, l) => s + l.length, 0);
       return `<p class="micro" style="margin:.75rem 0 .25rem">${title} (${n})</p>${Object.entries(g).sort((x, y) => y[1].reduce((s, i) => s + i.v, 0) - x[1].reduce((s, i) => s + i.v, 0)).map(([c, list]) => { const key = k + c, op = snapUI.openCls.has(key);
-        return `<button class="snap-cls" data-cls="${esc(key)}">${icon('chevr', 'icon-svg i12 ' + (op ? 'rot' : ''))}<span class="grow">${esc(c)} <span class="xs muted">(${list.length})</span></span><b class="${k === 'l' ? 'neg' : ''}">${inr(list.reduce((s, i) => s + i.v, 0))}</b></button>
-          ${op && items.length ? list.map(i => `<div class="snap-item"><span class="truncate">${esc(i.n)}</span><span>${inr(i.v)}</span></div>`).join('') : ''}`; }).join('') || '<p class="xs muted">None</p>'}`; };
+        return `<div class="snap-grp"><button class="snap-cls" data-cls="${esc(key)}">${icon('chevr', 'icon-svg i12 ' + (op ? 'rot' : ''))}<span class="grow">${esc(c)} <span class="xs muted">(${list.length})</span></span><b class="${k === 'l' ? 'neg' : ''}">${inr(list.reduce((s, i) => s + i.v, 0))}</b></button>
+          ${op && items.length ? list.map(i => `<div class="snap-item"><span class="truncate">${esc(i.n)}</span><span>${inr(i.v)}</span></div>`).join('') : ''}</div>`; }).join('') || '<p class="xs muted">None</p>'}`; };
     return items.length || br.assets ? block('a', 'Assets') + block('l', 'Liabilities') : '<p class="xs muted" style="margin-top:.5rem">Past entry: totals only, no line items.</p>';
   };
   const whatChanged = (sn, i) => {
