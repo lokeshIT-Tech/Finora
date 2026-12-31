@@ -11,12 +11,20 @@ import * as CH from '../charges.js';
 import * as PX from '../prices.js';
 import * as SE from '../sipengine.js';
 import { current as curProfile } from './profiles.js';
+import { isDeposit } from './deposits.js';
+/** What will happen to a maturing holding, following its "On maturity" choice. */
+function maturityNote(a) {
+  if (!isDeposit(a)) return 'Renew it or record the payout';
+  const m = C.assetDetails(a).on_maturity || 'ask';
+  return m === 'credit' ? 'The money goes into your bank account by itself' : m === 'ask' ? 'Open it and tap Receive or Renew' : 'It renews by itself';
+}
+
 /** Hand reminders to the phone: due ones now, dated ones for the background check. */
 export function pushNow() {
   if (!PUSH.enabled()) return;
   const now = notifications().map(n => ({ k: n.k, t: n.t, d: n.d, h: n.h })), up = [];
   if (P.reminder('recurring')) for (const r of S.all('Recurring').filter(r => r.active)) { const nx = C.nextDue(r); if (nx) up.push({ k: `rec:${r.id}|${nx}`, t: `${r.description} is due`, d: `${r.type === 'Income' ? 'Expected' : 'Pay'} ${inr(r.amount)} · ${niceDate(nx)}`, h: '#/money/recurring', date: nx }); }
-  if (P.reminder('maturity')) for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= C.today()) up.push({ k: `mat:${a.id}|${a.maturity_date}`, t: `${a.name} matures today`, d: 'Renew it or record the payout', h: '#/wealth', date: a.maturity_date });
+  if (P.reminder('maturity')) for (const a of C.activeAssets()) if (a.maturity_date && a.maturity_date >= C.today()) up.push({ k: `mat:${a.id}|${a.maturity_date}`, t: `${a.name} matures today`, d: maturityNote(a) || 'Renew it or record the payout', h: '#/wealth', date: a.maturity_date });
   if (P.reminder('sip')) { const lead = Math.min(7, Math.max(1, Number(S.setting('sip_remind_days')) || 1));
     for (const r of S.all('Recurring').filter(r => SE.isInvest(r) && r.active && r.active !== 'FALSE')) { const nx = SE.nextSip(r); if (!nx) continue; const d = new Date(nx + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - lead);
       up.push({ k: `sipr:${r.id}|${nx}`, t: `SIP ${lead === 1 ? 'tomorrow' : 'on ' + niceDate(nx)}: ${r.description.replace(/^SIP · /, '')}`, d: `${inr(r.amount)} will be invested. Keep the money in the account.`, h: '#/wealth?tab=allocation&view=sip', date: d.toISOString().slice(0, 10) }); } }
@@ -90,7 +98,7 @@ export function notifications() {
   if (P.reminder('maturity')) {
     const soon = C.addMonths(C.ym(), 1) + '-31';
     for (const a of C.activeAssets()) {
-      if (a.maturity_date && a.maturity_date <= soon) out.push({ i: 'calculator', t: `${a.name} ${a.maturity_date < C.today() ? 'has matured' : 'matures ' + niceDate(a.maturity_date)}`, d: 'Renew it or record the payout', h: '#/wealth' });
+      if (a.maturity_date && a.maturity_date <= soon) out.push({ i: 'calculator', t: `${a.name} ${a.maturity_date < C.today() ? 'has matured' : 'matures ' + niceDate(a.maturity_date)}`, d: maturityNote(a), h: isDeposit(a) ? `#/wealth/asset/${a.id}` : '#/wealth' });
       if (a.asset_type === 'Loan Given' && a.expected_back && a.expected_back < C.today() && C.assetValue(a) > 0) out.push({ i: 'bank', t: `${a.counterparty || a.name} still owes ${inr(C.assetValue(a))}`, d: `Expected back ${niceDate(a.expected_back)}`, h: '#/wealth' });
     }
   }

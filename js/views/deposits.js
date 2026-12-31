@@ -13,7 +13,10 @@ const money = x => inr(x, { full: true });
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const plusDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const AFTER = [['credit', 'Put the money in this bank account'], ['ask', 'Just remind me'], ['renew_all', 'Renew principal + interest'], ['renew_principal', 'Renew principal, pay me the interest']];
-const PAYOUT = [['cumulative', 'At maturity'], ['monthly', 'Every month'], ['quarterly', 'Every quarter']];
+// What can be picked at the bank. The first two both pay at the end: compounded every quarter, or simple interest (usual under 6 months).
+const PAYOUT = [['cumulative', 'At maturity (compounded quarterly)'], ['simple', 'At maturity (simple interest)'], ['monthly', 'Every month'], ['quarterly', 'Every quarter']];
+const periodic = v => v === 'monthly' || v === 'quarterly';
+const payoutKey = det => periodic(det.payout) ? det.payout : det.compounding === 'Simple' ? 'simple' : 'cumulative';
 /** The bank account a deposit sits in: interest and maturity money go back there. */
 export const bankOf = a => a.account_id || C.assetDetails(a).to_account || '';
 /** Asked first on the form. Money comes back to this account, so there is no separate "where does it go" question. */
@@ -33,7 +36,7 @@ function sourceAccount(a) {
 export const tenureFields = () => `<div class="grid2" id="dp-tenure"><label>Or tenure: months<input name="ten_m" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 12"></label><label>Days<input name="ten_d" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 76"></label></div>`;
 export function maturityFields(existing, a) {
   const det = C.assetDetails(a);
-  return `<div id="dp-more"><label id="dp-payout">Interest paid<select name="payout">${options(PAYOUT, det.payout || 'cumulative')}</select><span class="hint" style="margin:0">At maturity: the bank adds interest to the deposit every quarter (simple interest under 6 months).</span></label>
+  return `<div id="dp-more"><label id="dp-payout">Interest paid<select name="payout">${options(PAYOUT, payoutKey(det))}</select></label>
     <label>On maturity<select name="on_maturity">${options(AFTER, det.on_maturity || (existing ? 'ask' : 'credit'))}</select></label>
     <label>Bank's maturity amount (optional)<input name="maturity_amount" type="number" step="any" inputmode="decimal" value="${esc(det.maturity_amount || '')}" placeholder="From your FD receipt"></label>
     <p class="xs" id="dp-est" style="margin:0"></p></div>`;
@@ -59,22 +62,38 @@ export function syncForm(el, f, ty, existing) {
   $('#af-inv-l').textContent = 'Amount deposited *'; $('#af-inv-h').hidden = true;
   $('#af-start-l').textContent = rd ? 'First instalment' : 'Investment date';
   $('#dp-payout').hidden = rd;
-  const sel = f.on_maturity; [...sel.options].forEach(o => { o.hidden = o.disabled = rd && o.value.startsWith('renew'); }); if (sel.selectedOptions[0]?.disabled) sel.value = 'credit';
+  // An RD can't renew itself; with interest paid out on the way there is none left to add, so only the deposit renews.
+  const offer = () => {
+    const sel = f.on_maturity, paid = !rd && periodic(f.payout.value);
+    [...sel.options].forEach(o => { o.hidden = o.disabled = (rd && o.value.startsWith('renew')) || (paid && o.value === 'renew_principal'); });
+    if (paid && sel.value === 'renew_principal') sel.value = 'renew_all'; else if (sel.selectedOptions[0]?.disabled) sel.value = 'credit';
+    [...sel.options].find(o => o.value === 'renew_all').textContent = paid ? 'Renew the deposit' : AFTER[2][1];
+  };
+  offer(); f.payout.onchange = offer;
+  if (rd && !existing) f.compounding.value = 'Quarterly';
   if (!el.dataset.wired) {
     el.dataset.wired = '1'; let compTouched = !!existing;
     const tenure = () => { const s = f.inv_date.value || C.today(), m = Number(f.ten_m.value) || 0, d = Number(f.ten_d.value) || 0; if (m || d) f.maturity_date.value = plusDays(C.plusMonths(s, m), d); };
-    f.compounding.addEventListener('change', () => { compTouched = true; });
+    // a select fires "input" before "change", so the pick is noted on both or the default would put itself back
+    const picked = () => { compTouched = true; f.compounding.value = f.payout.value === 'simple' ? 'Simple' : 'Quarterly'; };
+    f.payout.addEventListener('input', picked); f.payout.addEventListener('change', picked);
     const estimate = () => {
       const s = f.inv_date.value, e = f.maturity_date.value, rate = Number(f.interest_rate.value) || 0;
-      // banks pay simple interest on deposits shorter than six months, otherwise compound every quarter
-      if (!compTouched) f.compounding.value = f.asset_type_now !== 'Recurring Deposit' && s && e && days(s, e) < 181 ? 'Simple' : 'Quarterly';
-      const isRd = f.asset_type_now === 'Recurring Deposit', p = Number(isRd ? f.instalment.value : f.invested.value) || 0;
+      // until you pick one, the usual bank practice: simple interest under six months, otherwise compounded every quarter
+      if (!compTouched) {
+        const short = f.asset_type_now !== 'Recurring Deposit' && s && e && days(s, e) < 181;
+        if (!periodic(f.payout.value)) f.payout.value = short ? 'simple' : 'cumulative';
+        f.compounding.value = short ? 'Simple' : 'Quarterly';
+      }
+      const isRd = f.asset_type_now === 'Recurring Deposit';
+      if (isRd && !existing) f.compounding.value = 'Quarterly';
+      const p = Number(isRd ? f.instalment.value : f.invested.value) || 0;
       const n = isRd && s && e ? C.rdDates(s, e, e).length : 0;
       $('#af-rd-h').textContent = isRd && n ? `${n} instalments, ${money(n * p)} in all. Each new one is taken from the “Paid from” account on its date.` : '';
       if (!p || !s || !e || e <= s || !rate) { $('#dp-est').textContent = ''; return; }
       const fake = { asset_type: isRd ? 'Recurring Deposit' : 'Bank FD', invested: p, interest_rate: rate, bought_on: s, maturity_date: e, currency: f.currency.value,
-        details: { compounding: f.compounding.value, instalment: p, rd_plan: isRd, payout: isRd ? 'cumulative' : f.payout.value, maturity_amount: f.maturity_amount.value } };
-      const r = C.depositValue(fake, e), paidOut = !isRd && f.payout.value !== 'cumulative';
+        details: { compounding: f.compounding.value, instalment: p, rd_plan: isRd, payout: !isRd && periodic(f.payout.value) ? f.payout.value : 'cumulative', maturity_amount: f.maturity_amount.value } };
+      const r = C.depositValue(fake, e), paidOut = !isRd && periodic(f.payout.value);
       $('#dp-est').innerHTML = paidOut ? `${days(s, e)} days. Interest is about <b>${money(Math.round(p * rate / 100 / (f.payout.value === 'monthly' ? 12 : 4)))}</b> each ${f.payout.value === 'monthly' ? 'month' : 'quarter'}; ${money(p)} comes back at maturity.`
         : `${days(s, e)} days. At maturity you get about <b>${money(r.value)}</b> (interest ${money(r.value - r.principal)}).`;
     };
@@ -89,7 +108,7 @@ export function readForm(f, d, dd, existing) {
   const rd = d.asset_type === 'Recurring Deposit', end = d.maturity_date, start = d.bought_on;
   if (end && end <= start) return 'The maturity date must be after the start date';
   if (!d.account_id) return 'Choose the bank account for this deposit';
-  dd.on_maturity = f.on_maturity.value; dd.to_account = d.account_id; dd.payout = rd ? 'cumulative' : f.payout.value;
+  dd.on_maturity = f.on_maturity.value; dd.to_account = d.account_id; dd.payout = !rd && periodic(f.payout.value) ? f.payout.value : 'cumulative';
   if (Number(f.maturity_amount.value) > 0) dd.maturity_amount = Number(f.maturity_amount.value); else delete dd.maturity_amount;
   if (dd.on_maturity !== 'ask' && !end) return 'Enter the maturity date or tenure';
   // payouts and instalments dated before today were already handled outside the app
@@ -182,7 +201,7 @@ export function actions(a) {
 export function detailRows(a) {
   if (!isDeposit(a)) return [];
   const det = C.assetDetails(a), r = a.maturity_date && Number(a.interest_rate) > 0 ? C.depositValue(a, a.maturity_date) : null;
-  return [['Monthly instalment', C.isRdPlan(a) ? money(det.instalment) : ''], ['At maturity', r && a.status !== 'closed' ? money(r.value) : ''], ['Interest paid', (PAYOUT.find(x => x[0] === det.payout) || PAYOUT[0])[1]],
+  return [['Monthly instalment', C.isRdPlan(a) ? money(det.instalment) : ''], ['At maturity', r && a.status !== 'closed' ? money(r.value) : ''], ['Interest paid', PAYOUT.find(x => x[0] === (C.isRdPlan(a) ? 'cumulative' : payoutKey(det)))[1]],
     ['On maturity', a.status !== 'closed' ? AFTER.find(x => x[0] === (det.on_maturity || 'ask'))[1] : ''], ['Comes back to', det.to_account !== bankOf(a) ? S.get('Accounts', det.to_account)?.name : '']];
 }
 export const menuItems = a => [{ label: matured(a) ? 'Receive money' : 'Withdraw early', icon: lucide('landmark'), onClick: () => openClose(a) },
