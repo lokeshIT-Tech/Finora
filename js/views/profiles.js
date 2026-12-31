@@ -57,6 +57,7 @@ export async function switchTo(id, app) {
   try { await S.switchProfile(id); } catch (e) { toast(e.message, 'err'); }
   const { nav } = await import('../nav.js'); nav('#/', { replace: true });
   app.rerender(); toast(`${p?.emoji || ''} ${p?.name || 'Profile'} ready`);
+  import('../prices.js').then(m => m.refreshAll()).catch(() => {});   // this profile's own price update
 }
 
 function profileMenu(anchor, p, redraw, app) {

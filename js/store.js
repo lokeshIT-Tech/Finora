@@ -10,6 +10,7 @@ export const status = { state: 'idle', pending: 0, error: null, lastSync: null }
 // Each profile keeps its own offline copy and write queue on this device.
 const cid = () => backend.cacheId?.() || backend.name;
 const cacheKey = () => `mm_cache_${cid()}`;
+export const profileKey = () => cid();
 const queueKey = () => `mm_queue_${cid()}`;
 const readQueue = () => JSON.parse(localStorage.getItem(queueKey()) || '[]');
 const writeQueue = q => { localStorage.setItem(queueKey(), JSON.stringify(q)); status.pending = q.length; };

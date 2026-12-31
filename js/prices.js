@@ -286,7 +286,8 @@ export async function refreshOne(a) {
 }
 
 // ── Refresh everything ──────────────────────────────────────────────
-let running = null;
+let running = null, runFor = '';
+const dueKey = () => `mm_px_at_${S.profileKey()}`;   // each profile waits its own 3 hours
 /** Exchange rates refresh on their own, much more often than prices (every ~10 minutes while the app is open):
  *  live market rates first, Google Finance (CURRENCY:XXXINR via your sheet) for anything missing, and open.er-api's
  *  daily reference rates last. Rates you typed yourself stay. */
@@ -343,8 +344,9 @@ export function refreshAll({ force = false } = {}) {
   // instead of returning the older run that started before those links existed.
   fillTradeFx();   // cheap when nothing is missing; rates are cached per day
   if (!force) refreshFx().catch(() => {});   // rates keep their own, shorter clock
-  if (running) return force ? running.then(() => refreshAll({ force: true })) : running;
-  if (!force && Date.now() - lastRefresh() < 3 * 3600e3 && !(navsBehind() && Date.now() - lastRefresh() > 20 * 60e3)) return Promise.resolve({ skipped: true });
+  if (running) return force || runFor !== S.profileKey() ? running.then(() => refreshAll({ force })) : running;
+  const since = Date.now() - Number(localStorage.getItem(dueKey()) || 0), who = runFor = S.profileKey();
+  if (!force && since < 3 * 3600e3 && !(navsBehind() && since > 20 * 60e3)) return Promise.resolve({ skipped: true });
   running = (async () => {
     const res = { updated: 0, failed: 0, stocksSkipped: 0 };
     try { await refreshFx({ force: true }); } catch { res.failed++; }
@@ -366,7 +368,7 @@ export function refreshAll({ force = false } = {}) {
       if (!S.getBackend()?.quotes) res.stocksSkipped = stocks.length;
       else try { const q = await quoteStocks([...new Set(stocks.map(a => a.ticker))]); stocks.forEach(a => apply(a, q[a.ticker])); } catch { res.failed += stocks.length; }
     }
-    localStorage.setItem('mm_px_at', String(Date.now()));
+    if (S.profileKey() === who) { localStorage.setItem(dueKey(), String(Date.now())); localStorage.setItem('mm_px_at', String(Date.now())); }   // switched away: not done, ask again next time
     return res;
   })().finally(() => { running = null; });
   return running;
