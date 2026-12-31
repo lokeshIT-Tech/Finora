@@ -12,6 +12,7 @@ import * as CH from '../charges.js';
 import * as SE from '../sipengine.js';
 import * as R from '../returns.js';
 import * as DP from './deposits.js';
+import * as CL from './closed.js';
 import * as RU from './returnsui.js';
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR', 'DKK', 'NOK', 'PLN', 'MYR', 'THB', 'IDR', 'BRL', 'MXN', 'ILS', 'TRY', 'BHD', 'OMR'];
@@ -30,7 +31,7 @@ export function creditTo(accountId, amount, date, asset, label, fx, id) {
   if (!accountId || !(amount > 0)) return;
   amount = Math.round(amount * (fx || C.fxRate(asset.currency || 'INR')) / C.fxRate(S.get('Accounts', accountId)?.currency || 'INR') * 100) / 100;
   return S.add('Transactions', { id, date, type: 'Income', category: asset.asset_type === 'Loan Given' ? 'Self Transfer' : 'Investment Proceeds', description: label,
-    amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: true });
+    amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: false });
 }
 
 // Which fields each kind of holding needs (mirrors the add-asset forms per type).
@@ -465,8 +466,11 @@ export function renderAssetPage(root, id) {
     ['Purchase price', Number(a.avg_price) ? cur + fmtNum(a.avg_price, 2, 4) : ''], ['Purchase date', a.bought_on ? niceDate(a.bought_on) : ''],
     ['Interest rate', a.interest_rate ? a.interest_rate + '%' : ''], ['Compounding', RATED.has(a.asset_type) && a.interest_rate ? det0.compounding || 'Quarterly' : ''], ['Metal', det0.metal ? det0.metal + (det0.purity ? ' · ' + det0.purity : '') : ''], ['Matures on', a.maturity_date ? `${niceDate(a.maturity_date)}${days > 0 ? ` · in ${days} days` : ' · matured'}` : ''],
     ...DP.detailRows(a), ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], ['Held in', S.get('Accounts', a.account_id)?.name]].filter(([, x]) => x);
-  root.innerHTML = `
-    <div class="pg-head" style="margin-bottom:.75rem"><div style="min-width:0"><h1>${esc(a.name)}</h1><p class="page-sub">${esc(a.asset_type)}${a.status === 'closed' ? ' · closed' : ''}</p></div>
+  // Something you no longer hold tells its whole story instead of a ₹0 value.
+  if (a.status === 'closed') root.innerHTML = CL.completedPage(a, trades, det.filter(([k]) => !['Purchase date', 'Interest rate', 'Matures on', 'At maturity', 'On maturity', 'Comes back to', 'Price source', 'Purchase price'].includes(k))
+    .concat(a.maturity_date ? [['Maturity date', niceDate(a.maturity_date)]] : []));
+  else root.innerHTML = `
+    <div class="pg-head" style="margin-bottom:.75rem"><div style="min-width:0"><h1>${esc(a.name)}</h1><p class="page-sub">${esc(a.asset_type)}</p></div>
       <div class="pg-act"><button class="hbtn plain" data-t="back" aria-label="Back">${lucide('arrow-left', 'icon-svg i16')}</button><button class="hbtn" data-t="edit" aria-label="Edit">${icon('pencil', 'icon-svg i16')}</button><button class="hbtn plain" data-t="kebab" aria-label="More">${icon('more', 'icon-svg i16')}</button></div></div>
     <section class="card"><div class="row between start"><div><span class="type-tag" style="background:color-mix(in srgb, ${CLASS_COLORS[a.category] || '#999'} 14%, var(--card));color:${CLASS_COLORS[a.category] || 'var(--muted)'}">${esc(a.category)}</span>
         <p class="big" style="font-size:1.875rem;margin:.5rem 0 .25rem">${inr(v, { full: true })}</p>
@@ -516,6 +520,12 @@ export function renderAssetPage(root, id) {
 function ensureHistory(a) {
   // Repair: an earlier tradebook import could leave a 0-unit "opening position" at an absurd price.
   S.all('Trades').filter(t => t.asset_id === a.id && t.note === 'Opening position' && !(Number(t.units) > 1e-6) && (Number(t.price) > 1e6 || !(Number(t.amount) >= 0.01))).forEach(t => S.remove('Trades', t.id));
+  // A closed amount-only holding keeps its `invested` figure; counting it again added a second "first purchase".
+  if (a.status === 'closed' && !Number(a.units)) {
+    const ts = S.all('Trades').filter(t => t.asset_id === a.id), outs = ts.filter(t => t.kind === 'sell'), open = ts.find(t => t.note === 'Opening position' && !Number(t.units));
+    const extra = open && outs.length && outs.every(t => Number(t.cost) > 0) ? ts.filter(t => t.kind === 'buy').reduce((s, t) => s + (Number(t.amount) || 0), 0) - outs.reduce((s, t) => s + Number(t.cost), 0) : 0;
+    if (extra > 0.5) { const left = Math.round(((Number(open.amount) || 0) - extra) * 100) / 100; if (left > 0.5) S.update('Trades', open.id, { amount: left }); else S.remove('Trades', open.id); }
+  }
   if (ensureHistory.done.has(a.id)) return; ensureHistory.done.add(a.id);
   const own = S.all('Trades').filter(t => t.asset_id === a.id);
   const linked = new Set(S.all('Trades').map(t => t.tx_id).filter(Boolean));
@@ -526,7 +536,8 @@ function ensureHistory(a) {
   const all = S.all('Trades').filter(t => t.asset_id === a.id);
   const bu = all.filter(t => t.kind === 'buy'), se = all.filter(t => t.kind === 'sell');
   const units0 = (Number(a.units) || 0) - bu.reduce((s, t) => s + (Number(t.units) || 0), 0) + se.reduce((s, t) => s + (Number(t.units) || 0), 0);
-  const amt0 = (Number(a.invested) || 0) - bu.reduce((s, t) => s + (Number(t.amount) || 0), 0) + se.reduce((s, t) => s + (Number(t.cost) || Number(t.amount) || 0), 0);
+  const held = a.status === 'closed' && !Number(a.units) ? 0 : Number(a.invested) || 0;
+  const amt0 = held - bu.reduce((s, t) => s + (Number(t.amount) || 0), 0) + se.reduce((s, t) => s + (Number(t.cost) || Number(t.amount) || 0), 0);
   // Rounding dust between the holding and its trades (fractional US shares, paise) is not a missing purchase.
   const scale = Math.max(1, Number(a.units) || 0) , invScale = Math.max(1, Number(a.invested) || 0);
   if (!(units0 > 1e-4 * scale) && !(amt0 > Math.max(0.01, 0.001 * invScale))) return;
@@ -638,10 +649,12 @@ export function editTrade(tr) {
   const ch0 = Number(tr.charges) >= 0 && tr.charges !== '' ? Number(tr.charges) : unitBased ? Math.max(0, Math.round((isBuy ? amt0 - q0 * p0 : q0 * p0 - amt0) * 100) / 100) : 0;
   const accs = C.activeAccounts().filter(x => !(isBuy && x.type === 'Broker' && false));
   const opening = tr.note === 'Opening position';
-  const kindLabel = { buy: 'Buy', sell: 'Sell', repay: 'Repayment' }[tr.kind] || tr.kind;
+  const done = isSell && a.status === 'closed' && DP.isDeposit(a);
+  const kindLabel = done ? CL.endedAs(a, tr) : { buy: 'Buy', sell: 'Sell', repay: 'Repayment' }[tr.kind] || tr.kind;
+  const oldTx = tr.tx_id && S.get('Transactions', tr.tx_id);
   const fmt = x => Number(x || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  sheet(`Edit ${kindLabel.toLowerCase()}`, `<form class="form" id="et">
-    <div class="et-head"><span class="cat-chip ${isSell ? 'a' : isBuy ? 'b' : 'g'}">${esc(kindLabel.toUpperCase())}</span>${opening ? '<span class="xs muted">Opening position (units you held before your first recorded trade)</span>' : ''}</div>
+  sheet(done ? 'Edit money received' : `Edit ${kindLabel.toLowerCase()}`, `<form class="form" id="et">
+    <div class="et-head"><span class="cat-chip ${isBuy ? 'b' : 'g'}">${esc(kindLabel.toUpperCase())}</span>${opening ? '<span class="xs muted">Opening position (units you held before your first recorded trade)</span>' : ''}</div>
     <label>Date<input name="date" type="date" value="${tr.date}" max="${C.today()}"></label>
     ${unitBased ? `<div class="row gap"><label class="grow">Units<input name="units" type="number" step="any" min="0" inputmode="decimal" value="${q0}" required></label>
       <label class="grow">${pxName}${foreign ? ` (${esc(a.currency)})` : ''}<input name="price" type="number" step="any" min="0" inputmode="decimal" value="${Math.round(p0 * 1e4) / 1e4}" required></label></div>
@@ -653,6 +666,7 @@ export function editTrade(tr) {
       ${Number(tr.fx_rate) ? '' : '<p class="xs amber" style="margin:.375rem 0 0">No rate saved for this trade yet — today\'s rate is shown.</p>'}<p class="xs muted" id="et-inr" style="margin:.375rem 0 0"></p></div>` : ''}
     <label>${isSell || tr.kind === 'repay' ? 'Money received in' : 'Paid from'}<select name="account_id"><option value="">No account (holding only)</option>${accs.map(x => `<option value="${x.id}" ${x.id === tr.account_id ? 'selected' : ''}>${esc(x.name)}${x.currency && x.currency !== 'INR' ? ` · ${esc(x.currency)}` : ''}</option>`).join('')}</select></label>
     <label>Note<input name="note" value="${esc(opening ? '' : tr.note)}" placeholder="Optional"></label>
+    ${oldTx ? outSwitch(oldTx.exclude_reports, oldTx.category, oldTx.type) : ''}
     <p class="hint" id="et-eff"></p>
     <div class="row gap" style="margin-top:.5rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Save changes</button></div></form>`, { sub: a.name, onMount(el, close) {
     const f = el.querySelector('#et');
@@ -686,12 +700,21 @@ export function editTrade(tr) {
         const old = tr.tx_id && S.get('Transactions', tr.tx_id); if (old) S.remove('Transactions', old.id);
         const label = old?.description || (isBuy ? `Bought ${a.name}` : isSell ? `Sold ${a.name}` : `Repayment: ${a.name}`);
         patch.tx_id = acc ? ((isBuy ? paidFrom : creditTo)(acc, amt, date, a, label, fx || undefined)?.id || '') : '';
+        const leftOut = f.out && !f.out.disabled ? f.out.checked : old && outOn(old.exclude_reports);
+        if (patch.tx_id && old) S.update('Transactions', patch.tx_id, { exclude_reports: !!leftOut });
         // keep the new bank entry tied to the SIP / recurring it came from, so an edited SIP instalment still counts for its SIP
         if (patch.tx_id && old && (old.recurring_id || old.tags)) S.update('Transactions', patch.tx_id, { recurring_id: old.recurring_id || '', source: old.source || '', tags: [...new Set(`${old.tags || ''} ${S.get('Transactions', patch.tx_id)?.tags || ''}`.split(/\s+/).filter(Boolean))].join(' ') });
         S.update('Trades', tr.id, patch);
       });
       close(); toast('Trade updated'); };
   } });
+}
+
+const outOn = v => [true, 'TRUE', 'true'].includes(v);
+/** The "leave out of reports" switch of every entry. A category that is already left out shows it on and fixed. */
+function outSwitch(value, category, type) {
+  const byCat = C.catLeftOut(category, type);
+  return `<label class="switch"><span>Leave out of reports${byCat ? `<span class="hint" style="display:block;margin:0">“${esc(category)}” is set not to count. Change that in the category.</span>` : ''}</span><input type="checkbox" class="toggle" name="out" ${byCat || outOn(value) ? 'checked' : ''} ${byCat ? 'disabled' : ''}></label>`;
 }
 
 function dividendForm(a, tr = null) {
@@ -705,6 +728,7 @@ function dividendForm(a, tr = null) {
       <p class="xs muted" id="fx-inr" style="margin:.375rem 0 0"></p></div>` : ''}
     <label>Credited to<select name="acc">${options(C.activeAccounts().map(x => [x.id, `${x.name}${x.currency && x.currency !== 'INR' ? ` (${x.currency})` : ''}`]), tr?.account_id || '', { blank: 'No bank account' })}</select></label>
     <p class="xs muted" id="df-acc" style="margin:-.25rem 0 .5rem"></p>
+    ${outSwitch(tx?.exclude_reports, tx?.category || 'Dividend', 'Income')}
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${tr ? 'Save' : 'Record dividend'}</button></div></form>`, { sub: a.name, onMount(el, close) {
     const f = el.querySelector('#df'); let fxEdited = !!tr;
     const rate = () => foreign ? Number(f.fx.value) || C.fxRate(a.currency) : 1;
@@ -716,7 +740,8 @@ function dividendForm(a, tr = null) {
     f.fx?.addEventListener('input', () => { fxEdited = true; el.querySelector('#fx-src').textContent = 'your rate'; info(); });
     f.date.addEventListener('change', fxLoad); f.addEventListener('input', info); f.addEventListener('change', info); info(); fxLoad();
     f.onsubmit = e => { e.preventDefault(); const amt = Number(f.amount.value); if (!(amt > 0)) return toast('Enter the amount', 'err');
-      const { v } = inAcc(), row = { date: f.date.value, type: 'Income', amount: v, account_id: f.acc.value, category: 'Dividend', description: `Dividend · ${a.name}`, tags: `asset:${a.id}` };
+      const { v } = inAcc(), row = { date: f.date.value, type: 'Income', amount: v, account_id: f.acc.value, category: tx?.category || 'Dividend', description: tx?.description || `Dividend · ${a.name}`, tags: `asset:${a.id}`,
+        ...(f.out && !f.out.disabled ? { exclude_reports: f.out.checked } : {}) };
       let txId = tr?.tx_id || '';
       if (tx && f.acc.value) S.update('Transactions', tx.id, row); else if (tx) { S.remove('Transactions', tx.id); txId = ''; } else if (f.acc.value) txId = S.add('Transactions', row).id;
       const t = { date: f.date.value, kind: 'dividend', amount: amt, account_id: f.acc.value, tx_id: txId, fx_rate: foreign ? rate() : '' };
@@ -790,7 +815,7 @@ export function renderAssets(el, cls) {
   <section class="card a-sum"><div class="grid2"><div><span class="label">Invested</span><p>${inr(invT, { full: true })}</p></div><div><span class="label">Current value</span><p>${inr(total, { full: true })}</p></div></div>
     <div class="grid2 a-sum2"><div><span class="label">P&amp;L</span><p class="big-pl ${total - invT >= 0 ? 'pos' : 'neg'}">${inr(total - invT, { sign: true, full: true })} <span class="xs">${invT ? pctTxt(total, invT) : ''}</span></p></div>
       <div class="a-ret" data-retall><span class="label">Returns</span>${RU.kpi(rOf(shown))}</div></div></section>
-  <div class="row between" style="margin:.75rem 0"><button class="fbtn ${nFilters() ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${nFilters() ? ` · ${nFilters()}` : ''}</button>
+  <div class="row between" style="margin:.75rem 0"><button class="fbtn ${nFilters() ? 'on' : ''}" data-filters>${icon('sliders', 'icon-svg i14')} Filters${nFilters() ? ` · ${nFilters()}` : ''}</button>${closed.length ? `<button class="fbtn" data-past style="margin-right:auto;margin-left:.5rem">${lucide('clock', 'icon-svg i14')} Past · ${closed.length}</button>` : ''}
     <span class="row" style="gap:.375rem">${state.sort === 'custom' ? `<button class="link xs" data-arrange>${icon('pencil', 'icon-svg i12')} Arrange</button>` : ''}<button class="hbtn plain" data-sort aria-label="Sort: ${esc((SORTS.find(x => x[0] === state.sort) || SORTS[1])[1])}">${lucide('arrow-up-down', 'icon-svg i16')}</button></span></div>
   ${!shown.length && list.length ? '<section class="card center"><p class="muted">No holdings match.</p></section>' : ''}
   ${state.view === 'table' && shown.length ? `<section class="a-table"><div class="a-thead"><input type="checkbox" data-checkall ${shown.every(a => (a.ids || [a.id]).every(id => state.sel.has(id))) ? 'checked' : ''} aria-label="Select all"><span class="grow">Name</span><span>Cur. val ${icon('down', 'icon-svg i12')}</span></div>
@@ -805,7 +830,6 @@ export function renderAssets(el, cls) {
           return `<div class="a-grow" data-asset="${a.id}">${chk(a)}<div class="grow" style="min-width:0"><span class="a-name">${esc(a.name)}</span><span class="a-sub"><span class="xs muted truncate">${esc(a.asset_type)}${a.currency && a.currency !== 'INR' ? ' · ' + esc(a.currency) : ''}${loan && a.counterparty ? ' · ' + esc(a.counterparty) : ''}</span>${loan ? '' : rTag(a)}</span></div>
             <span class="a-val"><b>${inr(av)}</b><span class="xs ${loan ? 'muted' : av - ai >= 0 ? 'pos' : 'neg'}">${loan ? pct(ai ? 1 - av / ai : 0) + ' repaid' : pctTxt(av, ai)}</span></span><button class="icon-btn" data-amenu="${a.id}" aria-label="More">${icon('more')}</button></div>`; }).join('')}</div>` : ''}</section>`; }).join('')}
   ${!list.length ? `<section class="card center"><p class="big-icon">📈</p><b>Add your first asset</b><p class="muted">Investments, savings, property, gold, crypto. Anything you own counts toward your net worth.</p><button class="btn" data-add>Add asset</button></section>` : ''}
-  ${closed.length ? `<p class="label" style="margin:1.25rem 0 .5rem">Past holdings</p><section class="a-table">${closed.map(a => `<div class="a-trow" data-asset="${a.id}"><span class="grow muted a-name">${esc(a.name)}</span><span class="${a.realized_gain >= 0 ? 'pos' : 'neg'} small">${inr(a.realized_gain, { sign: true })} realised</span></div>`).join('')}</section>` : ''}
   ${state.sel.size ? `<div class="bulk-bar abulk ${(() => { const was = window.__bulk === 'as'; window.__bulk = 'as'; return was; })() ? 'still' : ''}"><span class="small" style="font-weight:500">${state.sel.size} selected</span><button class="hbtn" data-btag aria-label="Add tags">${lucide('tag', 'icon-svg i16')}</button><button class="hbtn" data-bcls aria-label="Change asset class">${lucide('layout-grid', 'icon-svg i16')}</button>
     <button class="hbtn" data-bmore aria-label="More actions">${icon('more', 'icon-svg i16')}</button><button class="hbtn danger" data-bdel aria-label="Delete selected">${lucide('trash-2', 'icon-svg i16')}</button><button class="icon-btn" data-bclear aria-label="Clear selection">${icon('x')}</button></div>` : ''}`;
   el.onclick = async e => {
@@ -821,6 +845,7 @@ export function renderAssets(el, cls) {
       onClick: () => { state.sort = k; localStorage.setItem('mm_asort', k); if (k === 'custom' && !S.setting('asset_order')) return orderSheet(active, el); renderAssets(el); } })), '-',
       { label: 'Arrange custom order…', icon: icon('sliders'), onClick: () => orderSheet(active, el) }]);
     if (b?.hasAttribute('data-arrange')) return orderSheet(active, el);
+    if (b?.hasAttribute('data-past')) return CL.pastSheet(closed, openAssetDetail);
     if (b?.hasAttribute('data-filters')) return filterSheet(active, classes, el);
     if (b?.hasAttribute('data-bclear')) { state.sel.clear(); return renderAssets(el); }
     if (b?.hasAttribute('data-bdel')) { const n = state.sel.size; if (await confirmBox(`Delete ${n} asset${n === 1 ? '' : 's'}? Their trades go too. This can't be undone.`)) { S.bulk(() => state.sel.forEach(id => { S.all('Trades').filter(t => t.asset_id === id).forEach(t => S.remove('Trades', t.id)); S.remove('Assets', id); })); state.sel.clear(); toast(`${n} deleted`); } return; }

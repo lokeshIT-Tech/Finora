@@ -14,7 +14,7 @@ import { openLoanForm } from './views/loans.js';
 import * as P from './prefs.js';
 import * as PX from './prices.js';
 import * as SE from './sipengine.js';
-import { ensureLiabCategory, fixLoanPayments } from './loanadd.js';
+import { ensureLiabCategory, ensureProceedsRule, fixLoanPayments } from './loanadd.js';
 import { initSwipe } from './swipe.js';
 import { openMore, openNotifications, notifications, suggestions, pushNow } from './views/menu.js';
 import * as overview from './views/overview.js';
@@ -175,7 +175,7 @@ function demoBar() {
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
 // new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
 /** After data loads: keep SIP-plan SIPs in Recurring, place due SIP orders and fill those whose NAV / price is out, then refresh prices. */
-async function afterLoad() { runDeposits(); try { SE.migrateCharges(); } catch (e) { console.warn(e); } try { ensureLiabCategory(); fixLoanPayments(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
+async function afterLoad() { runDeposits(); try { SE.migrateCharges(); } catch (e) { console.warn(e); } try { ensureLiabCategory(); ensureProceedsRule(); fixLoanPayments(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
 /** Pay RD instalments that fell due and settle deposits that matured. Only on data that has just been read from the sheet. */
 function runDeposits() {
   if (['offline', 'error', 'auth'].includes(S.status.state)) return;

@@ -30,6 +30,19 @@ export function editLoanAmount(tx, { amount, date, acc, notes, ...flags }) {
 
 /** Makes sure Liability is a default Income category (so it can be picked and filtered in Transactions), and turns anything saved
  *  under the old name "Borrowed" into "Liability". Safe to run on every load: it only writes when something needs changing. */
+/** Money coming back from an investment isn't income: switch "Don't count" on for that category once, and let that switch (not a hidden flag on each entry) decide. */
+export function ensureProceedsRule() {
+  if (!S.categories().length || S.setting('proceeds_rule_v108') === '1') return;
+  const inc = S.categories('income');
+  S.bulk(() => {
+    const cat = inc.find(c => c.name === 'Investment Proceeds');
+    if (cat && !cat.exempt) S.update('Categories', cat.id, { exempt: true });
+    const off = new Set(['Investment Proceeds', ...inc.filter(c => c.name === 'Self Transfer' && c.exempt).map(c => c.name)]);
+    for (const t of S.all('Transactions')) if (t.type === 'Income' && off.has(t.category) && /(^|,)\s*asset:/.test(t.tags || '') && [true, 'TRUE', 'true'].includes(t.exclude_reports)) S.update('Transactions', t.id, { exclude_reports: false });
+  });
+  S.setSetting('proceeds_rule_v108', '1');
+}
+
 export function ensureLiabCategory() {
   if (!S.categories().length) return;   // data not loaded yet
   const inc = S.categories('income'), has = inc.find(c => c.name === LIAB_CAT), old = inc.find(c => /^\s*borrowed\s*$/i.test(c.name));

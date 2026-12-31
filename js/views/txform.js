@@ -118,7 +118,7 @@ export function openTxForm(existing = null, defaults = {}) {
       <div class="frow"><span>Description</span><div class="fval"><input name="description" value="${esc(t.description)}" placeholder="${t.type === 'Income' ? 'Salary' : 'What was this for?'}"></div></div>
       <div class="frow"><span>Tags</span><div class="fval"><input name="tags" value="${esc(t.tags)}" placeholder="comma, separated"></div></div>
       <div class="frow"><span>Note</span><div class="fval"><input name="notes" value="${esc(t.notes)}" placeholder="Extra details"></div></div>
-      <label class="frow"><span>Leave out of reports</span><div class="fval"><input type="checkbox" class="toggle" name="exclude_reports" ${t.exclude_reports ? 'checked' : ''}></div></label>
+      <label class="frow"><span>Leave out of reports<small class="xs muted" id="out-hint" style="display:block"></small></span><div class="fval"><input type="checkbox" class="toggle" name="exclude_reports" ${t.exclude_reports ? 'checked' : ''}></div></label>
     </div>
     <div class="entry-actions">${existing ? `<button type="button" class="btn danger ghost" data-del>${lucide('trash-2')} Delete</button>` : `<button type="button" class="btn ghost grow" data-save="next">${icon('plus', 'icon-svg i14')} Save &amp; next</button>`}
       <button type="button" class="btn grow" data-save="one">${lucide('save')} Save</button></div>
@@ -126,13 +126,18 @@ export function openTxForm(existing = null, defaults = {}) {
   </form>`, { onMount(el, close) {
     const f = el.querySelector('#txf');
     // Your categorisation rules fill the category as you type the description (until you pick one yourself).
-    let autoCat = false, manual = !!existing?.category;
+    let autoCat = false, manual = !!existing?.category, own = [true, 'TRUE', 'true'].includes(t.exclude_reports);
     const drawCat = () => {
       if (!manual) { const r = ruleFor(f.description.value, t.type); if (r) { t.category = r; autoCat = true; } else if (autoCat) { t.category = ''; autoCat = false; } }
       const c = t.category;
       el.querySelector('.cat-val').innerHTML = c ? `${catBadge(c, t.type, 'sm')} ${esc(c)}` : '<span class="muted">Choose</span>';
       el.querySelector('#rule-hint').textContent = autoCat && c ? `${c} picked by your rule. Tap Category to change it.` : '';
+      // A category that already doesn't count shows the switch on; your own choice comes back with another category.
+      const sw = f.exclude_reports, byCat = C2.catLeftOut(c, t.type);
+      sw.disabled = byCat; sw.checked = byCat || own;
+      el.querySelector('#out-hint').textContent = byCat ? `“${c}” is set not to count` : '';
     };
+    f.exclude_reports.addEventListener('change', () => { own = f.exclude_reports.checked; });
     drawCat();
     const amt = f.amount;
     amt.addEventListener('input', () => { amt.value = amt.value.replace(/[^\d.]/g, ''); });
@@ -161,7 +166,7 @@ export function openTxForm(existing = null, defaults = {}) {
       const amount = Number(amt.value);
       if (!(amount > 0)) { toast('Enter an amount', 'err'); amt.focus(); return; }
       const d = { type: t.type, amount, date: f.date.value || today(), account_id: t.account_id, to_account_id: '', category: t.category, description: f.description.value.trim(),
-        tags: f.tags.value.trim(), notes: f.notes.value.trim(), exclude_reports: f.exclude_reports.checked, source: existing?.source || 'One-off' };
+        tags: f.tags.value.trim(), notes: f.notes.value.trim(), exclude_reports: own, source: existing?.source || 'One-off' };
       if (rec.on) {
         // this entry is the first one; the schedule carries on from its date
         const r = S.add('Recurring', { type: d.type, description: d.description || d.category || categoryOf(d), category: d.category || categoryOf(d), amount, account_id: d.account_id,

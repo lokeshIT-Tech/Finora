@@ -58,6 +58,7 @@ export async function switchTo(id, app) {
   const { nav } = await import('../nav.js'); nav('#/', { replace: true });
   app.rerender(); toast(`${p?.emoji || ''} ${p?.name || 'Profile'} ready`);
   import('./deposits.js').then(m => !['offline', 'error', 'auth'].includes(S.status.state) && m.run()).catch(() => {});
+  import('../loanadd.js').then(m => !['offline', 'error', 'auth'].includes(S.status.state) && m.ensureProceedsRule()).catch(() => {});
   import('../prices.js').then(m => m.refreshAll()).catch(() => {});   // this profile's own price update
 }
 

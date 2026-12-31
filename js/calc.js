@@ -52,6 +52,8 @@ export const liabId = t => (t?.type === 'Income' && /(^|,)\s*liab:([^,\s]+)/.exe
 /** Old entries saved under the category "Borrowed" (earlier versions) are the same thing as "Liability": loan money, not income. */
 const LEGACY_LIAB = /^\s*(liability|borrowed)\s*$/i;
 /** Follows the "Don't count in income totals" switch of the Liability category (on by default): entries saved under that category are loan money while it is on. Entries made with Add loan amount are always loan money. */
+/** True when a category's "Don't count in totals" switch already keeps its entries out. Investments are reported on their own line, so they don't count here. */
+export const catLeftOut = (category, type) => category !== 'Investment' && exemptSet(type === 'Income' ? 'income' : 'expense').has(category);
 const liabExempt = () => { const c = S.categories('income').find(c => LEGACY_LIAB.test(c.name)); return !c || !!c.exempt; };
 export const isLiabAdd = t => t?.type === 'Income' && (!!liabId(t) || (LEGACY_LIAB.test(t.category || '') && liabExempt()));
 export const LOAN_CAT = 'EMI & Loans';
@@ -84,8 +86,8 @@ export function spendByCategory(txs) {
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
 export function incomeByCategory(txs) {
-  const m = {};
-  for (const t of txs) if (t.type === 'Income' && !isLiabAdd(t)) { const c = categoryOf(t); m[c] = (m[c] || 0) + txINR(t); }
+  const m = {}, ex = exemptSet('income');
+  for (const t of txs) if (t.type === 'Income' && !isLiabAdd(t)) { const c = categoryOf(t); if (!ex.has(c)) m[c] = (m[c] || 0) + txINR(t); }
   return Object.entries(m).sort((a, b) => b[1] - a[1]);
 }
 
