@@ -116,16 +116,48 @@ export function fxRate(cur) {
   return Number(rates[cur]) || FX[cur] || 1;
 }
 const GROWS = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit']);
-/** Today's value in ₹. FDs/RDs with a rate grow on their own (quarterly compounding) until maturity. */
+const dayNo = d => Math.round(Date.parse(d) / 864e5);
+/** The same day `n` months later (31 Jan + 1 month = 28/29 Feb). */
+export function plusMonths(date, n) {
+  const [y, m, d] = String(date).split('-').map(Number), last = new Date(Date.UTC(y, m + n, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
+}
+/** Money `p` from one date to another the way banks work it out: whole compounding periods, then simple interest for the days left over. */
+export function grow(p, rate, compounding, from, to) {
+  if (!(to > from) || !(rate > 0)) return p;
+  const r = rate / 100, n = { Monthly: 12, Quarterly: 4, 'Half-yearly': 2, Yearly: 1, Simple: 0 }[compounding || 'Quarterly'];
+  if (!n) return p * (1 + r * (dayNo(to) - dayNo(from)) / 365);
+  let k = 0; while (k < 1200 && plusMonths(from, (k + 1) * 12 / n) <= to) k++;
+  return p * Math.pow(1 + r / n, k) * (1 + r * (dayNo(to) - dayNo(plusMonths(from, k * 12 / n))) / 365);
+}
+/** Instalment dates of a recurring deposit, monthly from the start, before it matures, up to `upTo`. */
+export function rdDates(start, maturity, upTo) {
+  const out = [];
+  for (let i = 0; i < 600; i++) { const d = plusMonths(start, i); if (d > upTo || (maturity && d >= maturity)) break; out.push(d); }
+  return out;
+}
+export const isRdPlan = a => a.asset_type === 'Recurring Deposit' && assetDetails(a).rd_plan === true && Number(assetDetails(a).instalment) > 0;
+/** Principal and value of an FD / RD on a date. Banks pay whole rupees; the bank's own maturity figure wins when you've typed it. */
+export function depositValue(a, on = today()) {
+  const det = assetDetails(a), end = a.maturity_date && a.maturity_date < on ? a.maturity_date : on, rate = Number(a.interest_rate) || 0;
+  let principal = Number(a.invested) || 0, value = principal;
+  if (isRdPlan(a)) {
+    const p = Number(det.instalment), ds = rdDates(a.bought_on, a.maturity_date, end);
+    principal = p * ds.length; value = ds.reduce((x, d) => x + grow(p, rate, det.compounding, d, end), 0);
+  } else if (!det.payout || det.payout === 'cumulative') value = grow(principal, rate, det.compounding, a.bought_on, end);
+  if (!a.currency || a.currency === 'INR') value = Math.round(value);
+  if (a.maturity_date && on >= a.maturity_date && Number(det.maturity_amount) > 0) value = Number(det.maturity_amount);
+  return { principal, value };
+}
+/** Today's value in ₹. FDs/RDs with a rate grow on their own until maturity. */
 export function assetValue(a) {
   if (a.status === 'closed') return 0;
   let v = Number(a.current_value) || 0;
-  const det = assetDetails(a);
-  if ((GROWS.has(a.asset_type) || a.asset_type === 'Bond / Debenture') && det.auto !== false && Number(a.interest_rate) > 0 && a.bought_on && Number(a.invested) > 0 && !(a.asset_type === 'Bond / Debenture' && !det.auto)) {
+  const det = assetDetails(a), rated = Number(a.interest_rate) > 0 && a.bought_on && Number(a.invested) > 0;
+  if (GROWS.has(a.asset_type) && det.auto !== false && a.bought_on && (rated || Number(det.maturity_amount) > 0)) v = depositValue(a).value;
+  else if (a.asset_type === 'Bond / Debenture' && det.auto && rated) {
     const end = a.maturity_date && a.maturity_date < today() ? a.maturity_date : today();
-    const yrs = Math.max(0, (new Date(end) - new Date(a.bought_on)) / (365.25 * 864e5));
-    const n = { Monthly: 12, Quarterly: 4, 'Half-yearly': 2, Yearly: 1, Simple: 0 }[det.compounding || 'Quarterly'];
-    v = n ? Number(a.invested) * Math.pow(1 + Number(a.interest_rate) / 100 / n, n * yrs) : Number(a.invested) * (1 + Number(a.interest_rate) / 100 * yrs);
+    v = grow(Number(a.invested), Number(a.interest_rate), det.compounding, a.bought_on, end);
   }
   return v * fxRate(a.currency);
 }

@@ -11,6 +11,7 @@ import * as PX from '../prices.js';
 import * as CH from '../charges.js';
 import * as SE from '../sipengine.js';
 import * as R from '../returns.js';
+import * as DP from './deposits.js';
 import * as RU from './returnsui.js';
 
 export const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'SGD', 'AED', 'CAD', 'AUD', 'JPY', 'CHF', 'HKD', 'CNY', 'TWD', 'KRW', 'ZAR', 'NZD', 'SEK', 'SAR', 'KWD', 'QAR', 'DKK', 'NOK', 'PLN', 'MYR', 'THB', 'IDR', 'BRL', 'MXN', 'ILS', 'TRY', 'BHD', 'OMR'];
@@ -18,17 +19,17 @@ const RATE_TYPES = new Set(['Bank FD', 'Corporate FD', 'Recurring Deposit', 'Loa
 const accOpts = sel => options(C.activeAccounts().map(a => [a.id, a.name]), sel, { blank: "Don't deduct from an account" });
 
 /** Money that left an account to buy a holding: an Investment expense (or a hidden one for loans given). */
-export function paidFrom(accountId, amount, date, asset, label, fx) {
+export function paidFrom(accountId, amount, date, asset, label, fx, id) {
   if (!accountId || !(amount > 0)) return;
   amount = Math.round(amount * (fx || C.fxRate(asset.currency || 'INR')) / C.fxRate(S.get('Accounts', accountId)?.currency || 'INR') * 100) / 100;
   const lent = asset.asset_type === 'Loan Given';
-  return S.add('Transactions', { date, type: 'Expense', category: lent ? 'Transfers & Remittance' : 'Investment', description: label || asset.name,
+  return S.add('Transactions', { id, date, type: 'Expense', category: lent ? 'Transfers & Remittance' : 'Investment', description: label || asset.name,
     amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: lent });
 }
-function creditTo(accountId, amount, date, asset, label, fx) {
+export function creditTo(accountId, amount, date, asset, label, fx, id) {
   if (!accountId || !(amount > 0)) return;
   amount = Math.round(amount * (fx || C.fxRate(asset.currency || 'INR')) / C.fxRate(S.get('Accounts', accountId)?.currency || 'INR') * 100) / 100;
-  return S.add('Transactions', { date, type: 'Income', category: asset.asset_type === 'Loan Given' ? 'Self Transfer' : 'Investment Proceeds', description: label,
+  return S.add('Transactions', { id, date, type: 'Income', category: asset.asset_type === 'Loan Given' ? 'Self Transfer' : 'Investment Proceeds', description: label,
     amount, account_id: accountId, tags: `asset:${asset.id}`, source: 'One-off', exclude_reports: true });
 }
 
@@ -83,7 +84,7 @@ export function openAssetForm(existing = null, preset = {}) {
     <div class="grid2" id="af-units"><label><span id="af-u-l">Units held</span><input name="units" type="number" step="any" value="${esc(a.units)}"></label>
       <label><span id="af-p-l">Avg. purchase price</span><input name="avg_price" type="number" step="any" value="${esc(a.avg_price)}"></label></div>
     <label id="af-held">Held in account<select name="account_id">${options(C.activeAccounts().map(x => [x.id, x.name]), a.account_id, { blank: 'None' })}</select></label>
-    <div class="grid2" id="af-vals"><label><span id="af-cur-l">Current value *</span><input name="current_value" type="number" step="any" value="${esc(a.current_value)}" placeholder="Total value"></label>
+    <div class="grid2" id="af-vals"><label id="af-cur-w"><span id="af-cur-l">Current value *</span><input name="current_value" type="number" step="any" value="${esc(a.current_value)}" placeholder="Total value"></label>
       <label><span id="af-inv-l">Total invested</span><input name="invested" type="number" step="any" value="${esc(a.invested)}"></label></div>
     <p class="hint" id="af-inv-h" style="margin-top:-.25rem"></p>
     ${existing ? '' : `<div class="fx-box" id="af-fx" hidden><div class="row between"><b class="small">Exchange rate</b><span class="xs muted" id="af-fx-src">on the purchase date</span></div>
@@ -97,9 +98,11 @@ export function openAssetForm(existing = null, preset = {}) {
       <input type="hidden" name="count_monthly_investment" value="${a.count_monthly_investment === '' ? '' : a.count_monthly_investment ? '1' : '0'}"><p class="neg xs" id="af-count-e" hidden>Choose one to continue</p></div>
     <div id="af-rate" class="rate-box" hidden><div class="grid2"><label>Interest rate (%)<input name="interest_rate" type="number" step="any" value="${t === 'Loan Given' ? '' : esc(a.interest_rate)}" placeholder="e.g. 7.1"></label>
         <label>Compounding<select name="compounding">${options(['Quarterly', 'Monthly', 'Half-yearly', 'Yearly', ['Simple', 'Simple interest (no compounding)']], det.compounding || 'Quarterly')}</select></label></div>
-      <div class="grid2"><label>Investment date<input type="date" name="inv_date" value="${esc(a.bought_on)}"></label><label>Maturity date<input name="maturity_date" type="date" value="${esc(a.maturity_date)}"></label></div>
+      <div class="grid2"><label><span id="af-start-l">Investment date</span><input type="date" name="inv_date" value="${esc(a.bought_on)}"></label><label>Maturity date<input name="maturity_date" type="date" value="${esc(a.maturity_date)}"></label></div>
+      ${DP.tenureFields()}
       <label class="check"><input type="checkbox" name="auto" ${det.auto === false ? '' : 'checked'}> <span>Keep the value updated automatically<span class="hint" style="display:block;margin:0">Updates daily from the rate and dates.</span></span></label>
-      <div class="grid2" id="af-rd" hidden><label>Monthly instalment<input name="instalment" type="number" step="any" value="${esc(det.instalment || '')}"></label><label>Paid<select name="paid_freq">${options(['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'], det.paid_freq || 'Monthly')}</select></label></div></div>
+      <div id="af-rd" hidden><label>Monthly instalment<input name="instalment" type="number" step="any" inputmode="decimal" value="${esc(det.instalment || '')}"></label><p class="xs muted" id="af-rd-h" style="margin:0"></p></div>
+      ${DP.maturityFields(existing, a)}</div>
     <div id="af-split-w" hidden><button type="button" class="link small" data-split>${icon('sliders', 'icon-svg i14')} Customize asset allocation split</button>
       <div id="af-split" class="rate-box" hidden><div class="row between"><b class="small">Asset allocation</b><button type="button" class="link xs" data-split-reset>Reset &amp; close</button></div>
         <div class="chip-wrap" style="margin:.5rem 0">${Object.keys(SPLIT_PRESETS).map(k => `<button type="button" class="chip" data-preset="${esc(k)}">${esc(k)}</button>`).join('')}</div>
@@ -136,6 +139,7 @@ export function openAssetForm(existing = null, preset = {}) {
       el.querySelector('#af-inv-h').textContent = isGold ? 'Auto-calculated from weight × price per gram' : invHint(ty);
       el.querySelector('#af-cur-l').textContent = loan ? 'Still owed to you *' : 'Current value *';
       show('#af-loan', loan); show('#af-rate', rated); show('#af-rd', ty === 'Recurring Deposit');
+      DP.syncForm(el, f, ty, existing);
       show('#af-count', !NO_COUNT.has(ty) && !rated);
       show('#af-split-w', SPLITTABLE.has(ty));
       const fl = el.querySelector('#af-from-l'); if (fl) fl.textContent = loan ? 'Lent from' : 'Paid from (optional)';
@@ -269,7 +273,8 @@ export function openAssetForm(existing = null, preset = {}) {
       d.count_monthly_investment = countVis ? fd.count_monthly_investment === '1' : false;
       const dd = { ...det };
       if (ty === 'Physical Gold / Silver' || ty === 'Digital (ETF / SGB / MF)') { dd.metal = fd.metal; if (fd.metal === 'Gold' && ty === 'Physical Gold / Silver') dd.purity = fd.purity; else delete dd.purity; }
-      if (!el.querySelector('#af-rate').hidden) { dd.compounding = fd.compounding; dd.auto = !!fd.auto; if (ty === 'Recurring Deposit') { dd.instalment = num(fd.instalment); dd.paid_freq = fd.paid_freq; } }
+      if (!el.querySelector('#af-rate').hidden) { dd.compounding = fd.compounding; dd.auto = !!fd.auto; }
+      if (DP.isDeposit(d)) { const bad = DP.readForm(f, d, dd, existing); if (bad) { toast(bad, 'err'); again = false; return; } }
       if (split && !el.querySelector('#af-split-w').hidden) dd.alloc = split; else delete dd.alloc;
       if (fd.subclass) dd.subclass = fd.subclass.trim(); else delete dd.subclass;
       d.details = Object.keys(dd).length ? JSON.stringify(dd) : '';
@@ -287,10 +292,12 @@ export function openAssetForm(existing = null, preset = {}) {
           if (ef !== C.efCounts(saved)) C.setEmergency(saved, ef); close(); if (again) setTimeout(() => openAddPicker('asset'), 280); return;
         }
         const row = S.add('Assets', { ...d, status: 'active', realized_gain: 0 }); saved = row.id;
+        if (dd.rd_plan) { DP.run(); toast('Recurring deposit added'); if (ef !== C.efCounts(saved)) C.setEmergency(saved, ef); close(); if (again) setTimeout(() => openAddPicker('asset'), 280); return; }
         const txId = paidFrom(paid, Number(d.invested), d.bought_on || C.today(), row, undefined, fxR || undefined)?.id || '';
         S.add('Trades', { asset_id: row.id, date: d.bought_on || C.today(), kind: 'buy', units: d.units || '', price: d.avg_price || '', amount: Number(d.invested) || 0, account_id: paid || '', note: 'Opening position', tx_id: txId, fx_rate: fxR });
         toast('Asset added successfully');
       }
+      if (DP.isDeposit(d)) DP.run();
       if (ef !== C.efCounts(saved)) C.setEmergency(saved, ef);
       close();
       if (again) setTimeout(() => openAddPicker('asset'), 280);
@@ -407,6 +414,8 @@ async function deleteTrade(tr) {
   const u = Number(tr.units) || 0, amt = Number(tr.amount) || 0, units = Number(a.units) || 0, inv = Number(a.invested) || 0;
   let patch = {};
   if (tr.kind === 'buy') { const nu = Math.max(0, units - u), ni = Math.max(0, inv - C.tradeValue(tr)); patch = u ? { units: nu, invested: ni, avg_price: nu ? ni / nu : 0, current_value: Number(a.last_price) ? nu * a.last_price : Math.max(0, a.current_value - amt) } : { invested: ni, current_value: Math.max(0, a.current_value - amt) }; }
+  else if (tr.kind === 'sell' && !u && a.status === 'closed') { patch = { status: 'active', current_value: inv, realized_gain: (Number(a.realized_gain) || 0) - (Number(tr.gain) || 0) };
+    if (DP.isDeposit(a)) patch.details = JSON.stringify({ ...C.assetDetails(a), on_maturity: 'ask' }); }   // don't let it pay itself out again straight away
   else if (tr.kind === 'sell') { const nu = units + u, ni = inv + (Number(tr.cost) || 0); patch = { units: u ? nu : a.units, invested: ni, avg_price: nu ? ni / nu : a.avg_price, current_value: Number(a.current_value) + amt, realized_gain: (Number(a.realized_gain) || 0) - (Number(tr.gain) || 0), status: 'active' }; }
   else if (tr.kind === 'repay') patch = { current_value: Number(a.current_value) + amt, status: 'active' };
   else if (tr.kind === 'dividend') patch = { realized_gain: (Number(a.realized_gain) || 0) - amt };
@@ -455,7 +464,7 @@ export function renderAssetPage(root, id) {
   const det = [['Product type', a.asset_type], ['Sub-class', det0.subclass || ''], ['Instrument code', a.ticker ? a.ticker.replace(/^(AMFI|CG):/, '') : ''], ['Currency', a.currency || 'INR'],
     ['Purchase price', Number(a.avg_price) ? cur + fmtNum(a.avg_price, 2, 4) : ''], ['Purchase date', a.bought_on ? niceDate(a.bought_on) : ''],
     ['Interest rate', a.interest_rate ? a.interest_rate + '%' : ''], ['Compounding', RATED.has(a.asset_type) && a.interest_rate ? det0.compounding || 'Quarterly' : ''], ['Metal', det0.metal ? det0.metal + (det0.purity ? ' · ' + det0.purity : '') : ''], ['Matures on', a.maturity_date ? `${niceDate(a.maturity_date)}${days > 0 ? ` · in ${days} days` : ' · matured'}` : ''],
-    ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], ['Held in', S.get('Accounts', a.account_id)?.name]].filter(([, x]) => x);
+    ...DP.detailRows(a), ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], ['Held in', S.get('Accounts', a.account_id)?.name]].filter(([, x]) => x);
   root.innerHTML = `
     <div class="pg-head" style="margin-bottom:.75rem"><div style="min-width:0"><h1>${esc(a.name)}</h1><p class="page-sub">${esc(a.asset_type)}${a.status === 'closed' ? ' · closed' : ''}</p></div>
       <div class="pg-act"><button class="hbtn plain" data-t="back" aria-label="Back">${lucide('arrow-left', 'icon-svg i16')}</button><button class="hbtn" data-t="edit" aria-label="Edit">${icon('pencil', 'icon-svg i16')}</button><button class="hbtn plain" data-t="kebab" aria-label="More">${icon('more', 'icon-svg i16')}</button></div></div>
@@ -471,6 +480,7 @@ export function renderAssetPage(root, id) {
       ${PX.linkKind(a.asset_type) && Number(a.units) > 0 || a.ticker ? `<div class="px-bar"><span class="px-src">${a.ticker ? `${icon('check', 'icon-svg i12')} ${esc(PX.priceLabel(a))}${Number(a.last_price) ? ` · ${esc(a.price_at ? niceDate(a.price_at) : 'today')}` : ' · not fetched yet'}` : `${icon('alert', 'icon-svg i12')} No live price linked — showing your last trade price`}</span>
         <button class="btn small px-btn" data-t="${a.ticker ? 'refresh' : 'link'}">${lucide(a.ticker ? 'refresh-cw' : 'link', 'icon-svg i14')} ${a.ticker ? 'Refresh price' : 'Find live price'}</button></div>`
         : ['Bank FD', 'Corporate FD', 'Recurring Deposit'].includes(a.asset_type) && a.interest_rate ? '<p class="xs muted" style="margin-top:.5rem">Worked out from the interest rate and dates. Updated daily.</p>' : ''}
+      ${DP.actions(a)}
       ${a.status !== 'closed' && tradable ? `<div class="row gap" style="margin-top:1rem"><button class="btn small grow" data-t="buy">${icon('plus', 'icon-svg i14')} ${loan ? 'Lend more' : 'Buy'}</button><button class="btn small ghost grow" data-t="sell">${loan ? 'Repayment' : 'Sell'}</button>
         ${loan ? '' : '<button class="btn small ghost grow" data-t="dividend">Dividend</button>'}</div>` : ''}</section>
     ${ordersCard(a)}
@@ -818,8 +828,9 @@ export function renderAssets(el, cls) {
     if (b?.hasAttribute('data-bcls')) return bulkClass(el);
     if (b?.hasAttribute('data-bmore')) return menu(b, [{ label: 'Set geography', icon: lucide('circle-dashed'), onClick: () => bulkGeo(el) }, { label: 'Assign account', icon: lucide('landmark'), onClick: () => bulkAccount(el) }]);
     const mm = e.target.closest('[data-amenu]'); if (mm) { const a = S.get('Assets', mm.dataset.amenu), loan = a.asset_type === 'Loan Given';
-      return menu(mm, [{ label: loan ? 'Lend more' : 'Buy', icon: icon('plus'), onClick: () => tradeForm(a, 'buy') }, { label: loan ? 'Record repayment' : 'Sell', icon: '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>', onClick: () => tradeForm(a, 'sell') },
-        ...(loan ? [] : [{ label: 'Dividend', icon: lucide('coins'), onClick: () => dividendForm(a) }]), '-',
+      const trade = [{ label: loan ? 'Lend more' : 'Buy', icon: icon('plus'), onClick: () => tradeForm(a, 'buy') }, { label: loan ? 'Record repayment' : 'Sell', icon: '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>', onClick: () => tradeForm(a, 'sell') },
+        ...(loan ? [] : [{ label: 'Dividend', icon: lucide('coins'), onClick: () => dividendForm(a) }])];
+      return menu(mm, [...(DP.isDeposit(a) ? DP.menuItems(a) : trade), '-',
         { label: 'Edit', icon: icon('pencil'), onClick: () => openAssetForm(a) },
         { label: 'Delete', icon: lucide('trash-2'), danger: true, onClick: async () => { if (await confirmBox(`Delete ${a.name}? Its trades go too; linked transactions stay.`)) { S.all('Trades').filter(t => t.asset_id === a.id).forEach(t => S.remove('Trades', t.id)); S.remove('Assets', a.id); } } }]); }
     const id = e.target.closest('[data-asset]')?.dataset.asset; if (id && !e.target.closest('input')) openAssetDetail(id);

@@ -92,6 +92,11 @@ def main(out):
         if str(start) <= r['date'] <= str(today):
             window.setdefault(r['code'], {})[r['date']] = r['nav']
 
+    counts = {}                                 # funds per NAV date, so nav_due.py can tell when a day is in
+    for days_of in window.values():
+        for d in days_of:
+            counts[d] = counts.get(d, 0) + 1
+
     stamp = now.strftime('%Y-%m-%dT%H:%M:%SZ')
     os.makedirs(f'{out}/n', exist_ok=True)
 
@@ -107,7 +112,8 @@ def main(out):
         shards[int(c) % SHARDS][c] = {'i': r['isin'] or r['isin2'], 'n': r['nav'], 'd': r['date'], 'h': sorted(window.get(c, {}).items())}
     for i, shard in enumerate(shards):
         save(f'n/{i}.json', shard)
-    save('meta.json', {'updated': stamp, 'from': str(start), 'to': str(today), 'latest': newest, 'funds': len(funds), 'source': 'AMFI'})
+    save('meta.json', {'updated': stamp, 'from': str(start), 'to': str(today), 'latest': newest, 'funds': len(funds), 'source': 'AMFI',
+                       'counts': dict(sorted(counts.items()))})
     print(f'Wrote {len(funds)} schemes, {start} to {today}')
 
 

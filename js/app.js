@@ -1,3 +1,4 @@
+import * as DP from './views/deposits.js';
 import './chevfx.js';
 import { nav, initNav, cur, replaceRoute } from './nav.js';
 import { applyCustomClasses } from './types.js';
@@ -174,7 +175,12 @@ function demoBar() {
 // Google tokens last an hour. When one has run out, hop to Google and straight back (no screen, no tap) to get a
 // new one — at most once every 10 minutes, so a refused attempt can never loop. Unsaved changes stay on the device.
 /** After data loads: keep SIP-plan SIPs in Recurring, place due SIP orders and fill those whose NAV / price is out, then refresh prices. */
-async function afterLoad() { try { SE.migrateCharges(); } catch (e) { console.warn(e); } try { ensureLiabCategory(); fixLoanPayments(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
+async function afterLoad() { runDeposits(); try { SE.migrateCharges(); } catch (e) { console.warn(e); } try { ensureLiabCategory(); fixLoanPayments(); } catch (e) { console.warn(e); } await runOrders(); PX.refreshAll().catch(() => {}); }
+/** Pay RD instalments that fell due and settle deposits that matured. Only on data that has just been read from the sheet. */
+function runDeposits() {
+  if (['offline', 'error', 'auth'].includes(S.status.state)) return;
+  try { const n = DP.run(); if (n) toast(n === 1 ? '1 deposit entry added' : `${n} deposit entries added`); } catch (e) { console.warn('deposits', e); }
+}
 async function runOrders() {
   try { SE.syncPlans(); const r = await SE.run(); if (r.filled) toast(`${r.filled} order${r.filled === 1 ? '' : 's'} filled at the published NAV / price`); SE.repairNavs().catch(() => {}); } catch (e) { console.warn('orders', e); }
 }
@@ -237,7 +243,7 @@ window.addEventListener('mm:sheetclosed', () => { if (!document.querySelector('.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.getBackend()) return;
   if (S.getBackend().name === 'google' && !google.hasValidToken()) { S.status.state = 'auth'; renderStatus(); autoReconnect(); return; }
-  S.refresh();
+  S.refresh().then(runDeposits);
 });
 
 P.applyTheme(); P.applyTextSize();

@@ -105,7 +105,8 @@ main { max-width: 56rem; margin: 0 auto; padding: .25rem 1rem 7rem; }
 .pos-tint { background: color-mix(in srgb, var(--pos-weak) 50%, transparent); } .neg-tint { background: color-mix(in srgb, var(--neg-weak) 50%, transparent); }
 .two-col { display: grid; grid-template-columns: 1fr; gap: .75rem; margin-top: .75rem; }
 @media (min-width: 700px) { .two-col { grid-template-columns: 1fr 1fr; } }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .625rem; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .625rem; }
+.form input[type=date] { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .links { display: flex; justify-content: flex-end; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; }
 .links a { font-size: .6875rem; font-weight: 500; } .links a:first-child { margin-right: auto; }

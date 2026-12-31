@@ -5,12 +5,13 @@ on:
   schedule:
     # Every hour, because GitHub starts scheduled jobs late and drops some when it is busy.
     # AMFI publishes in the evening, so the evening hours get a second try.
+    # Once a day's NAVs are in, scripts/nav_due.py makes the later runs stop straight away.
     - cron: '23 * * * *'         # :53 past every hour IST
     - cron: '53 15-19 * * *'     # also 9:23 pm to 1:23 am IST
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/nav.yml', 'scripts/build_nav.py']
+    paths: ['.github/workflows/nav.yml', 'scripts/build_nav.py', 'scripts/nav_due.py']
 permissions:
   contents: write
 concurrency:
@@ -21,9 +22,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Is anything new due?
+        id: check
+        run: python3 scripts/nav_due.py
       - name: Build NAV files from AMFI
+        if: steps.check.outputs.due == 'true'
         run: python3 scripts/build_nav.py "$RUNNER_TEMP/nav"
       - name: Publish to nav-data
+        if: steps.check.outputs.due == 'true'
         env:
           TOKEN: ${{ github.token }}
         run: |
