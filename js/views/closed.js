@@ -4,7 +4,7 @@ import * as C from '../calc.js';
 import * as R from '../returns.js';
 import { inr, pct, esc, sheet, niceDate, privacy, fmtNum, fmtUnits, CLASS_COLORS } from '../ui.js';
 import { icon } from '../icons.js';
-import { isDeposit } from './deposits.js';
+import { isDeposit, bankOf } from './deposits.js';
 
 const DEPOSIT_LIKE = /FD|Deposit|Bond|Debenture|Savings|PPF|EPF/i;
 const day = d => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -72,6 +72,7 @@ export function completedPage(a, trades, details) {
       ${ret.rate != null ? `<button class="ret-line" data-t="ret" style="margin-top:.75rem">${R.tag(ret)}${icon('chevr', 'icon-svg i12 muted')}</button>` : ''}</section>
     <section class="card"><p class="label" style="margin-bottom:.75rem">Summary</p><div class="det-grid">
       ${cell('Started on', day(s.start))}${cell('Ended on', day(s.end))}${cell('Held for', span(s.start, s.end))}
+      ${isDeposit(a) ? cell('Bank account', S.get('Accounts', bankOf(a))?.name) : ''}
       ${cell('Interest rate', a.interest_rate ? a.interest_rate + '% a year' : '')}${cell('Paid from', s.from)}${cell('Money received in', s.to)}
       ${s.income ? cell(interest ? 'Paid out on the way' : 'Dividends', money(s.income)) : ''}</div></section>
     <section class="card p0"><p class="label" style="padding:1rem 1rem .25rem">What happened</p>${[...trades].reverse().map(row).join('') || '<p class="xs muted" style="padding:0 1rem 1rem">No entries recorded.</p>'}</section>

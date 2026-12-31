@@ -12,8 +12,17 @@ export const matured = a => !!a.maturity_date && a.maturity_date <= C.today();
 const money = x => inr(x, { full: true });
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const plusDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const AFTER = [['credit', 'Put the money in my account'], ['ask', 'Just remind me'], ['renew_all', 'Renew principal + interest'], ['renew_principal', 'Renew principal, pay me the interest']];
-const PAYOUT = [['cumulative', 'At maturity'], ['monthly', 'Paid out monthly'], ['quarterly', 'Paid out quarterly']];
+const AFTER = [['credit', 'Put the money in this bank account'], ['ask', 'Just remind me'], ['renew_all', 'Renew principal + interest'], ['renew_principal', 'Renew principal, pay me the interest']];
+const PAYOUT = [['cumulative', 'At maturity'], ['monthly', 'Every month'], ['quarterly', 'Every quarter']];
+/** The bank account a deposit sits in: interest and maturity money go back there. */
+export const bankOf = a => a.account_id || C.assetDetails(a).to_account || '';
+/** Asked first on the form. Money comes back to this account, so there is no separate "where does it go" question. */
+export function bankField(existing, a) {
+  const now = existing ? bankOf(a) || sourceAccount(a) : a.account_id || '';
+  const list = C.activeAccounts().filter(x => x.type === 'Bank account' || x.id === now);
+  return `<label id="dp-bank" hidden><span id="dp-bank-l">Bank account *</span><select name="bank">${options(list.map(x => [x.id, x.name]), now, { blank: 'Choose your bank' })}</select>
+    <span class="hint" style="margin:0">${list.length ? 'Interest and maturity money come back to this account.' : 'Add your bank on the Accounts page first, then open this again.'}</span></label>`;
+}
 /** The account the deposit's money first came out of. */
 function sourceAccount(a) {
   return C.assetDetails(a).paid_from || S.all('Trades').find(t => t.asset_id === a.id && t.kind === 'buy' && t.account_id)?.account_id
@@ -23,9 +32,8 @@ function sourceAccount(a) {
 // ── Add / edit form ────────────────────────────────────────────────
 export const tenureFields = () => `<div class="grid2" id="dp-tenure"><label>Or tenure: months<input name="ten_m" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 12"></label><label>Days<input name="ten_d" type="number" min="0" step="1" inputmode="numeric" placeholder="e.g. 76"></label></div>`;
 export function maturityFields(existing, a) {
-  const det = C.assetDetails(a), to = det.to_account || (existing ? sourceAccount(a) : '');
-  return `<div id="dp-more"><label id="dp-payout">Interest<select name="payout">${options(PAYOUT, det.payout || 'cumulative')}</select></label>
-    <label>Money comes back to<select name="to_account">${options(C.activeAccounts().map(x => [x.id, x.name]), to, { blank: 'Choose an account' })}</select></label>
+  const det = C.assetDetails(a);
+  return `<div id="dp-more"><label id="dp-payout">Interest paid<select name="payout">${options(PAYOUT, det.payout || 'cumulative')}</select><span class="hint" style="margin:0">At maturity: the bank adds interest to the deposit every quarter (simple interest under 6 months).</span></label>
     <label>On maturity<select name="on_maturity">${options(AFTER, det.on_maturity || (existing ? 'ask' : 'credit'))}</select></label>
     <label>Bank's maturity amount (optional)<input name="maturity_amount" type="number" step="any" inputmode="decimal" value="${esc(det.maturity_amount || '')}" placeholder="From your FD receipt"></label>
     <p class="xs" id="dp-est" style="margin:0"></p></div>`;
@@ -33,6 +41,16 @@ export function maturityFields(existing, a) {
 export function syncForm(el, f, ty, existing) {
   const dep = TYPES.has(ty), rd = ty === 'Recurring Deposit', $ = q => el.querySelector(q);
   $('#dp-more').hidden = !dep; $('#dp-tenure').hidden = !dep;
+  // a deposit asks for its bank at the top instead of "Held in"; how it compounds follows from the term, so it isn't asked
+  $('#dp-bank').hidden = !dep; if (dep) $('#af-held').hidden = true;
+  $('#dp-bank-l').textContent = `Which bank is this ${rd ? 'RD' : 'FD'} with? *`;
+  f.compounding.closest('label').hidden = dep; f.compounding.closest('.grid2').style.gridTemplateColumns = dep ? 'minmax(0,1fr)' : '';
+  // paid from the same bank unless you pick cash or something else
+  if (f.paid_from) {
+    const auto2 = () => { if (!el.dataset.paid && (f.paid_from.dataset.auto || !f.paid_from.value)) { const v = TYPES.has(f.asset_type_now) ? f.bank.value : ''; f.paid_from.value = v; f.paid_from.dataset.auto = v ? '1' : ''; } };
+    if (!el.dataset.payWired) { el.dataset.payWired = '1'; f.paid_from.addEventListener('change', () => { el.dataset.paid = '1'; }); f.bank.addEventListener('change', auto2); }
+    f.asset_type_now = ty; auto2();
+  }
   // the value works itself out, so it is only asked for when automatic updating is off
   const auto = dep && f.auto.checked;
   $('#af-cur-w').hidden = auto; $('#af-inv-l').closest('label').hidden = rd && (!existing || C.assetDetails(existing).rd_plan === true);
@@ -48,8 +66,8 @@ export function syncForm(el, f, ty, existing) {
     f.compounding.addEventListener('change', () => { compTouched = true; });
     const estimate = () => {
       const s = f.inv_date.value, e = f.maturity_date.value, rate = Number(f.interest_rate.value) || 0;
-      // banks pay simple interest on deposits shorter than six months
-      if (!compTouched && s && e && f.asset_type_now !== 'Recurring Deposit') f.compounding.value = days(s, e) < 181 ? 'Simple' : 'Quarterly';
+      // banks pay simple interest on deposits shorter than six months, otherwise compound every quarter
+      if (!compTouched) f.compounding.value = f.asset_type_now !== 'Recurring Deposit' && s && e && days(s, e) < 181 ? 'Simple' : 'Quarterly';
       const isRd = f.asset_type_now === 'Recurring Deposit', p = Number(isRd ? f.instalment.value : f.invested.value) || 0;
       const n = isRd && s && e ? C.rdDates(s, e, e).length : 0;
       $('#af-rd-h').textContent = isRd && n ? `${n} instalments, ${money(n * p)} in all. Each new one is taken from the “Paid from” account on its date.` : '';
@@ -70,11 +88,10 @@ export function syncForm(el, f, ty, existing) {
 export function readForm(f, d, dd, existing) {
   const rd = d.asset_type === 'Recurring Deposit', end = d.maturity_date, start = d.bought_on;
   if (end && end <= start) return 'The maturity date must be after the start date';
-  dd.on_maturity = f.on_maturity.value; dd.to_account = f.to_account.value; dd.payout = rd ? 'cumulative' : f.payout.value;
+  if (!d.account_id) return 'Choose the bank account for this deposit';
+  dd.on_maturity = f.on_maturity.value; dd.to_account = d.account_id; dd.payout = rd ? 'cumulative' : f.payout.value;
   if (Number(f.maturity_amount.value) > 0) dd.maturity_amount = Number(f.maturity_amount.value); else delete dd.maturity_amount;
-  if (!existing && !dd.to_account) dd.to_account = f.paid_from?.value || '';
   if (dd.on_maturity !== 'ask' && !end) return 'Enter the maturity date or tenure';
-  if (dd.on_maturity !== 'ask' && !dd.to_account) return 'Choose the account the money comes back to';
   // payouts and instalments dated before today were already handled outside the app
   if (!existing) { dd.from = C.today(); dd.paid_from = f.paid_from?.value || ''; }
   if (rd && (!existing || dd.rd_plan)) {
@@ -165,8 +182,8 @@ export function actions(a) {
 export function detailRows(a) {
   if (!isDeposit(a)) return [];
   const det = C.assetDetails(a), r = a.maturity_date && Number(a.interest_rate) > 0 ? C.depositValue(a, a.maturity_date) : null;
-  return [['Monthly instalment', C.isRdPlan(a) ? money(det.instalment) : ''], ['At maturity', r && a.status !== 'closed' ? money(r.value) : ''], ['Interest', det.payout && det.payout !== 'cumulative' ? PAYOUT.find(x => x[0] === det.payout)[1] : ''],
-    ['On maturity', a.status !== 'closed' ? AFTER.find(x => x[0] === (det.on_maturity || 'ask'))[1] : ''], ['Comes back to', S.get('Accounts', det.to_account)?.name]];
+  return [['Monthly instalment', C.isRdPlan(a) ? money(det.instalment) : ''], ['At maturity', r && a.status !== 'closed' ? money(r.value) : ''], ['Interest paid', (PAYOUT.find(x => x[0] === det.payout) || PAYOUT[0])[1]],
+    ['On maturity', a.status !== 'closed' ? AFTER.find(x => x[0] === (det.on_maturity || 'ask'))[1] : ''], ['Comes back to', det.to_account !== bankOf(a) ? S.get('Accounts', det.to_account)?.name : '']];
 }
 export const menuItems = a => [{ label: matured(a) ? 'Receive money' : 'Withdraw early', icon: lucide('landmark'), onClick: () => openClose(a) },
   ...(matured(a) && a.asset_type !== 'Recurring Deposit' ? [{ label: 'Renew', icon: icon('plus'), onClick: () => openRenew(a) }] : [])];
@@ -180,7 +197,7 @@ export function openClose(a) {
     <label>Bank's charges / penalty / tax (optional)<input name="charges" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
     <label>Amount that reached you<input name="amount" type="number" step="any" min="0" inputmode="decimal" value="${value(start)}" required></label>
     <p class="xs muted" id="dw-sum" style="margin:-.25rem 0 0"></p>
-    <label>Into account<select name="acc">${options(accs, det.to_account || sourceAccount(a) || a.account_id, { blank: 'No account (only close it)' })}</select></label>
+    <label>Into account<select name="acc">${options(accs, det.to_account || a.account_id || sourceAccount(a) || a.account_id, { blank: 'No account (only close it)' })}</select></label>
     ${early ? '<p class="xs muted">Banks usually pay a lower rate when you break a deposit. Type the amount your bank actually paid.</p>' : ''}
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">${early ? 'Withdraw' : 'Receive'}</button></div></form>`, { sub: a.name, onMount(el, done) {
     const f = el.querySelector('#dw'); let own = false;
@@ -200,7 +217,7 @@ export function openRenew(a) {
   const det = C.assetDetails(a), amount = C.depositValue(a, a.maturity_date).value;
   sheet('Renew deposit', `<form class="form" id="dr"><p class="small">Starts ${niceDate(a.maturity_date)} for the same length of time, at ${esc(a.interest_rate)}%. Edit the new one if the bank's rate changed.</p>
     <label>Renew<select name="mode">${options([['renew_all', `Principal + interest (${money(amount)})`], ['renew_principal', `Principal only (${money(a.invested)})`]], 'renew_all')}</select></label>
-    <label id="dr-acc">Interest goes into<select name="acc">${options(C.activeAccounts().map(x => [x.id, x.name]), det.to_account || sourceAccount(a), { blank: 'Choose an account' })}</select></label>
+    <label id="dr-acc">Interest goes into<select name="acc">${options(C.activeAccounts().map(x => [x.id, x.name]), det.to_account || a.account_id || sourceAccount(a), { blank: 'Choose an account' })}</select></label>
     <div class="row gap" style="margin-top:.75rem"><button type="button" class="btn ghost grow" data-close>Cancel</button><button class="btn grow">Renew</button></div></form>`, { sub: a.name, onMount(el, done) {
     const f = el.querySelector('#dr'), sync = () => { el.querySelector('#dr-acc').hidden = f.mode.value === 'renew_all'; };
     f.mode.addEventListener('change', sync); sync();

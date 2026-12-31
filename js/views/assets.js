@@ -69,6 +69,7 @@ export function openAssetForm(existing = null, preset = {}) {
       <div class="link-res" id="af-res" hidden></div>
       <p class="hint" id="af-link-h">Search ticker to auto-fill name and link live price.</p><p class="xs" id="af-price"></p>
       <input type="hidden" name="ticker" value="${esc(a.ticker)}"><input type="hidden" name="last_price" value="${esc(a.last_price)}"><input type="hidden" name="price_at" value="${esc(a.price_at)}"></div>
+    ${DP.bankField(existing, a)}
     <div class="grid2"><label>Name *<input name="name" value="${esc(a.name)}" required placeholder="e.g. SBI FD 3yr"></label>
       <label>Currency<select name="currency">${options(CURRENCIES, a.currency || 'INR')}</select></label></div>
     <label id="af-bought"><span id="af-date-l">Bought on</span><input type="date" name="bought_on" value="${esc(a.bought_on)}"><span class="hint" style="margin:0">Units held on this date. Blank means today.</span></label>
@@ -259,7 +260,7 @@ export function openAssetForm(existing = null, preset = {}) {
         if (!(Number(f.buy_px.value) > 0) && !(fund || SE.canPrice(fa))) { toast('Enter the price you paid', 'err'); again = false; return; } }
       if (countVis && f.count_monthly_investment.value === '') { el.querySelector('#af-count-e').hidden = false; el.querySelector('#af-count').scrollIntoView({ behavior: 'smooth', block: 'center' }); again = false; return; }
       const fd = formData(f);
-      const d = { name: fd.name, category: cat.value, asset_type: ty, currency: fd.currency, account_id: el.querySelector('#af-held').hidden ? '' : fd.account_id, geography: fd.geography, tags: fd.tags, notes: fd.notes,
+      const d = { name: fd.name, category: cat.value, asset_type: ty, currency: fd.currency, account_id: DP.isDeposit({ asset_type: ty }) ? fd.bank : el.querySelector('#af-held').hidden ? '' : fd.account_id, geography: fd.geography, tags: fd.tags, notes: fd.notes,
         exclude_allocation: fd.exclude_allocation, emergency_fund: fd.emergency_fund, counterparty: fd.counterparty, expected_back: fd.expected_back,
         ticker: PX.linkKind(ty) ? fd.ticker : '', last_price: PX.linkKind(ty) && fd.last_price !== '' ? Number(fd.last_price) : '', price_at: PX.linkKind(ty) ? fd.price_at : '' };
       const num = v => v === '' || v == null ? '' : Number(v);
@@ -464,10 +465,10 @@ export function renderAssetPage(root, id) {
   const days = a.maturity_date ? Math.round((new Date(a.maturity_date) - new Date(C.today())) / 864e5) : null;
   const det = [['Product type', a.asset_type], ['Sub-class', det0.subclass || ''], ['Instrument code', a.ticker ? a.ticker.replace(/^(AMFI|CG):/, '') : ''], ['Currency', a.currency || 'INR'],
     ['Purchase price', Number(a.avg_price) ? cur + fmtNum(a.avg_price, 2, 4) : ''], ['Purchase date', a.bought_on ? niceDate(a.bought_on) : ''],
-    ['Interest rate', a.interest_rate ? a.interest_rate + '%' : ''], ['Compounding', RATED.has(a.asset_type) && a.interest_rate ? det0.compounding || 'Quarterly' : ''], ['Metal', det0.metal ? det0.metal + (det0.purity ? ' · ' + det0.purity : '') : ''], ['Matures on', a.maturity_date ? `${niceDate(a.maturity_date)}${days > 0 ? ` · in ${days} days` : ' · matured'}` : ''],
-    ...DP.detailRows(a), ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], ['Held in', S.get('Accounts', a.account_id)?.name]].filter(([, x]) => x);
+    ['Interest rate', a.interest_rate ? a.interest_rate + '%' : ''], ['Compounding', RATED.has(a.asset_type) && !DP.isDeposit(a) && a.interest_rate ? det0.compounding || 'Quarterly' : ''], ['Metal', det0.metal ? det0.metal + (det0.purity ? ' · ' + det0.purity : '') : ''], ['Matures on', a.maturity_date ? `${niceDate(a.maturity_date)}${days > 0 ? ` · in ${days} days` : ' · matured'}` : ''],
+    ...DP.detailRows(a), ['Owed by', a.counterparty], ['Geography', a.geography], ['Price source', a.ticker ? PX.sourceLabel(a.ticker) : ''], [DP.isDeposit(a) ? 'Bank account' : 'Held in', S.get('Accounts', DP.isDeposit(a) ? DP.bankOf(a) : a.account_id)?.name]].filter(([, x]) => x);
   // Something you no longer hold tells its whole story instead of a ₹0 value.
-  if (a.status === 'closed') root.innerHTML = CL.completedPage(a, trades, det.filter(([k]) => !['Purchase date', 'Interest rate', 'Matures on', 'At maturity', 'On maturity', 'Comes back to', 'Price source', 'Purchase price'].includes(k))
+  if (a.status === 'closed') root.innerHTML = CL.completedPage(a, trades, det.filter(([k]) => !['Purchase date', 'Interest rate', 'Matures on', 'At maturity', 'On maturity', 'Comes back to', 'Price source', 'Purchase price', 'Bank account', 'Interest paid'].includes(k))
     .concat(a.maturity_date ? [['Maturity date', niceDate(a.maturity_date)]] : []));
   else root.innerHTML = `
     <div class="pg-head" style="margin-bottom:.75rem"><div style="min-width:0"><h1>${esc(a.name)}</h1><p class="page-sub">${esc(a.asset_type)}</p></div>
