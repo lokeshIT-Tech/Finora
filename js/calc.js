@@ -330,17 +330,36 @@ export function monthsSince(date) {
   const a = new Date(String(date).slice(0, 10) + 'T00:00:00Z'), b = new Date(today() + 'T00:00:00Z');
   if (!(a < b)) return 0; let m = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth(); if (b.getUTCDate() < a.getUTCDate()) m--; return Math.max(0, m);
 }
+/** The SIP dates of a goal that have come round since its saved amount was typed. When the money goes into a holding,
+ *  a date counts only once a buy is recorded there (a few days early or late is fine); until then it is "waiting". */
+export function goalSips(g, asOf) {
+  const day = Number(g.sip_day) || 0, out = { done: 0, waiting: '', next: '' };
+  if (!(day >= 1 && day <= 31) || !(Number(g.monthly_contribution) > 0)) return null;
+  const on = (y, m) => new Date(Date.UTC(y, m, Math.min(day, new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))).toISOString().slice(0, 10);
+  const early = d => new Date(Date.parse(d) - 3 * 864e5).toISOString().slice(0, 10);
+  const now = today(), y = Number(asOf.slice(0, 4)), m0 = Number(asOf.slice(5, 7)) - 1;
+  const buys = g.invest_id && S.get('Assets', g.invest_id) ? S.all('Trades').filter(t => t.asset_id === g.invest_id && t.kind === 'buy' && t.note !== 'Opening position') : null;
+  for (let i = 0; i < 1200; i++) {
+    const d = on(y, m0 + i);
+    if (d <= asOf) continue;
+    if (d > now) { out.next = d; break; }
+    if (!buys || buys.some(t => t.date >= early(d) && t.date < early(on(y, m0 + i + 1)))) out.done++; else out.waiting = d;
+  }
+  return out;
+}
 export function goalStatus(g) {
   const w = wealth();
-  let current, sinceSaved = 0;
+  let current, sinceSaved = 0, sips = null;
   const fx = fxRate(g.currency || 'INR');   // goals in another currency are compared in rupees
   const rr = (Number(g.expected_return) || 0) / 1200, sip = Number(g.monthly_contribution) || 0;
   if (g.track_by === 'Manual') {
     // "Saved so far" is what you had on the day you typed it; the SIP you run for the goal keeps adding to it every month
     // since then (with the expected return), so progress moves without you editing the goal each month.
     const asOf = String(g.saved_as_of || g.updated_at || g.created_at || today()).slice(0, 10), m = monthsSince(asOf);
-    const base = (Number(g.saved_manual) || 0) * fx, n = Math.floor(m);
-    current = rr ? base * Math.pow(1 + rr, n) + sip * (Math.pow(1 + rr, n) - 1) / rr : base + sip * n; sinceSaved = n;
+    // With a SIP date set, the SIP is added on that date instead of a month after you typed the amount.
+    sips = goalSips(g, asOf);
+    const base = (Number(g.saved_manual) || 0) * fx, held = Math.floor(m), n = sips ? sips.done : held;
+    current = rr ? base * Math.pow(1 + rr, held) + sip * (Math.pow(1 + rr, n) - 1) / rr : base + sip * n; sinceSaved = n;
   }
   else if (g.track_by === 'Net Worth') current = w.netWorth;
   else if (g.track_by === 'Linked') { const ids = String(g.linked_ids || '').split(',').filter(Boolean);
@@ -359,7 +378,7 @@ export function goalStatus(g) {
   }
   const pct = target ? Math.min(1, current / target) : 0;
   const status = current >= target ? 'Done' : projected >= target ? 'On track' : 'Off track';
-  return { current, target, months, projected, needed, pct, status, sinceSaved, saved: g.track_by === 'Manual' ? (Number(g.saved_manual) || 0) * fx : current };
+  return { current, target, months, projected, needed, pct, status, sinceSaved, sips, saved: g.track_by === 'Manual' ? (Number(g.saved_manual) || 0) * fx : current };
 }
 
 // ── Snapshots ───────────────────────────────────────────────────────

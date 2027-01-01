@@ -13,6 +13,16 @@ const EMOJIS = ['🎯', '💰', '🏠', '🚗', '✈️', '🎓', '💍', '🛡�
 const INFL = [[7, 'General'], [10, 'Education'], [12, 'Real Estate'], [14, 'Medical']];
 const trackLabel = t => !t || t === 'Net Worth' ? 'All Assets' : t === 'Linked' ? 'Linked assets' : t === 'Manual' ? 'Manual' : t;
 const ui = { sort: 'default' };
+const ordinal = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
+const dayMonth = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** What the goal's SIP has done since the saved amount was typed, and what happens next. */
+function sipLine(g, p) {
+  const full = v => inr(v, { full: true }), amt = Number(g.monthly_contribution), to = g.invest_id && (S.get('Assets', g.invest_id) || S.get('Accounts', g.invest_id));
+  const parts = [p.sips.done ? `${p.sips.done} SIP${p.sips.done > 1 ? 's' : ''} of ${full(amt)} added to your ${full(p.saved)}: now ${full(p.current)}` : `${full(amt)} SIP on the ${ordinal(Number(g.sip_day))}`];
+  if (p.sips.waiting) parts.push(`${dayMonth(p.sips.waiting)} SIP not recorded yet`); else if (p.sips.next) parts.push(`next on ${dayMonth(p.sips.next)}`);
+  if (to) parts.push(esc(to.name));
+  return parts.join(' · ');
+}
 
 /** Savings and time progress of a goal, FinBoom style. */
 export function goalProgress(g) {
@@ -24,6 +34,7 @@ export function goalProgress(g) {
   let tip, tone;
   if (s.current >= s.target && s.target > 0) { tip = '🎉 Goal reached. You can mark it done or raise the target.'; tone = 'pos'; }
   else if (s.current <= 0) { tip = `You're starting from zero. Investing about ${inr(s.needed)}/month gets you there by ${end ? end.getFullYear() : 'the date'}.`; tone = 'amber'; }
+  else if (s.status === 'Off track' && Number(g.monthly_contribution) > 0) { tip = `At ${inr(Number(g.monthly_contribution), { full: true })}/month you'd reach about ${inr(s.projected)}, short of ${inr(s.target)}. About ${inr(s.needed)}/month closes the gap.`; tone = 'amber'; }
   else if (savePct >= timePct) { tip = `Ahead of schedule: ${pct(savePct)} saved with ${pct(timePct)} of the time gone.`; tone = 'pos'; }
   else { tip = `Behind schedule. About ${inr(s.needed)}/month for the next ${yearsLeft >= 1 ? yearsLeft.toFixed(1) + ' years' : Math.ceil(yearsLeft * 12) + ' months'} closes the gap.`; tone = 'amber'; }
   return { ...s, timePct, savePct, yearsLeft, tip, tone };
@@ -34,7 +45,7 @@ const TEMPLATES = [['🚗', 'Car down payment', 1000000, 5], ['🏠', 'House pur
 /** One form for planning and tracking: today's cost + inflation (or an exact amount), years, return, the SIP you run, and how to count savings. */
 export function openGoalForm(existing = null, preset = {}) {
   const g = existing || { name: '', icon: '🎯', target_amount: '', currency: 'INR', target_date: '', track_by: 'Manual', linked_ids: '', saved_manual: '',
-    monthly_contribution: '', inflation: 8, expected_return: 12, notes: '', ...preset };
+    monthly_contribution: '', sip_day: '', invest_id: '', inflation: 8, expected_return: 12, notes: '', ...preset };
   let mode = existing && !PL.usesInflation(existing) ? 'exact' : 'today';
   const yrs = g.target_date ? Math.round(PL.yearsLeft(g) * 10) / 10 : (preset.years || '');
   const linkables = [...C.activeAssets().map(a => [a.id, a.name, C.assetValue(a)]), ...C.activeAccounts().map(a => [a.id, a.name + ' (account)', Math.max(0, C.accountBalance(a))])];
@@ -54,8 +65,11 @@ export function openGoalForm(existing = null, preset = {}) {
     <div class="grid2"><label>Expected return (% a year)<input name="expected_return" type="number" step="any" value="${esc(g.expected_return)}"></label>
       <label id="gf-infl">Inflation (% a year)<input name="inflation" type="number" step="any" value="${esc(mode === 'today' ? (g.inflation || 8) : '')}"><span class="hint" style="margin:0">Use 8% if unsure</span></label></div>
     <label>SIP you already run for it (₹ a month, optional)<input name="monthly_contribution" type="number" step="any" min="0" value="${esc(g.monthly_contribution)}" placeholder="0"></label>
+    <div id="gf-sip" class="form" style="padding:0;margin:0"><label>SIP date<select name="sip_day">${options([['', 'Not set'], ...Array.from({ length: 31 }, (_, i) => [String(i + 1), `${ordinal(i + 1)} of the month`])], String(g.sip_day || ''))}</select></label>
+      <label>Money goes to<select name="invest_id">${options([['', 'Not linked'], ...linkables.map(([id, n]) => [id, n])], g.invest_id || '')}</select></label>
+      <p class="hint" id="gf-sip-h" style="margin:0"></p></div>
     <label>Count savings from<select name="track_by" id="gf-tb">${options([['Manual', 'An amount I enter'], ['Linked', 'Specific holdings or accounts'], ...ASSET_CLASSES.map(c => [c, 'All my ' + c]), ['Net Worth', 'My whole net worth']], g.track_by || 'Manual')}</select></label>
-    <label id="gf-saved">Saved so far, today (₹)<input name="saved_manual" type="number" step="any" value="${esc(g.saved_manual)}" placeholder="0"><span class="hint" style="margin:0">The monthly SIP below is added to this every month from today, so progress moves by itself.</span></label>
+    <label id="gf-saved">Saved so far, today (₹)<input name="saved_manual" type="number" step="any" value="${esc(g.saved_manual)}" placeholder="0"><span class="hint" style="margin:0">The SIP is added to this on its SIP date (or a month from today if no date is set).</span></label>
     <fieldset id="gf-links" style="border:0;padding:0;margin:0"><div class="plan-hlist" style="max-height:12rem">${linkables.map(([id, n, v]) => `<label class="check gl-row"><input type="checkbox" name="ln_${id}" ${linked.has(id) ? 'checked' : ''}><span class="gl-name">${esc(n)}</span><span class="gl-v">${inr(v)}</span></label>`).join('') || '<p class="hint">Add assets or accounts first.</p>'}</div></fieldset>
     <div class="plan-prev" id="gf-prev"></div>
     <label>Notes<input name="notes" value="${esc(g.notes)}" placeholder="Optional"></label>
@@ -69,7 +83,7 @@ export function openGoalForm(existing = null, preset = {}) {
       d.linked_ids = Object.keys(d).filter(k => k.startsWith('ln_') && d[k]).map(k => k.slice(3)).join(',');
       Object.keys(d).filter(k => k.startsWith('ln_')).forEach(k => delete d[k]);
       if (!d.target_date && Number(d.years) > 0) d.target_date = PL.dateIn(d.years);
-      for (const k of ['target_amount', 'saved_manual', 'inflation', 'expected_return', 'monthly_contribution']) d[k] = d[k] === '' ? '' : Number(d[k]);
+      for (const k of ['target_amount', 'saved_manual', 'inflation', 'expected_return', 'monthly_contribution', 'sip_day']) d[k] = d[k] === '' ? '' : Number(d[k]);
       if (mode === 'exact') d.inflation = '';
       delete d.years; return d; };
     const prev = () => { const d = read(), box = el.querySelector('#gf-prev');
@@ -80,8 +94,15 @@ export function openGoalForm(existing = null, preset = {}) {
         ${c.have ? `<p class="xs muted" style="margin:.375rem 0 0">${inr(c.have)} saved already, growing to about ${inr(c.haveThen)} by then.</p>` : ''}
         ${c.now ? `<p class="xs" style="margin:.375rem 0 0">With ${inr(c.now)}/mo you'd have about ${inr(c.projected)}: ${PL.gapHtml(c.gap)}${c.gap > 0.5 ? ' a month' : ''}.</p>` : ''}`; };
     const sync = () => { el.querySelector('#gf-saved').hidden = f.track_by.value !== 'Manual'; el.querySelector('#gf-links').hidden = f.track_by.value !== 'Linked';
+      el.querySelector('#gf-sip').hidden = f.track_by.value !== 'Manual';
+      el.querySelector('#gf-sip-h').textContent = S.get('Assets', f.invest_id.value) ? 'On each SIP date the amount is added once Finora has the buy in this holding.' : 'The SIP amount is added on this date every month.';
       el.querySelector('#gf-infl').hidden = mode === 'exact'; el.querySelector('#gf-amt-l').textContent = (mode === 'today' ? "Today's cost" : 'Target amount') + ' *'; prev(); };
     sync(); f.track_by.onchange = sync;
+    // picking a holding that already has a SIP in Finora brings its date and amount along
+    f.invest_id.onchange = () => {
+      const r = S.all('Recurring').find(x => x.asset_id && x.asset_id === f.invest_id.value && x.category === 'Investment' && x.frequency === 'Monthly' && !['false', 'FALSE', false].includes(x.active));
+      if (r) { if (!f.sip_day.value) f.sip_day.value = String(Number(r.day) || Number(String(r.start_date).slice(8, 10)) || ''); if (!f.monthly_contribution.value) f.monthly_contribution.value = r.amount; }
+      sync(); };
     f.addEventListener('input', e => {
       if (e.target.name === 'years') f.target_date.value = Number(e.target.value) > 0 ? PL.dateIn(e.target.value) : '';
       if (e.target.name === 'target_date') f.years.value = e.target.value ? Math.round(C.monthsLeft(e.target.value) / 12 * 10) / 10 : '';
@@ -98,7 +119,10 @@ export function openGoalForm(existing = null, preset = {}) {
       e.preventDefault();
       const d = read(); if (!d.target_date) { toast('Add the years or a target date', 'err'); f.years.focus(); return; }
       if (!d.template) d.template = 'Other';
-      if (!existing || Number(existing.saved_manual || 0) !== Number(d.saved_manual || 0) || !existing.saved_as_of) d.saved_as_of = C.today();   // the day this "saved so far" was true
+      if (d.sip_day && !d.monthly_contribution) { toast('Add the SIP amount for that date', 'err'); f.monthly_contribution.focus(); return; }
+      // the day this "saved so far" was true; an unchanged amount keeps its old day, so SIPs since then still count
+      if (!existing || Number(existing.saved_manual || 0) !== Number(d.saved_manual || 0)) d.saved_as_of = C.today();
+      else if (!existing.saved_as_of) d.saved_as_of = String(existing.updated_at || existing.created_at || C.today()).slice(0, 10);
       if (existing) S.update('Goals', existing.id, d); else S.add('Goals', d);
       close(); toast(existing ? `Saved ${d.name}` : `Created ${d.name}`);
     };
@@ -123,7 +147,7 @@ export function goalCard(g) {
       <span class="badge-st ${p.status === 'Off track' ? 'off' : 'on'}">${esc(p.status)}</span></div>
     <div class="row between xs" style="margin-top:.75rem"><span class="muted">Savings</span><span><b>${pct(Math.max(0, p.savePct))}</b> <span class="muted">${inr(p.current)} of ${inr(p.target)}</span></span></div>
     ${p.target > p.current ? `<div class="xs muted" style="text-align:right;margin-top:-.125rem">${inr(p.target - p.current)} still to invest</div>` : ''}
-    ${g.track_by === 'Manual' && p.sinceSaved && Number(g.monthly_contribution) ? `<div class="xs muted" style="margin-top:.125rem">Includes ${inr(Number(g.monthly_contribution))}/mo × ${p.sinceSaved} month${p.sinceSaved > 1 ? 's' : ''} since you entered ${inr(p.saved)}</div>` : ''}
+    ${p.sips ? `<div class="xs muted" style="margin-top:.125rem">${sipLine(g, p)}</div>` : g.track_by === 'Manual' && p.sinceSaved && Number(g.monthly_contribution) ? `<div class="xs muted" style="margin-top:.125rem">Includes ${inr(Number(g.monthly_contribution))}/mo × ${p.sinceSaved} month${p.sinceSaved > 1 ? 's' : ''} since you entered ${inr(p.saved)}</div>` : ''}
     <div class="bar" style="height:6px;margin:.25rem 0 .5rem"><span style="width:${sp * 100}%;background:${p.tone === 'pos' ? 'var(--pos)' : 'var(--brand)'}" data-tip="Saved ${inr(p.current)} of ${inr(p.target)}"></span></div>
     <div class="row between xs"><span class="muted">Time</span><span><b>${pct(p.timePct)}</b> <span class="muted">${esc(timeLeft(g.target_date)) || '—'}</span></span></div>
     <div class="bar" style="height:6px;margin:.25rem 0 .625rem"><span style="width:${p.timePct * 100}%;background:var(--muted)" data-tip="${pct(p.timePct)} of the time gone"></span></div>
